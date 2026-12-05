@@ -29,8 +29,15 @@ object FullscreenCutout {
         val window = activity?.window ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
+                // Android 10 及以下没有 ALWAYS（API 30 才加），传进去会被忽略、退回默认值，
+                // 窗口顶部就留出一条 79px 的黑边。低版本用 shortEdges（允许画进刘海短边），
+                // API 30+ 再用 always 让四边都能画。
                 layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)

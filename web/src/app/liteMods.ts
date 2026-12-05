@@ -68,6 +68,34 @@ const register = (kind: LiteModRegistration['kind'], modId: string) => (def: Rec
 // 时直接抛错，否则模组会在 mount 前就被中断。
 const deny = (_name: string) => () => undefined;
 
+/**
+ * 当前挂着的模组上下文（舞台或背景最近一次 mount 的那份）。
+ *
+ * 模组装进来后，很多是照着 folia-major 的契约写的：打开自己的「操作台」浮层时会调
+ * `folium.playback.getState()` 拿当前歌曲/进度、调 `folium.lyrics.getLines()` 拿当前歌词。
+ * lite 早期把 playback 整块封成「任何成员都返回 undefined」的空壳，歌词服务也只有纯函数助手，
+ * 于是 `folium.playback.getState()` 返回 undefined，读 `.song` 直接 TypeError，浮层中断，
+ * 表现就是「打开文字PV 操作台一片黑、读不到歌词」。这里接上宿主上下文里的 getter，
+ * 每次读最新值，不会停在挂载那一刻。
+ */
+type LiteModLiveContext = {
+    lines?: readonly unknown[];
+    song?: { id?: string | null; title?: string; artist?: string; album?: string } | null;
+    lyricTime?: { get?: () => number };
+    getDuration?: () => number;
+    isPaused?: () => boolean;
+} | null;
+
+let liveContext: LiteModLiveContext = null;
+
+export const publishLiteModLive = (ctx: LiteModLiveContext): void => {
+    liveContext = ctx;
+};
+
+export const clearLiteModLive = (ctx: LiteModLiveContext): void => {
+    if (liveContext === ctx) liveContext = null;
+};
+
 /** 受限 Folium：只暴露 visualizers / backgrounds 两个注册表。 */
 const makeFolium = (modId: string) => {
     const disposers: Array<() => void> = [];
@@ -102,7 +130,46 @@ const makeFolium = (modId: string) => {
             resolveFontWeight: (theme: { fontWeight?: number }, fallback: number) =>
                 resolveThemeFontWeight(theme as never, fallback),
         },
-        playback: new Proxy({}, { get: deny('folium.playback') }),
+        // 只读的真实状态：lite 只是镜像系统通知里的播放器，控制类动作在 lite 上不生效，
+        // 但必须存在且不抛错，否则模组的操作台一进来就崩。
+        playback: {
+            getState: () => {
+                const song = liveContext?.song ?? null;
+                const paused = liveContext?.isPaused?.();
+                return {
+                    song: song
+                        ? {
+                            id: song.id ?? null,
+                            title: song.title ?? '',
+                            artist: song.artist ?? '',
+                            album: song.album ?? null,
+                            source: null,
+                            ref: null,
+                        }
+                        : null,
+                    state: song ? (paused ? 'paused' : 'playing') : 'stopped',
+                    position: liveContext?.lyricTime?.get?.() ?? 0,
+                    duration: liveContext?.getDuration?.() ?? 0,
+                    liked: false,
+                    canLike: false,
+                };
+            },
+            play: () => {},
+            pause: () => {},
+            toggle: () => {},
+            seek: () => {},
+            seekToLyricTime: () => {},
+            next: () => {},
+            previous: () => {},
+            playSong: async () => false,
+            enqueue: () => false,
+            shuffleQueue: () => false,
+            toggleLike: () => false,
+            getVolume: () => ({ volume: 1, muted: false }),
+            setVolume: () => {},
+            getQueue: () => [],
+            getLoopMode: () => 'off',
+        },
         ui: new Proxy({}, { get: deny('folium.ui') }),
         net: new Proxy({}, { get: deny('folium.net') }),
         storage: new Proxy({}, { get: deny('folium.storage') }),
@@ -112,6 +179,9 @@ const makeFolium = (modId: string) => {
         rpc: new Proxy({}, { get: deny('folium.rpc') }),
         events: new Proxy({}, { get: deny('folium.events') }),
         lyrics: {
+            // 模组的操作台拿歌词就走这里；lite 之前没有这两个成员，调用直接 TypeError。
+            getLines: () => (liveContext?.lines ?? []) as never,
+            refresh: () => {},
             // Folium 的 `segmentWords` 返回 { segment, index, isWordLike }（不是宿主 Line.words 的
             // { text, startTime, endTime }）。跳一跳按 `.segment` 取词，形状不对就一句都排不出来。
             segmentWords: (line: ModLine | null | undefined) => segmentLyricWords({

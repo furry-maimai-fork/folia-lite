@@ -186,6 +186,9 @@ export default defineConfig({
         },
     ],
     resolve: {
+        // 原版源码在 ../folia-major 里，有自己的一份 react；web 这边也装了一份。
+        // 不去重就会打进两个 React 实例，运行时 hooks 直接为 null（首屏黑屏）。
+        dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
         alias: {
             '@': path.join(folia, 'src'),
             '@folia/folium-source-kit': path.join(folia, 'packages/folium-source-kit/src/index.ts'),
