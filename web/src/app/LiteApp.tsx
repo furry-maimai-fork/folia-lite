@@ -13,6 +13,7 @@ import { useVisualizerAssetStore } from '@/stores/useVisualizerAssetStore';
 import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
 import { useVideoLayerSettingsStore } from '@/stores/useVideoLayerSettingsStore';
 import { useLiteModel } from './useLiteModel';
+import { publishLiteModLive, clearLiteModLive } from './liteMods';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteUiScale } from './useLiteUiScale';
 import { useFoliaSync } from './useFoliaSync';
@@ -43,6 +44,35 @@ const readPageFromUrl = (): Page => (
 
 export default function LiteApp() {
     const model = useLiteModel();
+    // 模组「操作台」开在设置面板那一层，那里没有舞台 props；这里从应用外壳发布一份
+    // 「当前这首歌」的活数据，模组调 folium.playback.getState() / folium.lyrics.getLines()
+    // 才能拿到正在播放的歌曲、进度和歌词（以前只挂在舞台上，打开面板时舞台不在就拿到空）。
+    const liveModelRef = useRef(model);
+    liveModelRef.current = model;
+    useEffect(() => {
+        const songOf = () => {
+            const song = liveModelRef.current.song;
+            if (!song) return null;
+            return {
+                id: song.id ?? null,
+                title: (song as unknown as { name?: string }).name ?? '',
+                artist: ((song as unknown as { artists?: Array<{ name?: string }> }).artists ?? [])
+                    .map(item => item?.name ?? '')
+                    .filter(Boolean)
+                    .join(' / '),
+                album: (song as unknown as { album?: { name?: string } }).album?.name ?? '',
+            };
+        };
+        const live = {
+            get lines() { return liveModelRef.current.lines; },
+            get song() { return songOf(); },
+            get lyricTime() { return { get: () => liveModelRef.current.lyricTime.get() }; },
+            getDuration: () => liveModelRef.current.duration ?? 0,
+            isPaused: () => liveModelRef.current.playerState !== 'PLAYING',
+        };
+        publishLiteModLive(live as never);
+        return () => clearLiteModLive(live as never);
+    }, []);
     const [page, setPage] = useState<Page>(START_PAGE);
     const promptedUpdateRef = useRef('');
     const [updateDialog, setUpdateDialog] = useState<string | null>(null);
