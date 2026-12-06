@@ -202,13 +202,13 @@ export default defineConfig({
         watch: { ignored: ['**/*.tmpdir/**'] },
     },
     define: {
-        __APP_VERSION__: JSON.stringify('1.2.1'),
+        __APP_VERSION__: JSON.stringify('1.2.2'),
         __BUILD_COMMIT__: JSON.stringify('lite'),
         __BUILD_REPO__: JSON.stringify('folia-lite'),
         __BUILD_KIND__: JSON.stringify('lite'),
         __COMMIT_HASH__: JSON.stringify('lite'),
         __GIT_BRANCH__: JSON.stringify('lite'),
-        __APP_VERSION_LABEL__: JSON.stringify('1.2.1'),
+        __APP_VERSION_LABEL__: JSON.stringify('1.2.2'),
         __BUILD_HOST__: JSON.stringify(''),
     },
     build: {

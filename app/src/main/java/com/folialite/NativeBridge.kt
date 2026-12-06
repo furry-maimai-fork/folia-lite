@@ -489,6 +489,12 @@ class NativeBridge(private val activity: MainActivity) {
         }
     }
 
+    /** 全量模式：把主 WebView 切到 B 站 Toy 上的完整版 Folia。单向入口，只能重启应用回来。 */
+    @JavascriptInterface
+    fun openFullMode() {
+        activity.enterFullMode()
+    }
+
     /** 墙面的「返回」：Lite 的墙就是首页，再返回就是退到后台（不杀应用，通知监听留在系统里）。 */
     @JavascriptInterface
     fun exitApp() {

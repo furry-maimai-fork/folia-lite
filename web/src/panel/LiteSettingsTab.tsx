@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignJustify, Captions, Check, Projector, Trash2, Type, WholeWord, Activity } from 'lucide-react';
+import { AlignJustify, Captions, Check, Maximize2, Projector, Trash2, Type, WholeWord, Activity } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { VisualizerBackgroundMode, VisualizerMode } from '@/types';
 import { Segmented } from '@/components/modal/settings/kit';
@@ -40,7 +40,7 @@ import { Slider } from '@/components/modal/settings/kit/Slider';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, openPermission, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, openFullMode, openPermission, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -712,6 +712,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 <PanelRow label="HUD 投影" hint="镜像画面、最高亮度、隐藏全部界面，双击退出">
                     <PanelIconButton label="打开 HUD 投影" onClick={onStartHud}>
                         <Projector size={15} />
+                    </PanelIconButton>
+                </PanelRow>
+
+                <GroupLine />
+                {/* 全量模式：单向入口，进去就把 WebView 交给 B 站 Toy 的完整版 Folia。
+                    不落盘、不进启动页，所以下次冷启动仍然是 Lite；退出只能重启应用。 */}
+                <PanelRow label="全量模式" hint="打开完整版 Folia（B 站 Toy）；进入后只能重启应用返回">
+                    <PanelIconButton label="进入全量模式" onClick={openFullMode}>
+                        <Maximize2 size={15} />
                     </PanelIconButton>
                 </PanelRow>
 

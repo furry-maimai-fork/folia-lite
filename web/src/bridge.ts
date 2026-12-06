@@ -181,6 +181,8 @@ type NativeBridge = {
     modsPath?: () => string;
     openModsFolder?: () => void;
     openUrl?: (url: string) => void;
+    /** 全量模式：把 WebView 交给 B 站 Toy 上的完整版 Folia（单向，只能重启回来）。 */
+    openFullMode?: () => void;
     exitApp?: () => void;
 };
 
@@ -895,6 +897,18 @@ export function openPermission(kind: 'notification') {
 export function openUrl(url: string) {
     if (bridge?.openUrl) bridge.openUrl(url);
     else window.open(url, '_blank');
+}
+
+/**
+ * 全量模式：原生把主 WebView 切到 B 站 Toy 上的完整版 Folia。
+ * 单向入口——不写偏好、不进启动页，进入后只能重启应用回到 Lite。
+ */
+export function openFullMode() {
+    try {
+        bridge?.openFullMode?.();
+    } catch (_) {
+        // ignore
+    }
 }
 
 /** 墙面的返回：Lite 的墙面就是首页，再返回就是退出应用（Android 上退到后台）。 */

@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -17,6 +18,7 @@ import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +37,14 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
+
+    /**
+     * 全量模式：主 WebView 已经交给 B 站 Toy 上的完整版 Folia。
+     * 这是单向的，没有回 Lite 的路径；不写任何偏好，下一次冷启动仍然是 Lite。
+     */
+    @Volatile
+    private var fullMode = false
+    private var fullModeHistoryCleared = false
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCappellaKind: String? = null
     private var pendingCappellaCallback: String? = null
@@ -201,9 +211,35 @@ class MainActivity : AppCompatActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
-                ): android.webkit.WebResourceResponse? =
-                    assetLoader.shouldInterceptRequest(request.url)
+                ): android.webkit.WebResourceResponse? {
+                    // 全量模式下 WebView 里是远端页面：本机文件（/user、/video、/font…）不再交给它。
+                    if (fullMode) return null
+                    return assetLoader.shouldInterceptRequest(request.url)
                         ?: super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                ): Boolean {
+                    // 全量模式是单向的：历史里万一还留着 Lite 那一页，也不允许跳回去。
+                    if (fullMode && request.url.host == "appassets.androidplatform.net") {
+                        view.loadUrl(FULL_MODE_URL)
+                        return true
+                    }
+                    return super.shouldOverrideUrlLoading(view, request)
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    if (!fullMode) return
+                    // 进全量模式后清一次历史：返回键只会在 Toy 页面内部后退，不会回到 Lite。
+                    if (!fullModeHistoryCleared && url.startsWith(BILIBILI_TOY_PREFIX)) {
+                        fullModeHistoryCleared = true
+                        view.clearHistory()
+                    }
+                    applyFullModeChrome(view)
+                }
             }
             addJavascriptInterface(NativeBridge(this@MainActivity), "FoliaNative")
             // 设置里选了「启动直接进入歌词动画」就直接开播放页（stage）；默认还是电台墙。
@@ -246,11 +282,15 @@ class MainActivity : AppCompatActivity() {
         if (::web.isInitialized) {
             web.onResume()
             web.resumeTimers()
-            web.evaluateJavascript("window.__foliaResume && window.__foliaResume()", null)
+            if (!fullMode) {
+                web.evaluateJavascript("window.__foliaResume && window.__foliaResume()", null)
+            }
         }
     }
 
     fun evaluateJs(script: String) {
+        // 全量模式下页面来自 B 站，不能把 Lite 的脚本（桥回调、推送）注进去。
+        if (fullMode) return
         if (::web.isInitialized) {
             runOnUiThread { web.evaluateJavascript(script, null) }
         }
@@ -511,11 +551,48 @@ class MainActivity : AppCompatActivity() {
     /** 系统返回：播放页压过历史记录就回电台墙；已经在墙上就退到后台。 */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (fullMode) {
+            // 全量模式没有回 Lite 的路：能退就退 Toy 页自己的历史，退到头就退到后台。
+            if (fullModeCanGoBack()) {
+                web.goBack()
+            } else {
+                runCatching { web.clearHistory() }
+                moveTaskToBack(true)
+            }
+            return
+        }
         if (::web.isInitialized && web.canGoBack()) {
             web.goBack()
         } else {
             moveTaskToBack(true)
         }
+    }
+
+    /** 全量模式只有指回 B 站的历史项才算「页内后退」，别的（例如 Lite 的本地页）一律不回去。 */
+    private fun fullModeCanGoBack(): Boolean {
+        if (!::web.isInitialized) return false
+        val list = web.copyBackForwardList()
+        val item = list.getItemAtIndex(list.currentIndex - 1) ?: return false
+        val url = item.url ?: return false
+        return url.startsWith("https://www.bilibili.com/") || url.startsWith("https://www.bilibilitoy.com/")
+    }
+
+    /**
+     * Toy 外壳给舞台留了 6px 边和圆角（`.toy-shell-stage` / iframe），平板上还有一条 64px 侧栏；
+     * 全量模式要真正铺满，这里补一条只属于全量模式的样式。白条本身由 UA 挡掉，这里再兜一层。
+     */
+    private fun applyFullModeChrome(view: WebView) {
+        view.evaluateJavascript(
+            "(function(){" +
+                "if(document.getElementById('folia-full-mode-css'))return;" +
+                "var s=document.createElement('style');s.id='folia-full-mode-css';" +
+                "s.textContent='.toy-shell-stage{padding:0!important}" +
+                "iframe{border-radius:0!important}" +
+                ".toy-shell-sidebar,#toy-shell-sidebar{display:none!important}" +
+                "m-open-app{display:none!important}';" +
+                "document.head.appendChild(s);})()",
+            null,
+        )
     }
 
     fun openNotificationAccess() {
@@ -568,6 +645,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 全量模式：把主 WebView 切到 B 站 Toy 上的完整版 Folia。
+     *
+     * 只能从播放控制面板进来，而且是单向的：不写任何偏好，下一次冷启动仍然是 Lite；
+     * 进来后历史会被清掉，返回键只会在 Toy 页面内部后退，退到头就退到后台，不会再回 Lite。
+     *
+     * Toy 页在移动端会给「非站内环境」画一条 44px 的「B站内打开」白条，它的判定只看 UA 里
+     * 有没有 `BiliApp`（见 B 站 `/bfs/seed/toy/app/addon/index.js` 里的 `r()`），所以这里给
+     * 默认 UA 追加一段站内 App 的 UA，白条就不会出现。
+     */
+    fun enterFullMode() {
+        runOnUiThread {
+            if (fullMode) return@runOnUiThread
+            fullMode = true
+            // 远端页面不该再拿得到 FoliaNative 桥（否则 bilibili.com 能直接调原生方法）。
+            runCatching { web.removeJavascriptInterface("FoliaNative") }
+            val defaultUa = runCatching { web.settings.userAgentString }.getOrNull()
+                ?: WebSettings.getDefaultUserAgent(this)
+            val model = Build.MODEL.replace(' ', '_')
+            web.settings.userAgentString = defaultUa +
+                " BiliApp/7940200 os/android model/$model" +
+                " mobi_app/android build/7940200 channel/master innerVer/7940200" +
+                " osVer/${Build.VERSION.RELEASE} network/2"
+            web.loadUrl(FULL_MODE_URL)
+        }
+    }
+
     private fun applyKeepScreenOn() {
         val enabled = Prefs.keepScreenOn
         if (enabled) {
@@ -580,6 +684,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** B 站 Toy 上的完整版 Folia（全量模式）。 */
+        private const val FULL_MODE_URL = "https://www.bilibili.com/toy/foila"
+        private const val BILIBILI_TOY_PREFIX = "https://www.bilibili.com/toy/"
+
         private const val FILE_CHOOSER_REQUEST = 4104
         private const val AUDIO_PERMISSION_REQUEST = 4105
         private const val SYSTEM_AUDIO_REQUEST = 4106
