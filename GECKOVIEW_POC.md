@@ -39,10 +39,19 @@ app/build/outputs/apk/debug/app-x86_64-debug.apk      (~207 MB)
 - The second launcher loads the real Lite WebUI in demo mode, without a native
   bridge, to test layout and visualizer rendering.
 
+## Bridge experiment
+
+`web/src/index.html` injects a Gecko-only shim when the page is loaded from
+`resource://...`. It keeps `window.FoliaNative` synchronous by sending a JSON
+envelope through `window.prompt()`; `GeckoWebUiActivity` installs a
+`PromptDelegate` and `GeckoNativeBridge` answers with `StateJson`, `LyricRepo`,
+`MediaRepo` and the update/settings helpers. This preserves the existing
+`bridge.ts` API without `addJavascriptInterface`.
+
 ## What it does not do yet
 
-- No `FoliaNative` bridge. The real player UI needs a message bridge because
-  GeckoView has no `addJavascriptInterface`.
+- The bridge currently covers the core state/lyric/control paths, not every
+  native method (file pickers, mod install dialogs, overlays, lock screen).
 - No `WebViewAssetLoader` replacement for `/user/`, `/video/`, `/font/`,
   `/spectrum/` and mod assets.
 - Lock screen, floating overlay and remote-window WebViews are untouched.

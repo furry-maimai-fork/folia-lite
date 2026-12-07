@@ -13,6 +13,25 @@
     </head>
     <body>
         <div id="root"></div>
+        <script>
+            // GeckoView has no addJavascriptInterface. Its prompt delegate acts as
+            // a synchronous bridge for the existing FoliaNative API.
+            if (location.protocol === 'resource:' && !window.FoliaNative) {
+                const callBridge = (method, args) => {
+                    try {
+                        return window.prompt('__FOLIA_GECKO__' + JSON.stringify({ method, args }));
+                    } catch (_) {
+                        return null;
+                    }
+                };
+                window.FoliaNative = new Proxy({}, {
+                    get(_target, property) {
+                        if (property === 'then' || property === 'toJSON') return undefined;
+                        return (...args) => callBridge(String(property), args);
+                    },
+                });
+            }
+        </script>
         <script type="module" src="./main.tsx"></script>
     </body>
 </html>

@@ -1,4 +1,4 @@
-﻿export type TrackData = {
+export type TrackData = {
     key: string;
     title: string;
     artist: string;
@@ -218,7 +218,7 @@ const demoState: StateData = {
     buffering: false,
     position: 0,
     speed: 1,
-    notificationAccess: true,
+    notificationAccess: false,
     offset: 0,
     keepScreenOn: false,
     startInPlayer: false,
@@ -269,7 +269,11 @@ let demoTick = 0;
 export function readState(): StateData {
     if (!bridge?.state) {
         demoTick += 1;
-        return { ...demoState, position: (demoTick * 700) % 22000 };
+        return {
+            ...demoState,
+            notificationAccess: location.protocol === 'resource:' ? true : demoState.notificationAccess,
+            position: (demoTick * 700) % 22000,
+        };
     }
     try {
         return JSON.parse(bridge.state()) as StateData;

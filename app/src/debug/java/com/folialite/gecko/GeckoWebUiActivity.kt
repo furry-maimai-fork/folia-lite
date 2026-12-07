@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
@@ -17,6 +18,10 @@ import org.mozilla.geckoview.GeckoView
 class GeckoWebUiActivity : AppCompatActivity() {
     private var session: GeckoSession? = null
 
+    private companion object {
+        const val PREFIX = "__FOLIA_GECKO__"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
@@ -24,6 +29,19 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
         val runtime = GeckoRuntime.create(this)
         val geckoSession = GeckoSession()
+        val bridge = GeckoNativeBridge(this)
+        geckoSession.promptDelegate = object : GeckoSession.PromptDelegate {
+            override fun onTextPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.TextPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                val message = prompt.message ?: ""
+                if (message.startsWith(PREFIX)) {
+                    return GeckoResult.fromValue(prompt.confirm(bridge.handle(message.removePrefix(PREFIX))))
+                }
+                return GeckoResult.fromValue(prompt.dismiss())
+            }
+        }
         geckoSession.open(runtime)
         val view = GeckoView(this).apply {
             setSession(geckoSession)
