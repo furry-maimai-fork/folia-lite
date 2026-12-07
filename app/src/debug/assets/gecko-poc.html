@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Folia · GeckoView PoC</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #f7f7f8; color: #171717; }
+  body { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; padding: 28px 22px 40px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; color: #9ca3af; }
+  h1 { margin: 8px 0 0; font-size: 34px; line-height: 1.15; letter-spacing: -.04em; }
+  p { margin: 10px 0 0; font-size: 14px; line-height: 1.75; color: #6b7280; }
+  .card { margin-top: 22px; background: #fff; border: 1px solid rgba(17,24,39,.12); border-radius: 16px; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 320px; background: #0b0b0c; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: rgba(17,24,39,.1); }
+  .cell { background: #fff; padding: 14px 16px; }
+  .cell span { display: block; font-size: 11px; letter-spacing: .08em; color: #9ca3af; }
+  .cell b { display: block; margin-top: 4px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .row { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  button, a.btn { appearance: none; border: 1px solid #171717; border-radius: 999px; padding: 11px 18px; background: #171717; color: #fff; font: inherit; font-size: 13px; text-decoration: none; }
+  a.btn.ghost { background: #fff; color: #171717; }
+  .ok { color: #171717; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="eyebrow">FOLIA LITE / GECKOVIEW POC</div>
+  <h1>内嵌浏览器内核<br />可行性验证</h1>
+  <p>这一页由 APK 内置的 GeckoView 渲染，不走系统 WebView。下面实时跑一个 WebGL 场景，用于观察 FPS、GPU 与内存表现。</p>
+
+  <div class="card">
+    <canvas id="stage"></canvas>
+    <div class="grid">
+      <div class="cell"><span>ENGINE</span><b id="engine">GeckoView</b></div>
+      <div class="cell"><span>WEBGL</span><b id="webgl">检测中</b></div>
+      <div class="cell"><span>FPS</span><b id="fps">—</b></div>
+      <div class="cell"><span>UA</span><b id="ua" style="font-size:11px;font-weight:400">—</b></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="restart">重启 WebGL</button>
+    <a class="btn ghost" href="https://dl.folia-ce.cn/" target="_self">打开下载站</a>
+  </div>
+  <p id="status"></p>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  const webglEl = document.getElementById('webgl');
+  const fpsEl = document.getElementById('fps');
+  const uaEl = document.getElementById('ua');
+  uaEl.textContent = navigator.userAgent;
+  if (!gl) {
+    webglEl.textContent = '不可用';
+    document.getElementById('status').textContent = '当前 GeckoView 未启用 WebGL。';
+    return;
+  }
+  webglEl.textContent = gl.getParameter(gl.VERSION) + ' / ' + (gl.getParameter(gl.RENDERER) || 'GPU');
+  const vs = `attribute vec2 p; uniform float t; void main(){ float s=sin(t),c=cos(t); gl_Position=vec4(mat2(c,-s,s,c)*p,0.0,1.0); }`;
+  const fs = `precision mediump float; uniform vec2 r; void main(){ vec2 u=(gl_FragCoord.xy/r-.5)*2.; float a=atan(u.y,u.x); float d=length(u); float v=.5+.5*sin(a*6.+d*8.); gl_FragColor=vec4(v*.8,v*.55,v*.35,1.); }`;
+  const sh = (type, source) => { const s=gl.createShader(type); gl.shaderSource(s,source); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  const tLoc = gl.getUniformLocation(prog, 't');
+  const rLoc = gl.getUniformLocation(prog, 'r');
+  let frames = 0, last = performance.now(), raf = 0, t = 0;
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.uniform2f(rLoc, canvas.width, canvas.height);
+  }
+  function loop(now) {
+    t += 0.016;
+    gl.uniform1f(tLoc, t);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    frames++;
+    if (now - last >= 1000) { fpsEl.textContent = frames + ' fps'; frames = 0; last = now; }
+    raf = requestAnimationFrame(loop);
+  }
+  addEventListener('resize', resize);
+  document.getElementById('restart').onclick = () => { cancelAnimationFrame(raf); resize(); last = performance.now(); frames = 0; raf = requestAnimationFrame(loop); };
+  resize(); raf = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

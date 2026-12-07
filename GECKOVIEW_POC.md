@@ -1,0 +1,51 @@
+# GeckoView PoC branch
+
+Branch: `feat/geckoview-poc`
+
+This branch is an experiment, not a release candidate. The stable system-WebView
+app stays on `master`.
+
+## What is here
+
+- `debugImplementation("org.mozilla.geckoview:geckoview:146.0.20251217121356")`
+- Debug-only `com.folialite.gecko.GeckoPocActivity`
+- Debug-only launcher **Folia Gecko PoC**
+- `app/src/debug/assets/gecko-poc.html`: WebGL/FPS/UA probe
+- ABI splits for `arm64-v8a` and `x86_64`, because the GeckoView AAR contains
+  every ABI and an unsplit debug APK is ~492 MB.
+
+## Build
+
+```bash
+./gradlew :app:assembleDebug -PversionName=1.2.3 -PversionCode=212
+```
+
+Artifacts:
+
+```text
+app/build/outputs/apk/debug/app-arm64-v8a-debug.apk   (~189 MB)
+app/build/outputs/apk/debug/app-x86_64-debug.apk      (~207 MB)
+```
+
+## What it proves
+
+- GeckoView 146 compiles against this project's `compileSdk 36` / AGP 8.13.
+- A bundled engine can render a local `resource://android/assets/...` page.
+- The PoC measures WebGL renderer, FPS and UA on the target device.
+
+## What it does not do yet
+
+- No `FoliaNative` bridge. The real player UI needs a message bridge because
+  GeckoView has no `addJavascriptInterface`.
+- No `WebViewAssetLoader` replacement for `/user/`, `/video/`, `/font/`,
+  `/spectrum/` and mod assets.
+- Lock screen, floating overlay and remote-window WebViews are untouched.
+- A release Gecko build would need a product flavor and a separate
+  applicationId; `debugImplementation` intentionally keeps release small.
+
+## Next steps
+
+1. Add a flavor `gecko` with `applicationIdSuffix ".gecko"`.
+2. Implement a typed JS bridge for `state`, `control`, `lyric` and theme pushes.
+3. Load the real WebUI from assets and compare FPS/memory against system WebView.
+4. Only after that migrate the other three WebView surfaces.

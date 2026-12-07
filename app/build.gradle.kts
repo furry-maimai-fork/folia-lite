@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -47,6 +47,16 @@ android {
         }
     }
 
+    // GeckoView ships every ABI in one AAR; keep the PoC APK installable.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -54,6 +64,9 @@ android {
         }
         debug {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // PoC can be installed alongside the stable system-WebView package.
+            applicationIdSuffix = ".gecko"
+            versionNameSuffix = "-gecko"
         }
     }
 
@@ -79,6 +92,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
+
+    // PoC only: bundled browser engine for the experimental branch.
+    // Kept out of release builds so the system-WebView package stays small.
+    debugImplementation("org.mozilla.geckoview:geckoview:146.0.20251217121356")
 }
 
 
