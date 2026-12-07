@@ -323,9 +323,26 @@ class OverlayService : Service() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
-                ): android.webkit.WebResourceResponse? =
-                    assetLoader.shouldInterceptRequest(request.url)
+                ): android.webkit.WebResourceResponse? {
+                    val response = assetLoader.shouldInterceptRequest(request.url)
                         ?: super.shouldInterceptRequest(view, request)
+                    android.util.Log.d(
+                        "FoliaOverlayWeb",
+                        "request ${request.url} => ${if (response == null) "network" else response.mimeType}",
+                    )
+                    return response
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?,
+                ) {
+                    android.util.Log.e(
+                        "FoliaOverlayWeb",
+                        "error ${request?.url} ${error?.errorCode} ${error?.description}",
+                    )
+                }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
