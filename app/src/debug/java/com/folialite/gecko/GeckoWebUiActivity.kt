@@ -80,7 +80,8 @@ class GeckoWebUiActivity : AppCompatActivity() {
         setContentView(view)
         val local = LocalAssetServer(this).start()
         server = local
-        geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?page=wall")
+        val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
+        geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
     }
 
     override fun onDestroy() {

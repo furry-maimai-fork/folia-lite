@@ -228,8 +228,8 @@ html.lite-remote body {
 .lite-lyric-match .fixed.inset-0 > div {
     width: 100% !important;
     max-width: min(1120px, calc(100vw - 24px)) !important;
-    height: min(760px, 80vh, calc(100vh - 24px)) !important;
-    max-height: min(760px, 80vh, calc(100vh - 24px)) !important;
+    height: min(760px, calc(100vh - 24px)) !important;
+    max-height: min(760px, calc(100vh - 24px)) !important;
 }
 
 @media (min-width: 1100px) {
@@ -242,8 +242,8 @@ html.lite-remote body {
     }
     .lite-lyric-match .fixed.inset-0 > div {
         max-width: min(1120px, calc(100vw - 80px)) !important;
-        height: min(760px, 80vh, calc(100vh - 64px)) !important;
-        max-height: min(760px, 80vh, calc(100vh - 64px)) !important;
+        height: min(760px, calc(100vh - 64px)) !important;
+        max-height: min(760px, calc(100vh - 64px)) !important;
     }
 }
 

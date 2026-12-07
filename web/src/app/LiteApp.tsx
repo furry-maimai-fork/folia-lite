@@ -27,6 +27,7 @@ import LiteRemotePage from '../pages/LiteRemotePage';
 import ThemeQuickEditorHost from '@/components/panelTab/ThemeQuickEditor';
 import LiteWallPage from '../pages/LiteWallPage';
 import LitePlayerPage from '../pages/LitePlayerPage';
+import LiteLyricMatch from '../panel/LiteLyricMatch';
 
 // src/app/LiteApp.tsx
 // 精简版的整页外壳：只有原版的两页——电台墙（lattice）和播放页（player）。
@@ -37,6 +38,7 @@ type Page = 'wall' | 'player';
 const START_PAGE: Page = new URLSearchParams(window.location.search).get('page') === 'stage' ? 'player' : 'wall';
 const LOCK_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
 const REMOTE_MODE = new URLSearchParams(window.location.search).get('page') === 'remote';
+const MATCH_ONLY = new URLSearchParams(window.location.search).get('match') === '1';
 
 const readPageFromUrl = (): Page => (
     new URLSearchParams(window.location.search).get('page') === 'stage' ? 'player' : 'wall'
@@ -254,6 +256,10 @@ export default function LiteApp() {
 
     if (REMOTE_MODE) {
         return <LiteRemotePage model={model} />;
+    }
+
+    if (MATCH_ONLY) {
+        return <LiteLyricMatch model={model} onClose={() => {}} />;
     }
 
     return (
