@@ -94,14 +94,14 @@ class GeckoNativeBridge(private val context: Context) {
                     if (!enabled) {
                         OverlayService.stop(context)
                         AppFilterWatchService.sync(context)
-                        "true"
+                        "__FOLIA_TRUE__"
                     } else if (!android.provider.Settings.canDrawOverlays(context)) {
                         openPermission("overlay")
-                        "false"
+                        "__FOLIA_FALSE__"
                     } else {
                         OverlayService.start(context)
                         AppFilterWatchService.sync(context)
-                        "true"
+                        "__FOLIA_TRUE__"
                     }
                 }
                 "setOverlayOpacity" -> {
@@ -168,7 +168,7 @@ class GeckoNativeBridge(private val context: Context) {
                 }
                 "setFrameRate" -> ""
                 "notifySettingsChanged" -> ""
-                "checkUpdate" -> UpdateChecker.check(args.optBoolean(0, false)).toString()
+                "checkUpdate" -> if (UpdateChecker.check(args.optBoolean(0, false))) "__FOLIA_TRUE__" else "__FOLIA_FALSE__"
                 "ignoreUpdate" -> {
                     UpdateChecker.ignore(args.optString(0))
                     ""
@@ -206,7 +206,7 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "modsPath" -> ModStore.displayPath(context)
-                "resumeSystemPlayback" -> MediaRepo.resumeSystemPlayback().toString()
+                "resumeSystemPlayback" -> if (MediaRepo.resumeSystemPlayback()) "__FOLIA_TRUE__" else "__FOLIA_FALSE__"
                 "startPreview" -> LyricRepo.startPreview(args.optString(0)).toString()
                 "pollPreview" -> LyricRepo.pollPreview(args.optInt(0))
                 "startSearch" -> startSearch(args.optString(0)).toString()

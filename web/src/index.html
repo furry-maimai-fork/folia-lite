@@ -19,7 +19,11 @@
             if ((location.protocol === 'resource:' || location.hostname === '127.0.0.1') && !window.FoliaNative) {
                 const callBridge = (method, args) => {
                     try {
-                        return window.prompt('__FOLIA_GECKO__' + JSON.stringify({ method, args }));
+                        const value = window.prompt('__FOLIA_GECKO__' + JSON.stringify({ method, args }));
+                        if (value === '__FOLIA_TRUE__') return true;
+                        if (value === '__FOLIA_FALSE__') return false;
+                        if (value === '__FOLIA_NULL__') return null;
+                        return value;
                     } catch (_) {
                         return null;
                     }
