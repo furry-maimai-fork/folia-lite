@@ -4,14 +4,24 @@ import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.folialite.AiClient
+import com.folialite.AssetPush
+import com.folialite.CappellaStore
+import com.folialite.FontStore
 import com.folialite.LockScreenService
+import com.folialite.ModStore
 import com.folialite.Prefs
+import com.folialite.SpectrumStore
+import com.folialite.VideoStore
 import com.folialite.overlay.OverlayService
 import com.folialite.remote.RemoteWindowService
+import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
@@ -27,6 +37,71 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private var session: GeckoSession? = null
     private var server: LocalAssetServer? = null
     private var fakeSession: MediaSession? = null
+
+    private var pendingFontCallback: String? = null
+    private var pendingVideoCallback: String? = null
+    private var pendingModCallback: String? = null
+    private var pendingCappellaCallback: String? = null
+    private var pendingCappellaKind: String? = null
+
+    private val fontPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingFontCallback
+        pendingFontCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        val json = if (uri == null) {
+            JSONObject().put("ok", false).put("error", "未选择字体").toString()
+        } else {
+            FontStore.importUri(this, uri).toString()
+        }
+        if (uri != null) AssetPush.push(this, "font", json)
+        runJs("window.__foliaFontPicked&&window.__foliaFontPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+    }
+
+    private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingVideoCallback
+        pendingVideoCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        val json = if (uri == null) {
+            JSONObject().put("ok", false).put("error", "未选择视频").toString()
+        } else {
+            VideoStore.importUri(this, uri).toString()
+        }
+        if (uri != null) AssetPush.push(this, "video", json)
+        runJs("window.__foliaVideoPicked&&window.__foliaVideoPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+    }
+
+    private val modPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingModCallback
+        pendingModCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        val json = if (uri == null) {
+            JSONObject().put("ok", false).put("error", "未选择 zip").toString()
+        } else {
+            ModStore.importZip(this, uri).toString()
+        }
+        runJs("window.__foliaModPicked&&window.__foliaModPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+    }
+
+    private val cappellaPicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        val callbackId = pendingCappellaCallback
+        val kind = pendingCappellaKind
+        pendingCappellaCallback = null
+        pendingCappellaKind = null
+        if (callbackId == null || kind == null) return@registerForActivityResult
+        val json = CappellaStore.importUris(this, kind, uris.orEmpty())
+        if (uris.isNotEmpty()) AssetPush.push(this, "cappella", json.toString())
+        runJs("window.__foliaCappellaPicked&&window.__foliaCappellaPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json.toString())})")
+    }
+
+    private val spectrumPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val json = SpectrumStore.savePickedAudio(applicationContext, uri)
+            runOnUiThread {
+                runJs("window.__foliaSpectrumSettings&&window.__foliaSpectrumSettings(${JSONObject.quote(json)})")
+            }
+        }.start()
+    }
 
     private companion object {
         const val PREFIX = "__FOLIA_GECKO__"
@@ -87,6 +162,75 @@ class GeckoWebUiActivity : AppCompatActivity() {
         server = local
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
         geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
+        if (intent?.getBooleanExtra("debugJs", false) == true) {
+            view.postDelayed({
+                runJs("document.documentElement.style.outline='12px solid #ff2d55'")
+            }, 6000)
+        }
+    }
+
+    fun generateAi(prompt: String, callbackId: String) {
+        AiClient.generate(prompt) { result ->
+            val payload = JSONObject().apply {
+                put("ok", result.ok)
+                put("content", result.content)
+                put("error", result.error)
+                put("cached", result.cached)
+            }.toString()
+            runOnUiThread {
+                runJs("window.__foliaAiResult&&window.__foliaAiResult(${JSONObject.quote(callbackId)},${JSONObject.quote(payload)})")
+            }
+        }
+    }
+
+    fun pickFont(callbackId: String) {
+        if (pendingFontCallback != null) return
+        pendingFontCallback = callbackId
+        runCatching { fontPicker.launch("*/*") }.onFailure {
+            pendingFontCallback = null
+            val json = JSONObject().put("ok", false).put("error", "无法打开字体选择器").toString()
+            runJs("window.__foliaFontPicked&&window.__foliaFontPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        }
+    }
+
+    fun pickVideo(callbackId: String) {
+        if (pendingVideoCallback != null) return
+        pendingVideoCallback = callbackId
+        runCatching { videoPicker.launch("video/*") }.onFailure {
+            pendingVideoCallback = null
+            val json = JSONObject().put("ok", false).put("error", "无法打开视频选择器").toString()
+            runJs("window.__foliaVideoPicked&&window.__foliaVideoPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        }
+    }
+
+    fun pickModZip(callbackId: String) {
+        if (pendingModCallback != null) return
+        pendingModCallback = callbackId
+        runCatching { modPicker.launch("application/zip") }.onFailure {
+            pendingModCallback = null
+            val json = JSONObject().put("ok", false).put("error", "无法打开 zip 选择器").toString()
+            runJs("window.__foliaModPicked&&window.__foliaModPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        }
+    }
+
+    fun pickCappellaImages(kind: String, callbackId: String) {
+        if (pendingCappellaCallback != null) return
+        pendingCappellaKind = kind
+        pendingCappellaCallback = callbackId
+        runCatching { cappellaPicker.launch("image/*") }.onFailure {
+            pendingCappellaCallback = null
+            pendingCappellaKind = null
+            runJs("window.__foliaCappellaPicked&&window.__foliaCappellaPicked(${JSONObject.quote(callbackId)},\"[]\")")
+        }
+    }
+
+    fun pickSpectrumAudio() {
+        runCatching { spectrumPicker.launch("audio/*") }
+    }
+
+    private fun runJs(script: String) {
+        val current = session ?: return
+        current.loadUri("javascript:(function(){${script}})()")
     }
 
     override fun onResume() {

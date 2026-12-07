@@ -173,6 +173,10 @@ class GeckoNativeBridge(private val context: Context) {
                     UpdateChecker.ignore(args.optString(0))
                     ""
                 }
+                "aiGenerate" -> {
+                    (context as? GeckoWebUiActivity)?.generateAi(args.optString(0), args.optString(1))
+                    ""
+                }
                 "aiSettings" -> AiClient.settingsJson()
                 "setAiSettings" -> {
                     AiClient.saveSettings(args.optString(0), args.optString(1), args.optString(2))
@@ -217,6 +221,26 @@ class GeckoNativeBridge(private val context: Context) {
                 }
                 "clearMatch" -> {
                     LyricRepo.clearManual(context)
+                    ""
+                }
+                "pickFont" -> {
+                    (context as? GeckoWebUiActivity)?.pickFont(args.optString(0))
+                    ""
+                }
+                "pickVideo" -> {
+                    (context as? GeckoWebUiActivity)?.pickVideo(args.optString(0))
+                    ""
+                }
+                "pickModZip" -> {
+                    (context as? GeckoWebUiActivity)?.pickModZip(args.optString(0))
+                    ""
+                }
+                "pickCappellaImages" -> {
+                    (context as? GeckoWebUiActivity)?.pickCappellaImages(args.optString(0), args.optString(1))
+                    ""
+                }
+                "pickSpectrumAudio" -> {
+                    (context as? GeckoWebUiActivity)?.pickSpectrumAudio()
                     ""
                 }
                 "copyText" -> {
