@@ -228,6 +228,7 @@ html.lite-remote body {
 .lite-lyric-match .fixed.inset-0 > div {
     width: 100% !important;
     max-width: min(1120px, calc(100vw - 24px)) !important;
+    height: min(760px, 80vh, calc(100vh - 24px)) !important;
     max-height: min(760px, 80vh, calc(100vh - 24px)) !important;
 }
 
@@ -241,12 +242,28 @@ html.lite-remote body {
     }
     .lite-lyric-match .fixed.inset-0 > div {
         max-width: min(1120px, calc(100vw - 80px)) !important;
+        height: min(760px, 80vh, calc(100vh - 64px)) !important;
         max-height: min(760px, 80vh, calc(100vh - 64px)) !important;
     }
 }
 
 .lite-lyric-match form {
     flex-wrap: wrap;
+}
+
+/* GeckoView flexbox: the split pane and its result list need explicit
+   min-height:0, otherwise the list grows behind the footer and is clipped. */
+.lite-lyric-match .fixed.inset-0 > div > .flex-1 {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+}
+.lite-lyric-match [class*="w-[62%]"],
+.lite-lyric-match [class*="w-[38%]"] {
+    min-height: 0 !important;
+}
+.lite-lyric-match [class*="w-[62%]"] > .flex-1.overflow-y-auto {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
 }
 
 @media (max-width: 760px) {

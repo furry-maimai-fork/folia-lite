@@ -109,6 +109,15 @@ export default function LiteLyricMatch({ model, onClose }: Props) {
         poll();
     };
 
+    // 自动搜索不需要立刻弹输入法：GeckoView 的键盘会盖住结果列表。
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement) active.blur();
+        }, 120);
+        return () => window.clearTimeout(timer);
+    }, []);
+
     // 打开的第一次就用歌名 + 歌手搜一次（和原版窗口一样，进来就有结果）。
     useEffect(() => {
         const initial = [songInfo.title, songInfo.artist].filter(Boolean).join(' ');
