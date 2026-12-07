@@ -27,7 +27,7 @@
 <body>
   <div class="eyebrow">FOLIA LITE / GECKOVIEW POC</div>
   <h1>内嵌浏览器内核<br />可行性验证</h1>
-  <p>这一页由 APK 内置的 GeckoView 渲染，不走系统 WebView。下面实时跑一个 WebGL 场景，用于观察 FPS、GPU 与内存表现。</p>
+  <p>这是 <b>WebGL 验证页</b>，由 APK 内置的 GeckoView 渲染，不走系统 WebView。下面实时跑一个 WebGL 场景，用于观察 FPS、GPU 与内存表现。<br />要测试真正的 Lite 界面，请点下面的「进入 Folia WebUI」。</p>
 
   <div class="card">
     <canvas id="stage"></canvas>
@@ -40,6 +40,7 @@
   </div>
 
   <div class="row">
+    <a class="btn" href="resource://android/assets/webui/index.html?page=wall" target="_self">进入 Folia WebUI</a>
     <button id="restart">重启 WebGL</button>
     <a class="btn ghost" href="https://dl.folia-ce.cn/" target="_self">打开下载站</a>
   </div>

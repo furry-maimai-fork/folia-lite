@@ -1,4 +1,4 @@
-export type TrackData = {
+﻿export type TrackData = {
     key: string;
     title: string;
     artist: string;
@@ -218,7 +218,7 @@ const demoState: StateData = {
     buffering: false,
     position: 0,
     speed: 1,
-    notificationAccess: false,
+    notificationAccess: true,
     offset: 0,
     keepScreenOn: false,
     startInPlayer: false,
