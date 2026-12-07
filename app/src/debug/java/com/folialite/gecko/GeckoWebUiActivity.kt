@@ -160,6 +160,14 @@ class GeckoWebUiActivity : AppCompatActivity() {
         }
         session = geckoSession
         setContentView(view)
+        if (intent?.getBooleanExtra("debugOverlay", false) == true) {
+            view.postDelayed({
+                if (Settings.canDrawOverlays(this)) {
+                    OverlayService.setAppForeground(true)
+                    OverlayService.start(this)
+                }
+            }, 2500)
+        }
         val local = LocalAssetServer(this).start()
         server = local
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
