@@ -12,6 +12,11 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.folialite.Prefs
+import com.folialite.lyrics.LyricDoc
+import com.folialite.lyrics.LyricLine
+import com.folialite.lyrics.LyricRepo
+import com.folialite.media.MediaRepo
+import com.folialite.media.Track
 import com.folialite.overlay.OverlayService
 
 /**
@@ -54,6 +59,38 @@ class OverlayTestActivity : AppCompatActivity() {
                     .build(),
             )
             isActive = true
+        }
+        runCatching {
+            val field = LyricRepo::class.java.getDeclaredField("doc")
+            field.isAccessible = true
+            field.set(
+                LyricRepo,
+                LyricDoc(
+                    source = "test",
+                    title = "夜空中最亮的星",
+                    artist = "逃跑计划",
+                    lines = listOf(
+                        LyricLine("夜空中最亮的星", 0, 5_000),
+                        LyricLine("能否听清", 5_000, 10_000),
+                        LyricLine("那仰望的人", 10_000, 15_000),
+                    ),
+                ),
+            )
+        }
+        runCatching {
+            val track = Track(
+                key = "test|夜空中最亮的星",
+                title = "夜空中最亮的星",
+                artist = "逃跑计划",
+                album = "世界",
+                durationMs = 252_000,
+                coverUrl = null,
+                packageName = packageName,
+            )
+            val current = MediaRepo::class.java.getDeclaredField("current").apply { isAccessible = true }
+            current.set(MediaRepo, track)
+            val playing = MediaRepo::class.java.getDeclaredField("playing").apply { isAccessible = true }
+            playing.setBoolean(MediaRepo, true)
         }
         Prefs.overlayEnabled = true
         Prefs.overlayAllApps = true
