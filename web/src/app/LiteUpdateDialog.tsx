@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { BellOff, Download, Sparkles, X } from 'lucide-react';
-import { openUrl } from '../bridge';
+import { openDownloadPage } from '../bridge';
 
 type Props = {
     version: string;
@@ -47,7 +47,7 @@ export default function LiteUpdateDialog({ version, url, onLater, onIgnore }: Pr
                     type="button"
                     disabled={!url}
                     onClick={() => {
-                        if (url) openUrl(url);
+                        openDownloadPage();
                         onLater();
                     }}
                     className="mt-4 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-white text-[13px] font-medium text-black transition-transform active:scale-[0.98] disabled:opacity-40"

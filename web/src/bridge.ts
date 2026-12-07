@@ -181,6 +181,7 @@ type NativeBridge = {
     modsPath?: () => string;
     openModsFolder?: () => void;
     openUrl?: (url: string) => void;
+    openDownloadPage?: () => void;
     /** 全量模式：把 WebView 交给 B 站 Toy 上的完整版 Folia（单向，只能重启回来）。 */
     openFullMode?: () => void;
     exitApp?: () => void;
@@ -897,6 +898,15 @@ export function openPermission(kind: 'notification') {
 export function openUrl(url: string) {
     if (bridge?.openUrl) bridge.openUrl(url);
     else window.open(url, '_blank');
+}
+
+/**
+ * 内置下载页：Lite 里打开内嵌的下载站，选线路后由原生下载并拉起安装器。
+ * 普通浏览器预览时退回外链。
+ */
+export function openDownloadPage() {
+    if (bridge?.openDownloadPage) bridge.openDownloadPage();
+    else window.open('https://dl.folia-ce.cn/?download=lite', '_blank');
 }
 
 /**

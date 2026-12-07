@@ -489,6 +489,14 @@ class NativeBridge(private val activity: MainActivity) {
         }
     }
 
+    /** 内置下载页：在应用内嵌下载站，选线路、下载 APK 并拉起系统安装器。 */
+    @JavascriptInterface
+    fun openDownloadPage() {
+        runCatching {
+            activity.startActivity(Intent(activity, LiteDownloadActivity::class.java))
+        }
+    }
+
     /** 全量模式：把主 WebView 切到 B 站 Toy 上的完整版 Folia。单向入口，只能重启应用回来。 */
     @JavascriptInterface
     fun openFullMode() {

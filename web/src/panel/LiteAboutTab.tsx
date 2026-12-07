@@ -3,7 +3,7 @@ import { Check, Copy, Disc3, Download, GitBranch, RefreshCw } from 'lucide-react
 import { PanelIconButton } from '@/components/panelTab/shell/PanelIconButton';
 import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { GroupLine } from '@/components/panelTab/shell/GroupLine';
-import { checkForUpdate, copyText, openUrl } from '../bridge';
+import { checkForUpdate, copyText, openDownloadPage, openUrl } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
 
 // src/panel/LiteAboutTab.tsx
@@ -73,7 +73,7 @@ export default function LiteAboutTab({ model }: Props) {
 
             <PanelRow label="检查更新" hint={updateHint}>
                 {available && updateUrl ? (
-                    <PanelIconButton label="下载新版本" onClick={() => openUrl(updateUrl)}>
+                    <PanelIconButton label="下载新版本" onClick={() => openDownloadPage()}>
                         <Download size={15} />
                     </PanelIconButton>
                 ) : (
