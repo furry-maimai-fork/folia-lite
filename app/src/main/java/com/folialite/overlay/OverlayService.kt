@@ -406,6 +406,12 @@ class OverlayService : Service() {
     }
 
     private fun baseShouldShow(): Boolean {
+        android.util.Log.d(
+            "FoliaOverlay",
+            "base enabled=${Prefs.overlayEnabled} draw=${Settings.canDrawOverlays(this)} fg=$appForeground " +
+                "playing=${MediaRepo.playing} current=${MediaRepo.current != null} lyrics=${LyricRepo.hasLyrics()} " +
+                "matching=${LyricRepo.matching} allApps=${Prefs.overlayAllApps}",
+        )
         if (!Prefs.overlayEnabled || !Settings.canDrawOverlays(this) || appForeground) return false
         if (Prefs.overlayOnlyApps) {
             if (!ForegroundApps.hasUsageAccess(this)) return false
