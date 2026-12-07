@@ -29,6 +29,8 @@ class OverlayTestActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val label = TextView(this).apply {
             text = "Overlay test\n若悬浮层启动，画面上应出现频谱/歌词浮层"
