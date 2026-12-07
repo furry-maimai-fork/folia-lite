@@ -12,6 +12,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".gecko.OverlayTestActivity"
+            android:exported="true"
+            android:label="Folia Overlay Test"
+            android:theme="@style/Theme.FoliaLite" />
+        <activity
             android:name=".gecko.GeckoWebUiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
