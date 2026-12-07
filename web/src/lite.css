@@ -253,9 +253,14 @@ html.lite-remote body {
 
 /* GeckoView flexbox: the split pane and its result list need explicit
    min-height:0, otherwise the list grows behind the footer and is clipped. */
+.lite-lyric-match .fixed.inset-0 > div {
+    display: grid !important;
+    grid-template-rows: auto minmax(0, 1fr) auto !important;
+}
 .lite-lyric-match .fixed.inset-0 > div > .flex-1 {
     flex: 1 1 0% !important;
     min-height: 0 !important;
+    overflow: hidden !important;
 }
 .lite-lyric-match [class*="w-[62%]"],
 .lite-lyric-match [class*="w-[38%]"] {
