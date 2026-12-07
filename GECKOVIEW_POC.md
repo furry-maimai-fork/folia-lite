@@ -9,7 +9,9 @@ app stays on `master`.
 
 - `debugImplementation("org.mozilla.geckoview:geckoview:146.0.20251217121356")`
 - Debug-only `com.folialite.gecko.GeckoPocActivity`
-- Debug-only launcher **Folia Gecko PoC**
+- Debug-only `com.folialite.gecko.GeckoWebUiActivity` loading
+  `resource://android/assets/webui/index.html?page=wall`
+- Debug-only launchers **Folia Gecko PoC** and **Folia Gecko WebUI**
 - `app/src/debug/assets/gecko-poc.html`: WebGL/FPS/UA probe
 - ABI splits for `arm64-v8a` and `x86_64`, because the GeckoView AAR contains
   every ABI and an unsplit debug APK is ~492 MB.
@@ -31,7 +33,11 @@ app/build/outputs/apk/debug/app-x86_64-debug.apk      (~207 MB)
 
 - GeckoView 146 compiles against this project's `compileSdk 36` / AGP 8.13.
 - A bundled engine can render a local `resource://android/assets/...` page.
+- First device run of the WebGL probe reported **120 fps**, so the engine can
+  hit the display cap for the synthetic scene.
 - The PoC measures WebGL renderer, FPS and UA on the target device.
+- The second launcher loads the real Lite WebUI in demo mode, without a native
+  bridge, to test layout and visualizer rendering.
 
 ## What it does not do yet
 
