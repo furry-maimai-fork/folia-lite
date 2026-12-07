@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.PermissionRequest
 import android.webkit.WebView
@@ -299,6 +300,14 @@ class OverlayService : Service() {
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    android.util.Log.d(
+                        "FoliaOverlayWeb",
+                        "${message.messageLevel()} ${message.message()} @${message.sourceId()}:${message.lineNumber()}",
+                    )
+                    return true
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                         && ContextCompat.checkSelfPermission(this@OverlayService, Manifest.permission.RECORD_AUDIO)
