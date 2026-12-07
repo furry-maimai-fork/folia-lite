@@ -1,6 +1,9 @@
 package com.folialite.gecko
 
 import android.graphics.Color
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +21,7 @@ import org.mozilla.geckoview.GeckoView
 class GeckoWebUiActivity : AppCompatActivity() {
     private var session: GeckoSession? = null
     private var server: LocalAssetServer? = null
+    private var fakeSession: MediaSession? = null
 
     private companion object {
         const val PREFIX = "__FOLIA_GECKO__"
@@ -27,6 +31,27 @@ class GeckoWebUiActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+
+        // Test hook: adb ... --ez fakeMedia true
+        if (intent?.getBooleanExtra("fakeMedia", false) == true) {
+            fakeSession = MediaSession(this, "folia-gecko-fake").apply {
+                setMetadata(
+                    MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, "夜空中最亮的星")
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, "逃跑计划")
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, "世界")
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 252_000)
+                        .build(),
+                )
+                setPlaybackState(
+                    PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_PLAYING, 30_000, 1f)
+                        .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_SEEK_TO)
+                        .build(),
+                )
+                isActive = true
+            }
+        }
 
         val runtime = GeckoRuntime.create(this)
         val geckoSession = GeckoSession()
@@ -59,6 +84,9 @@ class GeckoWebUiActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        fakeSession?.isActive = false
+        fakeSession?.release()
+        fakeSession = null
         server?.stop()
         server = null
         session?.close()
