@@ -5,8 +5,13 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
+import com.folialite.LockScreenService
+import com.folialite.Prefs
+import com.folialite.overlay.OverlayService
+import com.folialite.remote.RemoteWindowService
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
@@ -82,6 +87,27 @@ class GeckoWebUiActivity : AppCompatActivity() {
         server = local
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
         geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        OverlayService.setAppForeground(true)
+        if (Prefs.overlayEnabled && Settings.canDrawOverlays(this)) {
+            runCatching { OverlayService.start(this) }
+        }
+        if (Prefs.remoteWindowEnabled && Settings.canDrawOverlays(this)) {
+            runCatching { RemoteWindowService.start(this) }
+        }
+        if (Prefs.lockScreenVisualizer) {
+            runCatching { LockScreenService.start(this) }
+        }
+    }
+
+    override fun onPause() {
+        OverlayService.setAppForeground(false)
+        if (Prefs.overlayEnabled) runCatching { OverlayService.start(this) }
+        if (Prefs.remoteWindowEnabled) runCatching { RemoteWindowService.start(this) }
+        super.onPause()
     }
 
     override fun onDestroy() {
