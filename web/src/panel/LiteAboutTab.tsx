@@ -83,6 +83,12 @@ export default function LiteAboutTab({ model }: Props) {
                 )}
             </PanelRow>
 
+            <PanelRow label="下载页" hint="内嵌下载站 · 线路测速 · 自动安装">
+                <PanelIconButton label="打开下载页" onClick={() => openDownloadPage()}>
+                    <Download size={15} />
+                </PanelIconButton>
+            </PanelRow>
+
             <PanelRow label="本版本仓库" hint={REPO_LABEL}>
                 <PanelIconButton label="打开仓库" onClick={() => openUrl(REPO_URL)}>
                     <GitBranch size={15} />
