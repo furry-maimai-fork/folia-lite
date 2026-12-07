@@ -23,6 +23,7 @@ import com.folialite.overlay.OverlayService
 import com.folialite.remote.RemoteWindowService
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
+import java.util.concurrent.ConcurrentHashMap
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
@@ -43,6 +44,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private var pendingModCallback: String? = null
     private var pendingCappellaCallback: String? = null
     private var pendingCappellaKind: String? = null
+    private val callbackResults = ConcurrentHashMap<String, String>()
 
     private val fontPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callbackId = pendingFontCallback
@@ -54,7 +56,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
             FontStore.importUri(this, uri).toString()
         }
         if (uri != null) AssetPush.push(this, "font", json)
-        runJs("window.__foliaFontPicked&&window.__foliaFontPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        storeCallback(callbackId, json)
     }
 
     private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -67,7 +69,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
             VideoStore.importUri(this, uri).toString()
         }
         if (uri != null) AssetPush.push(this, "video", json)
-        runJs("window.__foliaVideoPicked&&window.__foliaVideoPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        storeCallback(callbackId, json)
     }
 
     private val modPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -79,7 +81,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         } else {
             ModStore.importZip(this, uri).toString()
         }
-        runJs("window.__foliaModPicked&&window.__foliaModPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+        storeCallback(callbackId, json)
     }
 
     private val cappellaPicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -90,7 +92,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         if (callbackId == null || kind == null) return@registerForActivityResult
         val json = CappellaStore.importUris(this, kind, uris.orEmpty())
         if (uris.isNotEmpty()) AssetPush.push(this, "cappella", json.toString())
-        runJs("window.__foliaCappellaPicked&&window.__foliaCappellaPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json.toString())})")
+        storeCallback(callbackId, json.toString())
     }
 
     private val spectrumPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -98,7 +100,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         Thread {
             val json = SpectrumStore.savePickedAudio(applicationContext, uri)
             runOnUiThread {
-                runJs("window.__foliaSpectrumSettings&&window.__foliaSpectrumSettings(${JSONObject.quote(json)})")
+                storeCallback("__spectrum__", json)
             }
         }.start()
     }
@@ -162,11 +164,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         server = local
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
         geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
-        if (intent?.getBooleanExtra("debugJs", false) == true) {
-            view.postDelayed({
-                runJs("document.documentElement.style.outline='12px solid #ff2d55'")
-            }, 6000)
-        }
+
     }
 
     fun generateAi(prompt: String, callbackId: String) {
@@ -178,7 +176,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
                 put("cached", result.cached)
             }.toString()
             runOnUiThread {
-                runJs("window.__foliaAiResult&&window.__foliaAiResult(${JSONObject.quote(callbackId)},${JSONObject.quote(payload)})")
+                storeCallback(callbackId, payload)
             }
         }
     }
@@ -189,7 +187,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { fontPicker.launch("*/*") }.onFailure {
             pendingFontCallback = null
             val json = JSONObject().put("ok", false).put("error", "无法打开字体选择器").toString()
-            runJs("window.__foliaFontPicked&&window.__foliaFontPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+            storeCallback(callbackId, json)
         }
     }
 
@@ -199,7 +197,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { videoPicker.launch("video/*") }.onFailure {
             pendingVideoCallback = null
             val json = JSONObject().put("ok", false).put("error", "无法打开视频选择器").toString()
-            runJs("window.__foliaVideoPicked&&window.__foliaVideoPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+            storeCallback(callbackId, json)
         }
     }
 
@@ -209,7 +207,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { modPicker.launch("application/zip") }.onFailure {
             pendingModCallback = null
             val json = JSONObject().put("ok", false).put("error", "无法打开 zip 选择器").toString()
-            runJs("window.__foliaModPicked&&window.__foliaModPicked(${JSONObject.quote(callbackId)},${JSONObject.quote(json)})")
+            storeCallback(callbackId, json)
         }
     }
 
@@ -220,7 +218,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { cappellaPicker.launch("image/*") }.onFailure {
             pendingCappellaCallback = null
             pendingCappellaKind = null
-            runJs("window.__foliaCappellaPicked&&window.__foliaCappellaPicked(${JSONObject.quote(callbackId)},\"[]\")")
+            storeCallback(callbackId, "[]")
         }
     }
 
@@ -228,9 +226,10 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { spectrumPicker.launch("audio/*") }
     }
 
-    private fun runJs(script: String) {
-        val current = session ?: return
-        current.loadUri("javascript:(function(){${script}})()")
+    fun consumeCallback(id: String): String = callbackResults.remove(id).orEmpty()
+
+    private fun storeCallback(id: String, json: String) {
+        callbackResults[id] = json
     }
 
     override fun onResume() {

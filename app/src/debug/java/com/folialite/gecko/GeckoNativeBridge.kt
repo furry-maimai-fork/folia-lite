@@ -223,6 +223,7 @@ class GeckoNativeBridge(private val context: Context) {
                     LyricRepo.clearManual(context)
                     ""
                 }
+                "consumeCallback" -> (context as? GeckoWebUiActivity)?.consumeCallback(args.optString(0)) ?: ""
                 "pickFont" -> {
                     (context as? GeckoWebUiActivity)?.pickFont(args.optString(0))
                     ""

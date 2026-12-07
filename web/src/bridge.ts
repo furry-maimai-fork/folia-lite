@@ -137,6 +137,7 @@ type NativeBridge = {
     cachedAiTheme?: (songKey: string) => string;
     saveAiTheme?: (songKey: string, json: string) => void;
     pushTheme?: (json: string) => void;
+    consumeCallback?: (id: string) => string;
     pickFont?: (callbackId: string) => void;
     fontAsset?: () => string;
     clearFontAsset?: () => void;
@@ -190,6 +191,40 @@ type NativeBridge = {
 const bridge = (window as any).FoliaNative as NativeBridge | undefined;
 
 export const hasNative = !!bridge?.state;
+
+/**
+ * GeckoView has no addJavascriptInterface / evaluateJS. File and AI results
+ * are therefore kept in a native map and polled through the prompt bridge.
+ */
+function pollNativeCallback(id: string, hook: string) {
+    let attempts = 0;
+    const tick = () => {
+        const raw = bridge?.consumeCallback?.(id);
+        if (raw) {
+            const fn = (window as unknown as Record<string, ((id: string, raw: string) => void) | undefined>)[hook];
+            fn?.(id, raw);
+            return;
+        }
+        if (++attempts > 600) return;
+        window.setTimeout(tick, 300);
+    };
+    window.setTimeout(tick, 150);
+}
+
+function pollSpectrumCallback() {
+    let attempts = 0;
+    const tick = () => {
+        const raw = bridge?.consumeCallback?.('__spectrum__');
+        if (raw) {
+            const fn = (window as unknown as { __foliaSpectrumSettings?: (raw: string) => void }).__foliaSpectrumSettings;
+            fn?.(raw);
+            return;
+        }
+        if (++attempts > 600) return;
+        window.setTimeout(tick, 300);
+    };
+    window.setTimeout(tick, 150);
+}
 
 const demoLines: LineData[] = [
     { s: 0, e: 4200, t: '夜色漫过城市的天台', tr: 'Night spills over the rooftops' },
@@ -389,6 +424,7 @@ export function setSpectrumSettingsNative(json: string) {
 export function pickSpectrumAudio() {
     try {
         bridge?.pickSpectrumAudio?.();
+        pollSpectrumCallback();
     } catch (_) {
         // ignore
     }
@@ -636,6 +672,7 @@ export function pickNativeFont(): Promise<NativeFontAsset> {
             else reject(new Error(asset.error || '未选择字体'));
         };
         bridge.pickFont(fontCallbackId);
+        pollNativeCallback(fontCallbackId, '__foliaFontPicked');
     });
 }
 
@@ -776,6 +813,7 @@ export function pickCappellaImages(kind: 'avatars' | 'emoji'): Promise<CappellaA
             resolve(items);
         });
         bridge.pickCappellaImages(kind, id);
+        pollNativeCallback(id, '__foliaCappellaPicked');
     });
 }
 
@@ -827,6 +865,7 @@ export function generateAiThemeNative(prompt: string, timeoutMs = 600_000): Prom
             else reject(new Error(payload.error || 'AI 请求失败'));
         });
         bridge.aiGenerate(prompt, id);
+        pollNativeCallback(id, '__foliaAiResult');
     }).finally(() => {
         aiRequests.delete(prompt);
     });
@@ -1116,6 +1155,7 @@ export function pickModZip(): Promise<{ ok: boolean; id?: string; error?: string
         modPickId = `lite-mod-${Date.now()}`;
         modPickCallback = result => result.ok ? resolve(result) : reject(new Error(result.error || '导入失败'));
         bridge.pickModZip(modPickId);
+        pollNativeCallback(modPickId, '__foliaModPicked');
     });
 }
 
@@ -1190,6 +1230,7 @@ export function pickNativeVideo(): Promise<NativeVideoAsset | null> {
             else reject(new Error(asset.error || '未选择视频'));
         };
         bridge.pickVideo(videoCallbackId);
+        pollNativeCallback(videoCallbackId, '__foliaVideoPicked');
     });
 }
 
