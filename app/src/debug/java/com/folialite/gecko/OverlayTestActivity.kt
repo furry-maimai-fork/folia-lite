@@ -94,6 +94,34 @@ class OverlayTestActivity : AppCompatActivity() {
         }
         Prefs.overlayEnabled = true
         Prefs.overlayAllApps = true
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val inject = object : Runnable {
+            override fun run() {
+                runCatching {
+                    val field = LyricRepo::class.java.getDeclaredField("doc")
+                    field.isAccessible = true
+                    field.set(
+                        LyricRepo,
+                        LyricDoc(
+                            source = "test",
+                            title = "夜空中最亮的星",
+                            artist = "逃跑计划",
+                            lines = listOf(
+                                LyricLine("夜空中最亮的星", 0, 5_000),
+                                LyricLine("能否听清", 5_000, 10_000),
+                                LyricLine("那仰望的人", 10_000, 15_000),
+                            ),
+                        ),
+                    )
+                    val matchingField = LyricRepo::class.java.getDeclaredField("matching")
+                    matchingField.isAccessible = true
+                    matchingField.setBoolean(LyricRepo, false)
+                    OverlayService.refreshVisibility()
+                }
+                handler.postDelayed(this, 800)
+            }
+        }
+        handler.postDelayed(inject, 1_500)
         OverlayService.setAppForeground(false)
         if (Settings.canDrawOverlays(this)) {
             OverlayService.start(this)

@@ -469,6 +469,11 @@ class OverlayService : Service() {
 
     private fun setVisible(show: Boolean) {
         val view = webView ?: return
+        android.util.Log.d(
+            "FoliaOverlay",
+            "setVisible show=$show visible=$visible pageLoaded=$pageLoaded contentReady=$contentReady " +
+                "view=${view.visibility} alpha=${view.alpha} attached=${view.isAttachedToWindow}",
+        )
         if (show == visible) return
         visible = show
         animator?.cancel()
