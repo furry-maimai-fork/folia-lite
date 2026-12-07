@@ -332,6 +332,11 @@ class OverlayService : Service() {
                     pageLoaded = true
                     pageReadyAt = System.currentTimeMillis()
                     updateVisibility()
+                    view?.evaluateJavascript(
+                        "(function(){return document.readyState+'|'+location.href+'|'+document.body.innerText.slice(0,240)})()",
+                    ) { value ->
+                        android.util.Log.d("FoliaOverlayWeb", "pageFinished $url => $value")
+                    }
                 }
             }
             addJavascriptInterface(OverlayBridge(this@OverlayService), "FoliaNative")
