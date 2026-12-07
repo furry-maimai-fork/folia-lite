@@ -16,7 +16,7 @@
         <script>
             // GeckoView has no addJavascriptInterface. Its prompt delegate acts as
             // a synchronous bridge for the existing FoliaNative API.
-            if (location.protocol === 'resource:' && !window.FoliaNative) {
+            if ((location.protocol === 'resource:' || location.hostname === '127.0.0.1') && !window.FoliaNative) {
                 const callBridge = (method, args) => {
                     try {
                         return window.prompt('__FOLIA_GECKO__' + JSON.stringify({ method, args }));

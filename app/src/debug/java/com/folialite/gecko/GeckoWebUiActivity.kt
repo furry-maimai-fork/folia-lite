@@ -17,6 +17,7 @@ import org.mozilla.geckoview.GeckoView
  */
 class GeckoWebUiActivity : AppCompatActivity() {
     private var session: GeckoSession? = null
+    private var server: LocalAssetServer? = null
 
     private companion object {
         const val PREFIX = "__FOLIA_GECKO__"
@@ -52,10 +53,14 @@ class GeckoWebUiActivity : AppCompatActivity() {
         }
         session = geckoSession
         setContentView(view)
-        geckoSession.loadUri("resource://android/assets/webui/index.html?page=wall")
+        val local = LocalAssetServer(this).start()
+        server = local
+        geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?page=wall")
     }
 
     override fun onDestroy() {
+        server?.stop()
+        server = null
         session?.close()
         session = null
         super.onDestroy()
