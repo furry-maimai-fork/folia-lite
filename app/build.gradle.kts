@@ -103,6 +103,18 @@ android {
     }
 }
 
+// Local/Android Studio builds must not silently package stale Web UI assets.
+// CI already builds the web bundle explicitly; local builds now do it here too.
+val buildWebUi = tasks.register<Exec>("buildWebUi") {
+    workingDir = rootProject.file("web")
+    val npm = if (System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm"
+    commandLine(npm, "run", "build")
+}
+
+if (providers.gradleProperty("skipWebBuild").orNull != "true") {
+    tasks.named("preBuild") { dependsOn(buildWebUi) }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
