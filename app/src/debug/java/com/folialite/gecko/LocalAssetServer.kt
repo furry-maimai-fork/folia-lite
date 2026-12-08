@@ -22,13 +22,16 @@ import java.net.URLDecoder
  * for app-private files, so the PoC serves the same URL space from localhost:
  * /webui, /user, /video, /font, /spectrum, /mods.
  */
-class LocalAssetServer(private val context: Context) {
+class LocalAssetServer private constructor(private val context: Context) {
     private var socket: ServerSocket? = null
     private var worker: Thread? = null
     val port: Int get() = socket?.localPort ?: 0
 
     fun start(): LocalAssetServer {
-        val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        if (socket != null) return this
+        // A stable origin keeps localStorage (theme, mods, visualizer settings)
+        // alive across Activity recreation and background/foreground switches.
+        val server = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1"))
         socket = server
         worker = Thread({
             while (!server.isClosed) {
@@ -42,6 +45,23 @@ class LocalAssetServer(private val context: Context) {
     fun stop() {
         runCatching { socket?.close() }
         socket = null
+    }
+
+    companion object {
+        private const val PORT = 47821
+
+        @Volatile
+        private var shared: LocalAssetServer? = null
+
+        fun shared(context: Context): LocalAssetServer {
+            shared?.let { return it }
+            synchronized(this) {
+                shared?.let { return it }
+                val server = LocalAssetServer(context.applicationContext).start()
+                shared = server
+                return server
+            }
+        }
     }
 
     private fun handle(client: Socket) {

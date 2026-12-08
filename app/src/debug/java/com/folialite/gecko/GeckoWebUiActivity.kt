@@ -59,7 +59,8 @@ class GeckoWebUiActivity : AppCompatActivity() {
                 pendingSystemAudioPermission = false
                 openSystemAudioProjection()
             } else {
-                SystemAudioService.startMicrophone(this)
+                runCatching { SystemAudioService.startMicrophone(this) }
+                    .onFailure { android.util.Log.e("FoliaSpectrum", "microphone service", it) }
             }
         }
     }
@@ -193,7 +194,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
                 }
             }, 2500)
         }
-        val local = LocalAssetServer(this).start()
+        val local = LocalAssetServer.shared(this)
         server = local
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
         geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
@@ -206,7 +207,8 @@ class GeckoWebUiActivity : AppCompatActivity() {
         ) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         } else {
-            SystemAudioService.startMicrophone(this)
+            runCatching { SystemAudioService.startMicrophone(this) }
+                .onFailure { android.util.Log.e("FoliaSpectrum", "microphone service", it) }
         }
     }
 
@@ -225,6 +227,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private fun openSystemAudioProjection() {
         val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
         runCatching { systemAudioCapture.launch(manager.createScreenCaptureIntent()) }
+            .onFailure { android.util.Log.e("FoliaSpectrum", "projection launcher", it) }
     }
 
     fun stopSpectrum() {
@@ -314,6 +317,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         } else {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+        session?.setActive(true)
         OverlayService.setAppForeground(true)
         runCatching { com.folialite.ModMarketClient.prefetch(this) }
         if (Prefs.overlayEnabled && Settings.canDrawOverlays(this)) {
@@ -328,6 +332,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        session?.setActive(false)
         OverlayService.setAppForeground(false)
         if (Prefs.overlayEnabled) runCatching { OverlayService.start(this) }
         if (Prefs.remoteWindowEnabled) runCatching { RemoteWindowService.start(this) }
@@ -338,7 +343,6 @@ class GeckoWebUiActivity : AppCompatActivity() {
         fakeSession?.isActive = false
         fakeSession?.release()
         fakeSession = null
-        server?.stop()
         server = null
         session?.close()
         session = null

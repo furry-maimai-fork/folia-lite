@@ -166,13 +166,18 @@ class GeckoNativeBridge(private val context: Context) {
                 }
                 "setForceLandscape" -> {
                     val enabled = args.optBoolean(0)
-                    val main = args.optBoolean(1)
+                    val overlay = args.optBoolean(2)
+                    val lock = args.optBoolean(3)
+                    val main = args.optBoolean(1) || (enabled && !overlay && !lock)
                     Prefs.forceLandscape = enabled
                     Prefs.forceLandscapeMain = main
-                    (context as? Activity)?.requestedOrientation = if (enabled && main) {
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    } else {
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    val activity = context as? Activity
+                    activity?.runOnUiThread {
+                        activity.requestedOrientation = if (enabled && main) {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        } else {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
                     }
                     ""
                 }
