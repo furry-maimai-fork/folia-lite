@@ -308,6 +308,10 @@ class GeckoNativeBridge(private val context: Context) {
                     openPermission(args.optString(0))
                     ""
                 }
+                "openFullMode" -> {
+                    (context as? GeckoWebUiActivity)?.enterFullMode()
+                    ""
+                }
                 "openDownloadPage" -> {
                     context.startActivity(
                         Intent(context, LiteDownloadActivity::class.java)

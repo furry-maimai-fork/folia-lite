@@ -136,19 +136,19 @@ object Prefs {
 
     var forceLandscape: Boolean
         get() = sp.getBoolean("force_landscape", false)
-        set(value) = sp.edit().putBoolean("force_landscape", value).apply()
+        set(value) { sp.edit().putBoolean("force_landscape", value).commit() }
 
     var forceLandscapeMain: Boolean
         get() = sp.getBoolean("force_landscape_main", false)
-        set(value) = sp.edit().putBoolean("force_landscape_main", value).apply()
+        set(value) { sp.edit().putBoolean("force_landscape_main", value).commit() }
 
     var forceLandscapeOverlay: Boolean
         get() = sp.getBoolean("force_landscape_overlay", false)
-        set(value) = sp.edit().putBoolean("force_landscape_overlay", value).apply()
+        set(value) { sp.edit().putBoolean("force_landscape_overlay", value).commit() }
 
     var forceLandscapeLock: Boolean
         get() = sp.getBoolean("force_landscape_lock", false)
-        set(value) = sp.edit().putBoolean("force_landscape_lock", value).apply()
+        set(value) { sp.edit().putBoolean("force_landscape_lock", value).commit() }
 
     var aiLyricMatchEnabled: Boolean
         get() = sp.getBoolean("ai_lyric_match_enabled", false)

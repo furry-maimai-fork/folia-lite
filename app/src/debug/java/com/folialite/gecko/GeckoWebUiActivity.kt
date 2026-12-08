@@ -201,6 +201,12 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
     }
 
+    fun enterFullMode() {
+        runOnUiThread {
+            session?.loadUri("https://www.bilibili.com/toy/foila")
+        }
+    }
+
     fun startMicrophoneSpectrum() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
