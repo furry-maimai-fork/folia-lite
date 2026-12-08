@@ -53,7 +53,28 @@ class OverlayBridge(
     fun themeCache(): String = Prefs.activeThemeJson.orEmpty()
 
     @JavascriptInterface
-    fun uiStorage(): String = Prefs.uiStorageJson.orEmpty()
+    fun uiStorage(): String = com.folialite.SettingsStore.all()
+
+    @JavascriptInterface
+    fun storageAll(): String = com.folialite.SettingsStore.all()
+
+    @JavascriptInterface
+    fun storageGet(key: String): String = com.folialite.SettingsStore.get(key)
+
+    @JavascriptInterface
+    fun storageSet(key: String, value: String) = com.folialite.SettingsStore.set(key, value)
+
+    @JavascriptInterface
+    fun storageRemove(key: String) = com.folialite.SettingsStore.remove(key)
+
+    @JavascriptInterface
+    fun storageKeys(): String = com.folialite.SettingsStore.keys()
+
+    @JavascriptInterface
+    fun storageClear() = com.folialite.SettingsStore.clear()
+
+    @JavascriptInterface
+    fun storageImport(raw: String) = com.folialite.SettingsStore.importAll(raw)
 
     /** 悬浮窗自己要能读到频谱设置（主界面不在前台时由它本地分析文件/模拟/麦克风）。 */
     @JavascriptInterface

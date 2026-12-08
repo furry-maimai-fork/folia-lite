@@ -269,7 +269,31 @@ class NativeBridge(private val activity: MainActivity) {
     fun themeCache(): String = Prefs.activeThemeJson.orEmpty()
 
     @JavascriptInterface
-    fun uiStorage(): String = Prefs.uiStorageJson.orEmpty()
+    fun isGeckoBuild(): Boolean = false
+
+    @JavascriptInterface
+    fun storageAll(): String = SettingsStore.all()
+
+    @JavascriptInterface
+    fun storageGet(key: String): String = SettingsStore.get(key)
+
+    @JavascriptInterface
+    fun storageSet(key: String, value: String) = SettingsStore.set(key, value)
+
+    @JavascriptInterface
+    fun storageRemove(key: String) = SettingsStore.remove(key)
+
+    @JavascriptInterface
+    fun storageKeys(): String = SettingsStore.keys()
+
+    @JavascriptInterface
+    fun storageClear() = SettingsStore.clear()
+
+    @JavascriptInterface
+    fun storageImport(raw: String) = SettingsStore.importAll(raw)
+
+    @JavascriptInterface
+    fun uiStorage(): String = SettingsStore.all()
 
     @JavascriptInterface
     fun saveUiStorage(json: String) {

@@ -8,6 +8,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        SettingsStore.init(this)
         MediaRepo.start(this)
         LyricRepo.start(this)
         UpdateChecker.check(false)

@@ -209,7 +209,27 @@ class GeckoNativeBridge(private val context: Context) {
                     AiClient.saveSettings(args.optString(0), args.optString(1), args.optString(2))
                     ""
                 }
-                "uiStorage" -> Prefs.uiStorageJson.orEmpty()
+                "isGeckoBuild" -> "__FOLIA_TRUE__"
+                "storageAll" -> com.folialite.SettingsStore.all()
+                "storageGet" -> com.folialite.SettingsStore.get(args.optString(0))
+                "storageSet" -> {
+                    com.folialite.SettingsStore.set(args.optString(0), args.optString(1))
+                    ""
+                }
+                "storageRemove" -> {
+                    com.folialite.SettingsStore.remove(args.optString(0))
+                    ""
+                }
+                "storageKeys" -> com.folialite.SettingsStore.keys()
+                "storageClear" -> {
+                    com.folialite.SettingsStore.clear()
+                    ""
+                }
+                "storageImport" -> {
+                    com.folialite.SettingsStore.importAll(args.optString(0))
+                    ""
+                }
+                "uiStorage" -> com.folialite.SettingsStore.all()
                 "saveUiStorage" -> {
                     val json = args.optString(0)
                     val changed = json.isNotBlank() && json != Prefs.uiStorageJson

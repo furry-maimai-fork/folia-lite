@@ -174,6 +174,7 @@ type NativeBridge = {
     listMods?: () => string;
     pickModZip?: (callbackId: string) => void;
     removeMod?: (id: string) => void;
+    isGeckoBuild?: () => boolean;
     installMarketMod?: (url: string, sha256: string, callbackId: string) => void;
     setModEnabled?: (id: string, enabled: boolean) => void;
     listApps?: () => string;
@@ -1134,13 +1135,28 @@ export async function installMarketMod(url: string, sha256: string): Promise<{ o
     const nativeInstall = bridge?.installMarketMod;
     if (!nativeInstall) return { ok: false, error: '当前环境不支持安装' };
     const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const gecko = (() => {
+        try {
+            return bridge?.isGeckoBuild?.() === true;
+        } catch {
+            return false;
+        }
+    })();
     try {
-        // System-WebView builds expose the old synchronous two-argument method.
-        if (!bridge?.consumeCallback) {
-            const raw = (nativeInstall as unknown as (url: string, sha256: string) => string)(url, sha256);
-            return raw
-                ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string }
-                : { ok: false, error: '安装失败' };
+        // The system-WebView build keeps its original synchronous bridge.
+        if (!gecko) {
+            return await new Promise(resolve => {
+                window.setTimeout(() => {
+                    try {
+                        const raw = (nativeInstall as unknown as (url: string, sha256: string) => string)(url, sha256);
+                        resolve(raw
+                            ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string }
+                            : { ok: false, error: '安装失败' });
+                    } catch {
+                        resolve({ ok: false, error: '安装返回格式错误' });
+                    }
+                }, 0);
+            });
         }
         nativeInstall(url, sha256, id);
         const raw = await waitNativeResult(id);
