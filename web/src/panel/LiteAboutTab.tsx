@@ -21,6 +21,7 @@ type Props = {
 export default function LiteAboutTab({ model }: Props) {
     const [copied, setCopied] = useState(false);
     const version = model.state.version;
+    const geckoBuild = Boolean((model.state as { geckoBuild?: boolean }).geckoBuild);
     const checking = Boolean(model.state.updateChecking);
     const available = Boolean(model.state.updateAvailable);
     const latestVersion = model.state.latestVersion ?? '';
@@ -64,7 +65,7 @@ export default function LiteAboutTab({ model }: Props) {
                 <div>
                     <div className="text-base font-semibold leading-6">Folia-Lite</div>
                     <div className="mt-0.5 text-xs text-[color:var(--st-t3)]">
-                        {version ? `v${version}` : 'v1.0.7'} · Android 精简版
+                        {version ? `v${version}` : 'v1.0.7'} · {geckoBuild ? 'Gecko 内核版' : 'Android 精简版'}
                     </div>
                 </div>
             </div>

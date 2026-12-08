@@ -67,6 +67,7 @@ object StateJson {
             put("overlayPermission", Settings.canDrawOverlays(context))
             put("overlayUsageAccess", ForegroundApps.hasUsageAccess(context))
             put("version", BuildConfig.VERSION_NAME)
+            put("geckoBuild", BuildConfig.GECKO_BUILD)
             put("updateChecking", UpdateChecker.checking)
             put("updateAvailable", UpdateChecker.updateAvailable())
             put("latestVersion", UpdateChecker.latestVersion)

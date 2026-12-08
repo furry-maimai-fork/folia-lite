@@ -57,10 +57,11 @@ class LiteDownloadActivity : AppCompatActivity() {
                     return true
                 }
             }
+            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
             addJavascriptInterface(DownloadBridge(), "FoliaDownload")
             val branch = intent?.getStringExtra("branch").orEmpty()
             val branchQuery = if (branch == "gecko") "&branch=gecko" else ""
-            loadUrl("https://dl.folia-ce.cn/?download=lite&embed=lite$branchQuery")
+            loadUrl("https://dl.folia-ce.cn/?download=lite&embed=lite$branchQuery&ts=${System.currentTimeMillis()}")
         }
         setContentView(web)
 
