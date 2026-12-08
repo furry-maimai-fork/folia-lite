@@ -209,6 +209,11 @@ class GeckoNativeBridge(private val context: Context) {
                     ModMarketClient.cachedCatalog(context)
                 }
                 "modMarketReadme" -> ModMarketClient.readme(context, args.optString(0))
+                "installMarketMod" -> ModMarketClient.install(context, args.optString(0), args.optString(1))
+                "removeMod" -> {
+                    ModStore.remove(context, args.optString(0))
+                    ""
+                }
                 "listApps" -> AppVisibility.listJson(context)
                 "getAppFilter" -> AppVisibility.get(context, args.optString(0))
                 "setAppFilter" -> {
