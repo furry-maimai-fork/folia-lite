@@ -176,6 +176,7 @@ type NativeBridge = {
     removeMod?: (id: string) => void;
     isGeckoBuild?: () => boolean;
     installMarketMod?: (url: string, sha256: string, callbackId: string) => void;
+    installMarketModAsync?: (url: string, sha256: string, callbackId: string) => void;
     setModEnabled?: (id: string, enabled: boolean) => void;
     listApps?: () => string;
     getAppFilter?: (kind: string) => string;
@@ -1135,6 +1136,15 @@ export async function installMarketMod(url: string, sha256: string): Promise<{ o
     const nativeInstall = bridge?.installMarketMod;
     if (!nativeInstall) return { ok: false, error: '当前环境不支持安装' };
     const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    if (bridge?.installMarketModAsync) {
+        try {
+            bridge.installMarketModAsync(url, sha256, id);
+            const raw = await waitNativeResult(id);
+            return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
+        } catch {
+            return { ok: false, error: '安装返回格式错误' };
+        }
+    }
     const gecko = (() => {
         try {
             return bridge?.isGeckoBuild?.() === true;

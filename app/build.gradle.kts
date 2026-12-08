@@ -113,6 +113,13 @@ val buildWebUi = tasks.register<Exec>("buildWebUi") {
 
 if (providers.gradleProperty("skipWebBuild").orNull != "true") {
     tasks.named("preBuild") { dependsOn(buildWebUi) }
+    // preBuild alone is not enough: asset-merging tasks can run before it in
+    // parallel, which silently packages the previous webui directory.
+    tasks.configureEach {
+        if (name.startsWith("merge") && name.endsWith("Assets")) {
+            dependsOn(buildWebUi)
+        }
+    }
 }
 
 dependencies {

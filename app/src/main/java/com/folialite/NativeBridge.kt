@@ -491,6 +491,22 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun installMarketMod(url: String, sha256: String): String = ModMarketClient.install(activity, url, sha256)
 
+    private val installResults = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @JavascriptInterface
+    fun consumeCallback(id: String): String = installResults.remove(id).orEmpty()
+
+    @JavascriptInterface
+    fun installMarketModAsync(url: String, sha256: String, callbackId: String) {
+        Thread {
+            val result = runCatching { ModMarketClient.install(activity, url, sha256) }
+                .getOrElse {
+                    org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+                }
+            installResults[callbackId] = result
+        }.start()
+    }
+
     @JavascriptInterface
     fun setModEnabled(id: String, enabled: Boolean) {
         ModStore.setEnabled(activity, id, enabled)
