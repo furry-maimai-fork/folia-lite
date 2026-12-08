@@ -33,6 +33,7 @@ android {
             "UPDATE_MANIFEST_URL",
             "\"${providers.gradleProperty("updateManifestUrl").orNull ?: ""}\"",
         )
+        buildConfigField("boolean", "GECKO_BUILD", "false")
     }
 
     signingConfigs {
@@ -78,16 +79,11 @@ android {
             versionNameSuffix = ""
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "GECKO_BUILD", "true")
         }
     }
 
-    sourceSets {
-        getByName("geckoRelease") {
-            java.srcDir("src/debug/java")
-            assets.srcDir("src/debug/assets")
-            manifest.srcFile("src/debug/AndroidManifest.xml")
-        }
-    }
+
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -112,9 +108,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
 
-    // PoC only: bundled browser engine for the experimental branch.
-    // Kept out of release builds so the system-WebView package stays small.
-    debugImplementation("org.mozilla.geckoview:geckoview:146.0.20251217121356")
+    // Bundled browser engine for the Gecko release flavor.
     "geckoReleaseImplementation"("org.mozilla.geckoview:geckoview:146.0.20251217121356")
 }
 

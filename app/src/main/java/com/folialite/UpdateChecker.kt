@@ -77,12 +77,15 @@ object UpdateChecker {
         var url = json.optString("html_url")
         val assets = json.optJSONArray("assets")
         if (assets != null) {
+            val wantGecko = BuildConfig.GECKO_BUILD
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
-                if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                    url = asset.optString("browser_download_url", url)
-                    break
-                }
+                val name = asset.optString("name")
+                if (!name.endsWith(".apk", ignoreCase = true)) continue
+                val isGecko = name.contains("gecko", ignoreCase = true)
+                if (isGecko != wantGecko) continue
+                url = asset.optString("browser_download_url", url)
+                break
             }
         }
         return tag to url

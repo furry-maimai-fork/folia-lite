@@ -1,26 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
     <application>
+        <!-- The Gecko release has exactly one launcher: the Gecko WebUI. -->
         <activity
-            android:name=".gecko.GeckoPocActivity"
-            android:exported="true"
-            android:label="Folia Gecko PoC"
-            android:theme="@style/Theme.FoliaLite">
-            <intent-filter>
+            android:name=".MainActivity"
+            tools:node="merge">
+            <intent-filter tools:node="remove">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".gecko.OverlayTestActivity"
-            android:exported="true"
-            android:label="Folia Overlay Test"
-            android:theme="@style/Theme.FoliaLite" />
+
         <activity
             android:name=".gecko.GeckoWebUiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
-            android:label="Folia Gecko WebUI"
+            android:label="Folia Lite"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.FoliaLite"
             android:windowLayoutInDisplayCutoutMode="shortEdges">
             <intent-filter>
