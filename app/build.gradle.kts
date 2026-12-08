@@ -64,8 +64,10 @@ android {
         }
         debug {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // PoC can be installed alongside the stable system-WebView package.
-            applicationIdSuffix = ".gecko"
+            // Default PoC can be installed alongside the stable package.
+            // -PsameData=true produces an upgrade build that keeps the existing
+            // themes, mods and settings of folia.maimai.cn.
+            if (project.findProperty("sameData") != "true") applicationIdSuffix = ".gecko"
             versionNameSuffix = "-gecko"
         }
     }

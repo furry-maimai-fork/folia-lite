@@ -152,8 +152,15 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "setForceLandscape" -> {
-                    Prefs.forceLandscape = args.optBoolean(0)
-                    Prefs.forceLandscapeMain = args.optBoolean(1)
+                    val enabled = args.optBoolean(0)
+                    val main = args.optBoolean(1)
+                    Prefs.forceLandscape = enabled
+                    Prefs.forceLandscapeMain = main
+                    (context as? Activity)?.requestedOrientation = if (enabled && main) {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    } else {
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
                     ""
                 }
                 "setAiLyricMatch" -> {
@@ -197,7 +204,10 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "listMods" -> ModStore.listJson(context)
-                "modMarketCatalog" -> ModMarketClient.catalog(context)
+                "modMarketCatalog" -> {
+                    ModMarketClient.prefetch(context)
+                    ModMarketClient.cachedCatalog(context)
+                }
                 "modMarketReadme" -> ModMarketClient.readme(context, args.optString(0))
                 "listApps" -> AppVisibility.listJson(context)
                 "getAppFilter" -> AppVisibility.get(context, args.optString(0))

@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.app.KeyguardManager
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -370,8 +371,7 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
-                WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION or
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -445,6 +445,8 @@ class OverlayService : Service() {
                 "matching=${LyricRepo.matching} allApps=${Prefs.overlayAllApps}",
         )
         if (!Prefs.overlayEnabled || !Settings.canDrawOverlays(this) || appForeground) return false
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) return false
         if (Prefs.overlayOnlyApps) {
             if (!ForegroundApps.hasUsageAccess(this)) return false
             val foreground = ForegroundApps.currentPackage(this) ?: return false

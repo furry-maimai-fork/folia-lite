@@ -28,6 +28,23 @@ object ModMarketClient {
         }.toString()
     }
 
+    /** Never touches the network: used from the synchronous Gecko prompt bridge. */
+    fun cachedCatalog(context: android.content.Context): String {
+        val cache = File(context.filesDir, "mod-market/catalog.json")
+        val body = runCatching { if (cache.exists()) cache.readText() else "" }.getOrDefault("")
+        return JSONObject().apply {
+            put("ok", body.isNotBlank())
+            put("body", body)
+            if (body.isBlank()) put("error", "市场正在加载，请稍后重试")
+        }.toString()
+    }
+
+    fun prefetch(context: android.content.Context) {
+        Thread {
+            runCatching { catalog(context.applicationContext) }
+        }.start()
+    }
+
     fun readme(context: android.content.Context, url: String): String {
         val safe = url.trim()
         if (!safe.startsWith("$ORIGIN/readmes/") || safe.contains("..")) {

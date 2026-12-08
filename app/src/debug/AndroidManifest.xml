@@ -21,7 +21,6 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
             android:label="Folia Gecko WebUI"
-            android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.FoliaLite"
             android:windowLayoutInDisplayCutoutMode="shortEdges">
             <intent-filter>

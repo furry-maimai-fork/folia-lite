@@ -242,7 +242,13 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        requestedOrientation = if (Prefs.forceLandscape && Prefs.forceLandscapeMain) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         OverlayService.setAppForeground(true)
+        runCatching { com.folialite.ModMarketClient.prefetch(this) }
         if (Prefs.overlayEnabled && Settings.canDrawOverlays(this)) {
             runCatching { OverlayService.start(this) }
         }
