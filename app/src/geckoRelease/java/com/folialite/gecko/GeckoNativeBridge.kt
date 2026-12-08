@@ -167,8 +167,12 @@ class GeckoNativeBridge(private val context: Context) {
                 "setForceLandscape" -> {
                     val enabled = args.optBoolean(0)
                     val main = args.optBoolean(1)
+                    val overlay = args.optBoolean(2)
+                    val lock = args.optBoolean(3)
                     Prefs.forceLandscape = enabled
                     Prefs.forceLandscapeMain = main
+                    Prefs.forceLandscapeOverlay = overlay
+                    Prefs.forceLandscapeLock = lock
                     val activity = context as? Activity
                     activity?.runOnUiThread {
                         activity.requestedOrientation = if (enabled && main) {

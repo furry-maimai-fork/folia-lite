@@ -152,6 +152,40 @@ class GeckoWebUiActivity : AppCompatActivity() {
                 }
                 return GeckoResult.fromValue(prompt.dismiss())
             }
+
+            override fun onChoicePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ChoicePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                runOnUiThread {
+                    val labels = prompt.choices.map { it.label }.toTypedArray()
+                    if (prompt.type == GeckoSession.PromptDelegate.ChoicePrompt.Type.MULTIPLE) {
+                        val checked = BooleanArray(prompt.choices.size) { prompt.choices[it].selected }
+                        androidx.appcompat.app.AlertDialog.Builder(this@GeckoWebUiActivity)
+                            .setTitle(prompt.message)
+                            .setMultiChoiceItems(labels, checked) { _, index, value -> checked[index] = value }
+                            .setPositiveButton("确定") { _, _ ->
+                                val picked = prompt.choices.filterIndexed { index, _ -> checked[index] }
+                                    .toTypedArray()
+                                result.complete(prompt.confirm(picked))
+                            }
+                            .setNegativeButton("取消") { _, _ -> result.complete(prompt.dismiss()) }
+                            .setOnCancelListener { result.complete(prompt.dismiss()) }
+                            .show()
+                    } else {
+                        androidx.appcompat.app.AlertDialog.Builder(this@GeckoWebUiActivity)
+                            .setTitle(prompt.message)
+                            .setItems(labels) { _, index ->
+                                result.complete(prompt.confirm(prompt.choices[index]))
+                            }
+                            .setNegativeButton("取消") { _, _ -> result.complete(prompt.dismiss()) }
+                            .setOnCancelListener { result.complete(prompt.dismiss()) }
+                            .show()
+                    }
+                }
+                return result
+            }
         }
         geckoSession.open(runtime)
         val view = GeckoView(this).apply {
