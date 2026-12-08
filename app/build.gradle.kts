@@ -70,6 +70,23 @@ android {
             if (project.findProperty("sameData") != "true") applicationIdSuffix = ".gecko"
             versionNameSuffix = "-gecko"
         }
+        // Non-debuggable, release-signed build that still bundles GeckoView.
+        create("geckoRelease") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            applicationIdSuffix = ""
+            versionNameSuffix = ""
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
+    }
+
+    sourceSets {
+        getByName("geckoRelease") {
+            java.srcDir("src/debug/java")
+            assets.srcDir("src/debug/assets")
+            manifest.srcFile("src/debug/AndroidManifest.xml")
+        }
     }
 
     compileOptions {
@@ -98,6 +115,7 @@ dependencies {
     // PoC only: bundled browser engine for the experimental branch.
     // Kept out of release builds so the system-WebView package stays small.
     debugImplementation("org.mozilla.geckoview:geckoview:146.0.20251217121356")
+    "geckoReleaseImplementation"("org.mozilla.geckoview:geckoview:146.0.20251217121356")
 }
 
 

@@ -203,7 +203,15 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
     fun enterFullMode() {
         runOnUiThread {
-            session?.loadUri("https://www.bilibili.com/toy/foila")
+            val current = session ?: return@runOnUiThread
+            val model = android.os.Build.MODEL.replace(' ', '_')
+            current.settings.userAgentOverride =
+                current.settings.userAgentOverride?.takeIf { it.contains("BiliApp/") }
+                    ?: (org.mozilla.geckoview.GeckoSession.getDefaultUserAgent() +
+                        " BiliApp/7940200 os/android model/$model" +
+                        " mobi_app/android build/7940200 channel/master innerVer/7940200" +
+                        " osVer/${android.os.Build.VERSION.RELEASE} network/2")
+            current.loadUri("https://www.bilibili.com/toy/foila")
         }
     }
 

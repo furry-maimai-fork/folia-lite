@@ -166,9 +166,7 @@ class GeckoNativeBridge(private val context: Context) {
                 }
                 "setForceLandscape" -> {
                     val enabled = args.optBoolean(0)
-                    val overlay = args.optBoolean(2)
-                    val lock = args.optBoolean(3)
-                    val main = args.optBoolean(1) || (enabled && !overlay && !lock)
+                    val main = args.optBoolean(1)
                     Prefs.forceLandscape = enabled
                     Prefs.forceLandscapeMain = main
                     val activity = context as? Activity
