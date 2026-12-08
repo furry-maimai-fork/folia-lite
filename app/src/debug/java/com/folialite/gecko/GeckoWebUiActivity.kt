@@ -175,6 +175,17 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
     }
 
+    fun installMarketMod(url: String, sha256: String, callbackId: String) {
+        Thread {
+            val result = runCatching {
+                com.folialite.ModMarketClient.install(applicationContext, url, sha256)
+            }.getOrElse {
+                org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+            }
+            storeCallback(callbackId, result)
+        }.start()
+    }
+
     fun generateAi(prompt: String, callbackId: String) {
         AiClient.generate(prompt) { result ->
             val payload = JSONObject().apply {

@@ -174,7 +174,7 @@ type NativeBridge = {
     listMods?: () => string;
     pickModZip?: (callbackId: string) => void;
     removeMod?: (id: string) => void;
-    installMarketMod?: (url: string, sha256: string) => string;
+    installMarketMod?: (url: string, sha256: string, callbackId: string) => void;
     setModEnabled?: (id: string, enabled: boolean) => void;
     listApps?: () => string;
     getAppFilter?: (kind: string) => string;
@@ -1111,20 +1111,35 @@ export function openModsFolder() {
     }
 }
 
-export function installMarketMod(url: string, sha256: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+function waitNativeResult(id: string): Promise<string> {
     return new Promise(resolve => {
-        if (!bridge?.installMarketMod) {
-            resolve({ ok: false, error: '当前环境不支持安装' });
-            return;
-        }
-        window.setTimeout(() => {
-            try {
-                resolve(JSON.parse(bridge.installMarketMod!(url, sha256)));
-            } catch {
-                resolve({ ok: false, error: '安装返回格式错误' });
+        let attempts = 0;
+        const tick = () => {
+            const raw = bridge?.consumeCallback?.(id);
+            if (raw) {
+                resolve(raw);
+                return;
             }
-        }, 0);
+            if (++attempts > 2400) {
+                resolve('');
+                return;
+            }
+            window.setTimeout(tick, 250);
+        };
+        window.setTimeout(tick, 150);
     });
+}
+
+export async function installMarketMod(url: string, sha256: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+    if (!bridge?.installMarketMod) return { ok: false, error: '当前环境不支持安装' };
+    const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try {
+        bridge.installMarketMod(url, sha256, id);
+        const raw = await waitNativeResult(id);
+        return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
+    } catch {
+        return { ok: false, error: '安装返回格式错误' };
+    }
 }
 
 let modPickCallback: ((result: { ok: boolean; id?: string; error?: string }) => void) | null = null;

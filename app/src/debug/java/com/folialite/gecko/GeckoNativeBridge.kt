@@ -209,7 +209,14 @@ class GeckoNativeBridge(private val context: Context) {
                     ModMarketClient.cachedCatalog(context)
                 }
                 "modMarketReadme" -> ModMarketClient.readme(context, args.optString(0))
-                "installMarketMod" -> ModMarketClient.install(context, args.optString(0), args.optString(1))
+                "installMarketMod" -> {
+                    (context as? GeckoWebUiActivity)?.installMarketMod(
+                        args.optString(0),
+                        args.optString(1),
+                        args.optString(2),
+                    )
+                    ""
+                }
                 "removeMod" -> {
                     ModStore.remove(context, args.optString(0))
                     ""
@@ -272,7 +279,10 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "openDownloadPage" -> {
-                    context.startActivity(Intent(context, LiteDownloadActivity::class.java))
+                    context.startActivity(
+                        Intent(context, LiteDownloadActivity::class.java)
+                            .putExtra("branch", "gecko"),
+                    )
                     ""
                 }
                 "openModsFolder" -> {
