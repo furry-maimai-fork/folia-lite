@@ -269,6 +269,14 @@ class NativeBridge(private val activity: MainActivity) {
     fun themeCache(): String = Prefs.activeThemeJson.orEmpty()
 
     @JavascriptInterface
+    fun uiStorage(): String = Prefs.uiStorageJson.orEmpty()
+
+    @JavascriptInterface
+    fun saveUiStorage(json: String) {
+        Prefs.uiStorageJson = json
+    }
+
+    @JavascriptInterface
     fun pickCappellaImages(kind: String, callbackId: String) {
         activity.pickCappellaImages(kind, callbackId)
     }

@@ -76,13 +76,16 @@ if (!overlayMode && !lockMode && !remoteMode) {
                 const data: Record<string, string> = {};
                 for (let index = 0; index < localStorage.length; index += 1) {
                     const key = localStorage.key(index);
-                    if (!key) continue;
+                    if (!key || key === '__folia_sync_at') continue;
                     data[key] = localStorage.getItem(key) ?? '';
                 }
-                const raw = JSON.stringify(data);
-                if (raw === last) return;
-                last = raw;
-                nativeApi.saveUiStorage?.(raw);
+                const base = JSON.stringify(data);
+                if (base === last) return;
+                last = base;
+                const stamp = String(Date.now());
+                localStorage.setItem('__folia_sync_at', stamp);
+                data.__folia_sync_at = stamp;
+                nativeApi.saveUiStorage?.(JSON.stringify(data));
             } catch (_) {
                 // ignore storage quota / private mode
             }

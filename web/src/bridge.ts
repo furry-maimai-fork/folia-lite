@@ -1131,10 +1131,18 @@ function waitNativeResult(id: string): Promise<string> {
 }
 
 export async function installMarketMod(url: string, sha256: string): Promise<{ ok: boolean; id?: string; error?: string }> {
-    if (!bridge?.installMarketMod) return { ok: false, error: '当前环境不支持安装' };
+    const nativeInstall = bridge?.installMarketMod;
+    if (!nativeInstall) return { ok: false, error: '当前环境不支持安装' };
     const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
-        bridge.installMarketMod(url, sha256, id);
+        // System-WebView builds expose the old synchronous two-argument method.
+        if (!bridge?.consumeCallback) {
+            const raw = (nativeInstall as unknown as (url: string, sha256: string) => string)(url, sha256);
+            return raw
+                ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string }
+                : { ok: false, error: '安装失败' };
+        }
+        nativeInstall(url, sha256, id);
         const raw = await waitNativeResult(id);
         return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
     } catch {

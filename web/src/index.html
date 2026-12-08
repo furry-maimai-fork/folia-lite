@@ -46,11 +46,14 @@
                     params.get('mode') === 'overlay' ||
                     params.get('lock') === '1' ||
                     params.get('page') === 'remote';
-                if (!auxiliary || !window.FoliaNative?.uiStorage) return;
+                if (!window.FoliaNative?.uiStorage) return;
                 try {
                     const raw = window.FoliaNative.uiStorage();
                     if (!raw) return;
                     const data = JSON.parse(raw);
+                    const remoteAt = Number(data.__folia_sync_at || 0);
+                    const localAt = Number(localStorage.getItem('__folia_sync_at') || 0);
+                    if (!auxiliary && localStorage.length > 0 && remoteAt <= localAt) return;
                     Object.keys(data || {}).forEach((key) => {
                         try { localStorage.setItem(key, String(data[key])); } catch (_) {}
                     });
