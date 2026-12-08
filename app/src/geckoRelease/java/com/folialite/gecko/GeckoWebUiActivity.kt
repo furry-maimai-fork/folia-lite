@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -38,6 +39,8 @@ import org.mozilla.geckoview.GeckoView
 class GeckoWebUiActivity : AppCompatActivity() {
     private var session: GeckoSession? = null
     private var server: LocalAssetServer? = null
+    private var geckoView: GeckoView? = null
+    private var hasResumed = false
 
     private var pendingFontCallback: String? = null
     private var pendingVideoCallback: String? = null
@@ -159,6 +162,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
             )
         }
         session = geckoSession
+        geckoView = view
         setContentView(view)
         val local = LocalAssetServer.shared(this)
         server = local
@@ -297,6 +301,19 @@ class GeckoWebUiActivity : AppCompatActivity() {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         session?.setActive(true)
+        session?.setFocused(true)
+        // Returning from Recents can leave an abandoned SurfaceView surface.
+        // Toggling visibility requests a fresh surface without reloading the page.
+        if (hasResumed) {
+            geckoView?.let { view ->
+                view.visibility = View.INVISIBLE
+                view.post {
+                    view.visibility = View.VISIBLE
+                    view.requestLayout()
+                }
+            }
+        }
+        hasResumed = true
         OverlayService.setAppForeground(true)
         runCatching { com.folialite.ModMarketClient.prefetch(this) }
         if (Prefs.overlayEnabled && Settings.canDrawOverlays(this)) {
@@ -311,6 +328,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        session?.setFocused(false)
         session?.setActive(false)
         OverlayService.setAppForeground(false)
         if (Prefs.overlayEnabled) runCatching { OverlayService.start(this) }

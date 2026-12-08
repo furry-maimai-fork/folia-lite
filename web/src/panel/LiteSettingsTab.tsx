@@ -933,9 +933,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         checked={forceLandscape}
                         onChange={value => applyForceLandscape(
                             value,
-                            value
-                                ? (forceLandscapeMain || (!forceLandscapeOverlay && !forceLandscapeLock))
-                                : forceLandscapeMain,
+                            forceLandscapeMain,
                             forceLandscapeOverlay,
                             forceLandscapeLock,
                         )}
