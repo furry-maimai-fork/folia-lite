@@ -57,5 +57,37 @@ restoreNativeFont();
 installModFontInjection();
 
 const root = createRoot(document.getElementById('root')!);
-const overlayMode = new URLSearchParams(window.location.search).get('mode') === 'overlay';
+const params = new URLSearchParams(window.location.search);
+const overlayMode = params.get('mode') === 'overlay';
+const lockMode = params.get('lock') === '1';
+const remoteMode = params.get('page') === 'remote';
 root.render(overlayMode ? <LiteOverlayApp /> : <LiteApp />);
+
+// The overlay/lock/remote windows have a different origin, so publish the
+// settings snapshot that the inline bootstrap script restores there.
+if (!overlayMode && !lockMode && !remoteMode) {
+    const nativeApi = window.FoliaNative as unknown as {
+        saveUiStorage?: (json: string) => void;
+    } | undefined;
+    if (nativeApi?.saveUiStorage) {
+        let last = '';
+        const sync = () => {
+            try {
+                const data: Record<string, string> = {};
+                for (let index = 0; index < localStorage.length; index += 1) {
+                    const key = localStorage.key(index);
+                    if (!key) continue;
+                    data[key] = localStorage.getItem(key) ?? '';
+                }
+                const raw = JSON.stringify(data);
+                if (raw === last) return;
+                last = raw;
+                nativeApi.saveUiStorage?.(raw);
+            } catch (_) {
+                // ignore storage quota / private mode
+            }
+        };
+        window.setTimeout(sync, 800);
+        window.setInterval(sync, 2000);
+    }
+}

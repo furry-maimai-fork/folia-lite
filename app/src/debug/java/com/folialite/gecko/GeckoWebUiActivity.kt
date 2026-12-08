@@ -1,5 +1,8 @@
 package com.folialite.gecko
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -10,6 +13,8 @@ import android.provider.Settings
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.folialite.audio.SystemAudioService
 import com.folialite.AiClient
 import com.folialite.AssetPush
 import com.folialite.CappellaStore
@@ -45,6 +50,26 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private var pendingCappellaCallback: String? = null
     private var pendingCappellaKind: String? = null
     private val callbackResults = ConcurrentHashMap<String, String>()
+
+    private var pendingSystemAudioPermission = false
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            if (pendingSystemAudioPermission) {
+                pendingSystemAudioPermission = false
+                openSystemAudioProjection()
+            } else {
+                SystemAudioService.startMicrophone(this)
+            }
+        }
+    }
+
+    private val systemAudioCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            SystemAudioService.start(this, result.resultCode, data)
+        }
+    }
 
     private val fontPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callbackId = pendingFontCallback
@@ -173,6 +198,37 @@ class GeckoWebUiActivity : AppCompatActivity() {
         val page = if (intent?.getBooleanExtra("debugMatch", false) == true) "match=1" else "page=wall"
         geckoSession.loadUri("http://127.0.0.1:${local.port}/webui/index.html?$page")
 
+    }
+
+    fun startMicrophoneSpectrum() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            SystemAudioService.startMicrophone(this)
+        }
+    }
+
+    fun startSystemAudio() {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSystemAudioPermission = true
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        openSystemAudioProjection()
+    }
+
+    private fun openSystemAudioProjection() {
+        val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        runCatching { systemAudioCapture.launch(manager.createScreenCaptureIntent()) }
+    }
+
+    fun stopSpectrum() {
+        runCatching { SystemAudioService.stop(this) }
     }
 
     fun installMarketMod(url: String, sha256: String, callbackId: String) {

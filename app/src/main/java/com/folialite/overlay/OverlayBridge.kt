@@ -52,6 +52,9 @@ class OverlayBridge(
     @JavascriptInterface
     fun themeCache(): String = Prefs.activeThemeJson.orEmpty()
 
+    @JavascriptInterface
+    fun uiStorage(): String = Prefs.uiStorageJson.orEmpty()
+
     /** 悬浮窗自己要能读到频谱设置（主界面不在前台时由它本地分析文件/模拟/麦克风）。 */
     @JavascriptInterface
     fun getSpectrumSettings(): String = SpectrumStore.settingsJson(context)

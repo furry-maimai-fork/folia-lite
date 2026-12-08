@@ -90,6 +90,10 @@ object Prefs {
         get() = sp.getString("active_theme_json", null)
         set(value) = sp.edit().putString("active_theme_json", value).apply()
 
+    var uiStorageJson: String?
+        get() = sp.getString("ui_storage_json", null)
+        set(value) = sp.edit().putString("ui_storage_json", value).apply()
+
     var aiBaseUrl: String
         get() = sp.getString("ai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
         set(value) = sp.edit().putString("ai_base_url", value).apply()

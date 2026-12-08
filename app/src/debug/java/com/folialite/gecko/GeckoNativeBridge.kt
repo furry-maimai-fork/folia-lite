@@ -80,6 +80,19 @@ class GeckoNativeBridge(private val context: Context) {
                 "getQueue" -> PlaybackQueue.snapshot().toString()
                 "getSpectrumSettings" -> SpectrumStore.settingsJson(context)
                 "setSpectrumSettings" -> SpectrumStore.applyJson(context, args.optString(0))
+                "startSystemAudio" -> {
+                    (context as? GeckoWebUiActivity)?.startSystemAudio()
+                    ""
+                }
+                "startMicrophoneSpectrum" -> {
+                    (context as? GeckoWebUiActivity)?.startMicrophoneSpectrum()
+                    ""
+                }
+                "stopMicrophoneSpectrum", "stopSystemAudio" -> {
+                    (context as? GeckoWebUiActivity)?.stopSpectrum()
+                    ""
+                }
+                "setSpectrum" -> ""
                 "setLockScreenVisualizer" -> {
                     val enabled = args.optBoolean(0)
                     Prefs.lockScreenVisualizer = enabled
@@ -187,6 +200,18 @@ class GeckoNativeBridge(private val context: Context) {
                 "aiSettings" -> AiClient.settingsJson()
                 "setAiSettings" -> {
                     AiClient.saveSettings(args.optString(0), args.optString(1), args.optString(2))
+                    ""
+                }
+                "uiStorage" -> Prefs.uiStorageJson.orEmpty()
+                "saveUiStorage" -> {
+                    val json = args.optString(0)
+                    val changed = json.isNotBlank() && json != Prefs.uiStorageJson
+                    Prefs.uiStorageJson = json
+                    if (changed) {
+                        runCatching { OverlayService.evaluateJs("location.reload()") }
+                        runCatching { com.folialite.LockScreenActivity.evaluateJs("location.reload()") }
+                        runCatching { RemoteWindowService.evaluateJs("location.reload()") }
+                    }
                     ""
                 }
                 "themeCache" -> Prefs.activeThemeJson.orEmpty()
