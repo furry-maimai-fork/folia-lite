@@ -59,12 +59,21 @@ class PlaybackSpeedEstimator {
             // 拖动进度条/大跳转不属于倍速；只接受合理范围。
             if (rate in 0.25f..4f && dp <= dt * 5L) {
                 samples.addLast(rate)
-                while (samples.size > 7) samples.removeFirst()
-                if (samples.size >= 3) {
+                while (samples.size > 9) samples.removeFirst()
+                if (samples.size >= 5) {
                     val sorted = samples.sorted()
                     val median = sorted[sorted.size / 2]
                     val spread = sorted.last() - sorted.first()
-                    if (spread <= 0.35f) estimated = median
+                    // Require a tighter cluster and move toward it gradually.
+                    // A single late poll used to flip the median and make the
+                    // lyric clock visibly speed up for a moment.
+                    if (spread <= 0.20f) {
+                        estimated = if (estimated <= 0f) {
+                            median
+                        } else {
+                            estimated + (median - estimated) * 0.25f
+                        }
+                    }
                 }
             }
         }

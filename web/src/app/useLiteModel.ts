@@ -224,7 +224,10 @@ export function useLiteModel(): LiteModel {
         } else {
             // 外推必须用原生检测到的倍速，否则 1.5x/2x 播放时每次轮询都会判定为“跳时间轴”。
             const expected = previous.positionMs / 1000 + ((now - previous.at) / 1000) * previous.speed;
-            if (Math.abs(positionSec - expected) > 1.2 || Math.abs(speed - previous.speed) > 0.12) {
+            // Position jitter should never yank the clock. Only a real seek
+            // (large drift) resets the anchor; speed updates are applied to the
+            // existing anchor so a noisy speed estimate cannot cause a jump.
+            if (Math.abs(positionSec - expected) > 1.5) {
                 anchor.current = { positionMs: next.position, at: now, playing: true, key, speed };
             } else {
                 anchor.current = { ...previous, playing: true, speed };
