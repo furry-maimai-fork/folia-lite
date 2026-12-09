@@ -142,6 +142,14 @@ object Prefs {
         get() = sp.getBoolean("gesture_swipe_switch", true)
         set(value) = sp.edit().putBoolean("gesture_swipe_switch", value).apply()
 
+    var overlayAppFilterMode: String
+        get() = sp.getString("overlay_app_filter_mode", "allow") ?: "allow"
+        set(value) = sp.edit().putString("overlay_app_filter_mode", value).apply()
+
+    var remoteAppFilterMode: String
+        get() = sp.getString("remote_app_filter_mode", "allow") ?: "allow"
+        set(value) = sp.edit().putString("remote_app_filter_mode", value).apply()
+
     var forceLandscape: Boolean
         get() = sp.getBoolean("force_landscape", false)
         set(value) { sp.edit().putBoolean("force_landscape", value).commit() }

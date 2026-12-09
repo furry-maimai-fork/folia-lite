@@ -266,6 +266,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [fontOpen, setFontOpen] = useState(false);
     const [overlayOnlyApps, setOverlayOnlyApps] = useState(false);
     const [remoteOnlyApps, setRemoteOnlyApps] = useState(false);
+    const [overlayFilterMode, setOverlayFilterMode] = useState<'allow' | 'deny'>('allow');
+    const [remoteFilterMode, setRemoteFilterMode] = useState<'allow' | 'deny'>('allow');
     const [appFilterKind, setAppFilterKind] = useState<'overlay' | 'remote' | null>(null);
     const [segmentationOpen, setSegmentationOpen] = useState(false);
     const [spectrumOpen, setSpectrumOpen] = useState(false);
@@ -372,8 +374,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     }, [model.state.overlayEnabled, model.state.overlayAllApps, model.state.overlayOpacity]);
 
     useEffect(() => {
-        setOverlayOnlyApps(getAppFilter('overlay').enabled);
-        setRemoteOnlyApps(getAppFilter('remote').enabled);
+        const overlay = getAppFilter('overlay');
+        const remote = getAppFilter('remote');
+        setOverlayOnlyApps(overlay.enabled);
+        setRemoteOnlyApps(remote.enabled);
+        setOverlayFilterMode(overlay.mode === 'deny' ? 'deny' : 'allow');
+        setRemoteFilterMode(remote.mode === 'deny' ? 'deny' : 'allow');
     }, []);
 
     const applyOverlay = (enabled: boolean, allApps: boolean, opacity: number) => {
@@ -819,10 +825,21 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         }}
                     />
                 </PanelRow>
-                <PanelRow label="仅在指定应用显示" hint="勾选后只在这些应用里出现">
-                    <div className="flex items-center gap-2">
+                <PanelRow label={remoteFilterMode === 'deny' ? '黑名单应用' : '仅在指定应用显示'} hint={remoteFilterMode === 'deny' ? '这些应用里不显示妙控窗' : '白名单：只在这些应用里显示'}>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const next = remoteFilterMode === 'deny' ? 'allow' : 'deny';
+                                setRemoteFilterMode(next);
+                                setAppFilter('remote', remoteOnlyApps, getAppFilter('remote').packages, next);
+                            }}
+                            className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
+                        >
+                            {remoteFilterMode === 'deny' ? '黑名单' : '白名单'}
+                        </button>
                         <button type="button" onClick={() => { setRemoteOnlyApps(true); setAppFilterKind('remote'); }} className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">选择应用</button>
-                        <Toggle checked={remoteOnlyApps} onChange={value => { setRemoteOnlyApps(value); setAppFilter('remote', value, getAppFilter('remote').packages); if (value) setAppFilterKind('remote'); }} />
+                        <Toggle checked={remoteOnlyApps} onChange={value => { setRemoteOnlyApps(value); setAppFilter('remote', value, getAppFilter('remote').packages, remoteFilterMode); if (value) setAppFilterKind('remote'); }} />
                     </div>
                 </PanelRow>
                 {remoteWindowEnabled && (
@@ -1065,10 +1082,21 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => applyOverlay(value, overlayAllApps, overlayOpacity)}
                     />
                 </PanelRow>
-                <PanelRow label="仅在指定应用显示" hint="勾选后只在这些应用里出现">
-                    <div className="flex items-center gap-2">
+                <PanelRow label={overlayFilterMode === 'deny' ? '黑名单应用' : '仅在指定应用显示'} hint={overlayFilterMode === 'deny' ? '这些应用里不显示悬浮窗' : '白名单：只在这些应用里显示'}>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const next = overlayFilterMode === 'deny' ? 'allow' : 'deny';
+                                setOverlayFilterMode(next);
+                                setAppFilter('overlay', overlayOnlyApps, getAppFilter('overlay').packages, next);
+                            }}
+                            className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
+                        >
+                            {overlayFilterMode === 'deny' ? '黑名单' : '白名单'}
+                        </button>
                         <button type="button" onClick={() => { setOverlayOnlyApps(true); setAppFilterKind('overlay'); }} className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">选择应用</button>
-                        <Toggle checked={overlayOnlyApps} onChange={value => { setOverlayOnlyApps(value); setAppFilter('overlay', value, getAppFilter('overlay').packages); if (value) setAppFilterKind('overlay'); }} />
+                        <Toggle checked={overlayOnlyApps} onChange={value => { setOverlayOnlyApps(value); setAppFilter('overlay', value, getAppFilter('overlay').packages, overlayFilterMode); if (value) setAppFilterKind('overlay'); }} />
                     </div>
                 </PanelRow>
                 {overlayEnabled && (
@@ -1229,7 +1257,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             </SettingsSection>
             {appFilterKind && createPortal(
                 <LiteAppFilter kind={appFilterKind} title={appFilterKind === 'overlay' ? '悬浮窗' : '妙控窗'} onClose={() => {
-                    setAppFilter(appFilterKind, true, getAppFilter(appFilterKind).packages);
+                    setAppFilter(appFilterKind, true, getAppFilter(appFilterKind).packages, getAppFilter(appFilterKind).mode ?? 'allow');
                     if (appFilterKind === 'overlay') setOverlayOnlyApps(getAppFilter('overlay').enabled);
                     else setRemoteOnlyApps(getAppFilter('remote').enabled);
                     setAppFilterKind(null);

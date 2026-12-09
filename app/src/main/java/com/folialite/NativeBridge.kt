@@ -490,8 +490,8 @@ class NativeBridge(private val activity: MainActivity) {
     fun getAppFilter(kind: String): String = AppVisibility.get(activity, kind)
 
     @JavascriptInterface
-    fun setAppFilter(kind: String, enabled: Boolean, packages: String) {
-        AppVisibility.set(activity, kind, enabled, packages)
+    fun setAppFilter(kind: String, enabled: Boolean, packages: String, mode: String) {
+        AppVisibility.set(activity, kind, enabled, packages, mode)
     }
 
     @JavascriptInterface

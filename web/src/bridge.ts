@@ -181,7 +181,7 @@ type NativeBridge = {
     setModEnabled?: (id: string, enabled: boolean) => void;
     listApps?: () => string;
     getAppFilter?: (kind: string) => string;
-    setAppFilter?: (kind: string, enabled: boolean, packages: string) => void;
+    setAppFilter?: (kind: string, enabled: boolean, packages: string, mode: 'allow' | 'deny') => void;
     modsPath?: () => string;
     openModsFolder?: () => void;
     openUrl?: (url: string) => void;
@@ -1067,7 +1067,7 @@ export function listMods(): InstalledMod[] {
     }
 }
 
-export type AppFilter = { enabled: boolean; packages: string };
+export type AppFilter = { enabled: boolean; packages: string; mode?: 'allow' | 'deny' };
 
 export function listInstalledApps(): Array<{ package: string; label: string }> {
     try {
@@ -1080,14 +1080,15 @@ export function listInstalledApps(): Array<{ package: string; label: string }> {
 
 export function getAppFilter(kind: string): AppFilter {
     try {
-        return JSON.parse(bridge?.getAppFilter?.(kind) ?? '{"enabled":false,"packages":""}') as AppFilter;
+        const parsed = JSON.parse(bridge?.getAppFilter?.(kind) ?? '{"enabled":false,"packages":"","mode":"allow"}') as AppFilter;
+        return { ...parsed, mode: parsed.mode === 'deny' ? 'deny' : 'allow' };
     } catch {
-        return { enabled: false, packages: '' };
+        return { enabled: false, packages: '', mode: 'allow' };
     }
 }
 
-export function setAppFilter(kind: string, enabled: boolean, packages: string) {
-    bridge?.setAppFilter?.(kind, enabled, packages);
+export function setAppFilter(kind: string, enabled: boolean, packages: string, mode: 'allow' | 'deny' = 'allow') {
+    bridge?.setAppFilter?.(kind, enabled, packages, mode);
 }
 
 export function setModEnabled(id: string, enabled: boolean) {

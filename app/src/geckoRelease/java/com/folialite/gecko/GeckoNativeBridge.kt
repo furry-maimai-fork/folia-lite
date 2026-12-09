@@ -281,7 +281,7 @@ class GeckoNativeBridge(private val context: Context) {
                 "listApps" -> AppVisibility.listJson(context)
                 "getAppFilter" -> AppVisibility.get(context, args.optString(0))
                 "setAppFilter" -> {
-                    AppVisibility.set(context, args.optString(0), args.optBoolean(1), args.optString(2))
+                    AppVisibility.set(context, args.optString(0), args.optBoolean(1), args.optString(2), args.optString(3, "allow"))
                     ""
                 }
                 "setModEnabled" -> {

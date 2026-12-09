@@ -14,16 +14,18 @@ export default function LiteAppFilter({ kind, title, onClose }: Props) {
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [query, setQuery] = useState('');
     const [loading, setLoading] = useState(true);
+    const [mode, setMode] = useState<'allow' | 'deny'>('allow');
 
     useEffect(() => {
         setApps(listInstalledApps());
         const current = getAppFilter(kind);
         setSelected(new Set(current.packages.split(',').map(item => item.trim()).filter(Boolean)));
+        setMode(current.mode === 'deny' ? 'deny' : 'allow');
         setLoading(false);
     }, [kind]);
 
     const save = () => {
-        setAppFilter(kind, true, Array.from(selected).join(','));
+        setAppFilter(kind, true, Array.from(selected).join(','), mode);
         onClose();
     };
     const list = apps.filter(app => !query || app.label.toLowerCase().includes(query.toLowerCase()) || app.package.includes(query));
@@ -34,6 +36,15 @@ export default function LiteAppFilter({ kind, title, onClose }: Props) {
                 <div className="flex shrink-0 items-center justify-between border-b border-[var(--st-line)] px-4 py-3">
                     <div className="text-[14px] font-semibold text-[color:var(--st-t1)]">{title} · 选择应用</div>
                     <button type="button" onClick={onClose} aria-label="关闭" className="text-[color:var(--st-t2)]"><X size={18} /></button>
+                </div>
+                <div className="shrink-0 px-3 pt-2">
+                    <button
+                        type="button"
+                        onClick={() => setMode(value => value === 'allow' ? 'deny' : 'allow')}
+                        className="mb-2 w-full rounded-lg bg-[var(--st-fill2)] py-1.5 text-[11px] text-[color:var(--st-t2)]"
+                    >
+                        {mode === 'allow' ? '白名单：仅勾选的应用显示' : '黑名单：勾选的应用不显示'}
+                    </button>
                 </div>
                 <div className="shrink-0 px-3 py-2">
                     <div className="flex items-center gap-2 rounded-lg bg-[var(--st-fill)] px-2 py-1.5">
