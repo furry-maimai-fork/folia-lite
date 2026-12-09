@@ -112,6 +112,12 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setPlaybackGestures(doubleTapPause: Boolean, swipeSwitch: Boolean) {
+        Prefs.gestureDoubleTapPause = doubleTapPause
+        Prefs.gestureSwipeSwitch = swipeSwitch
+    }
+
+    @JavascriptInterface
     fun setUiScale(scale: Float) {
         Prefs.uiScale = scale
     }

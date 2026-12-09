@@ -134,6 +134,14 @@ object Prefs {
         // 0 表示自动（按屏幕尺寸）；手动值才夹到 0.6–2.5。以前 0 被夹成 0.6，选自动会跳成 60%。
         set(value) = sp.edit().putFloat("ui_scale", if (value <= 0f) 0f else value.coerceIn(0.6f, 2.5f)).apply()
 
+    var gestureDoubleTapPause: Boolean
+        get() = sp.getBoolean("gesture_double_tap_pause", true)
+        set(value) = sp.edit().putBoolean("gesture_double_tap_pause", value).apply()
+
+    var gestureSwipeSwitch: Boolean
+        get() = sp.getBoolean("gesture_swipe_switch", true)
+        set(value) = sp.edit().putBoolean("gesture_swipe_switch", value).apply()
+
     var forceLandscape: Boolean
         get() = sp.getBoolean("force_landscape", false)
         set(value) { sp.edit().putBoolean("force_landscape", value).commit() }

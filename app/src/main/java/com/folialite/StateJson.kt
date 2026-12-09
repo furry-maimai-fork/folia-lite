@@ -38,6 +38,8 @@ object StateJson {
             put("startInPlayer", Prefs.startInPlayer)
             put("systemBarsAlwaysVisible", Prefs.alwaysShowSystemBars)
             put("lockScreenVisualizer", Prefs.lockScreenVisualizer)
+            put("gestureDoubleTapPause", Prefs.gestureDoubleTapPause)
+            put("gestureSwipeSwitch", Prefs.gestureSwipeSwitch)
             put("uiScale", Prefs.uiScale)
             put("forceLandscape", Prefs.forceLandscape)
             put("forceLandscapeMain", Prefs.forceLandscapeMain)

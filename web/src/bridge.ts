@@ -121,6 +121,7 @@ type NativeBridge = {
     setStartInPlayer?: (enabled: boolean) => void;
     setSystemBarsVisible?: (visible: boolean) => void;
     setLockScreenVisualizer?: (enabled: boolean) => void;
+    setPlaybackGestures?: (doubleTapPause: boolean, swipeSwitch: boolean) => void;
     setUiScale?: (scale: number) => void;
     setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean) => void;
     setAiLyricMatch?: (enabled: boolean, packagesJson: string) => void;
@@ -464,6 +465,14 @@ export function setSystemBarsVisible(visible: boolean) {
 export function setLockScreenVisualizer(enabled: boolean) {
     try {
         bridge?.setLockScreenVisualizer?.(enabled);
+    } catch (_) {
+        // ignore
+    }
+}
+
+export function setPlaybackGestures(doubleTapPause: boolean, swipeSwitch: boolean) {
+    try {
+        bridge?.setPlaybackGestures?.(doubleTapPause, swipeSwitch);
     } catch (_) {
         // ignore
     }

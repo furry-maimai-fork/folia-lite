@@ -11,6 +11,7 @@ export default function LiteModSettingsPanel({ registration }: Props) {
     const values = useLiteModValues(registration.mode, fields);
     const panelRef = useRef<HTMLDivElement | null>(null);
     const customPanel = typeof registration.def.settingsPanel === 'function';
+    const resetAll = () => fields.forEach(field => setLiteModValue(registration.mode, fields, field.key, field.defaultValue));
     useEffect(() => {
         const container = panelRef.current;
         if (!customPanel || !container) return undefined;
@@ -40,6 +41,12 @@ export default function LiteModSettingsPanel({ registration }: Props) {
     if (customPanel) {
         return (
             <div className="mt-2 rounded-xl border border-[var(--st-line)] bg-[var(--st-fill)] px-3 py-2">
+                {fields.length > 0 && (
+                    <div className="mb-1 flex items-center justify-between">
+                        <div className="text-[10px] text-[color:var(--st-t2)]">{registration.label} 设置</div>
+                        <button type="button" onClick={resetAll} className="text-[10px] text-[color:var(--st-t3)] hover:text-[color:var(--st-t1)]">恢复默认</button>
+                    </div>
+                )}
                 <div ref={panelRef} />
             </div>
         );
@@ -47,7 +54,10 @@ export default function LiteModSettingsPanel({ registration }: Props) {
     if (fields.length === 0) return null;
     return (
         <div className="mt-2 rounded-xl border border-[var(--st-line)] bg-[var(--st-fill)] px-3 py-2">
-            <div className="mb-1 text-[10px] text-[color:var(--st-t2)]">{registration.label} 设置</div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+                <div className="text-[10px] text-[color:var(--st-t2)]">{registration.label} 设置</div>
+                <button type="button" onClick={resetAll} className="text-[10px] text-[color:var(--st-t3)] hover:text-[color:var(--st-t1)]">恢复默认</button>
+            </div>
             {fields.map(field => {
                 const value = values[field.key];
                 const label = liteModFieldLabel(field.label, field.key);

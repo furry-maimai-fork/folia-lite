@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import FloatingPlayerControls from '@/components/FloatingPlayerControls';
 import SceneHost from '@/components/scenes/engine/SceneHost';
@@ -171,6 +171,93 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         setUiHidden(hidden => !hidden);
     };
 
+    const gestureRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
+    const tapTimerRef = useRef<number | null>(null);
+    const lastTapRef = useRef(0);
+
+    const clearTapTimer = () => {
+        if (tapTimerRef.current !== null) {
+            window.clearTimeout(tapTimerRef.current);
+            tapTimerRef.current = null;
+        }
+    };
+
+    useEffect(() => clearTapTimer, []);
+
+    // Interactive widgets and visuals that own pointer gestures must keep them.
+    // Monet/Metaphor-style scenes and all mod visualizers are excluded too; their
+    // lyric rails, covers and camera controls are draggable.
+    const gestureBlocked = (target: EventTarget | null) => {
+        if (mode === 'monet' || mode === 'diorama' || mode.startsWith('mod:')) return true;
+        if (!(target instanceof Element)) return true;
+        return Boolean(target.closest(
+            'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],'
+            + '[data-gesture-ignore],[data-scene],[data-scene-surface],.lite-panel,.lite-panel-sheet',
+        ));
+    };
+
+    const onGesturePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (hudActive || event.pointerType === 'mouse' && event.button !== 0) return;
+        if (gestureBlocked(event.target)) {
+            gestureRef.current = null;
+            return;
+        }
+        gestureRef.current = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            time: Date.now(),
+        };
+    };
+
+    const onGesturePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+        const start = gestureRef.current;
+        gestureRef.current = null;
+        if (!start || start.id !== event.pointerId || hudActive) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        const elapsed = Date.now() - start.time;
+
+        // Horizontal swipe: right -> previous, left -> next.
+        if (
+            model.state.gestureSwipeSwitch !== false
+            && Math.abs(dx) > 52
+            && Math.abs(dx) > Math.abs(dy) * 1.35
+            && elapsed < 700
+        ) {
+            clearTapTimer();
+            lastTapRef.current = 0;
+            control(dx > 0 ? 'prev' : 'next');
+            return;
+        }
+
+        if (Math.abs(dx) > 16 || Math.abs(dy) > 16 || elapsed > 420) return;
+
+        if (model.state.gestureDoubleTapPause === false) {
+            handleSurfaceClick();
+            return;
+        }
+
+        const now = Date.now();
+        if (now - lastTapRef.current < 300) {
+            clearTapTimer();
+            lastTapRef.current = 0;
+            control('toggle');
+            return;
+        }
+        lastTapRef.current = now;
+        clearTapTimer();
+        tapTimerRef.current = window.setTimeout(() => {
+            tapTimerRef.current = null;
+            lastTapRef.current = 0;
+            handleSurfaceClick();
+        }, 280);
+    };
+
+    const onGesturePointerCancel = () => {
+        gestureRef.current = null;
+    };
+
     return (
         <div
             className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${model.state.systemBarsAlwaysVisible ? ' system-bars-visible' : ''}${uiHidden ? ' lite-ui-hidden' : ''}`}
@@ -193,7 +280,9 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             <div
                 className={`absolute inset-0 z-0${uiHidden || hudActive ? ' cursor-none' : ''}`}
                 data-testid="player-visual-surface"
-                onClick={hudActive ? undefined : handleSurfaceClick}
+                onPointerDown={onGesturePointerDown}
+                onPointerUp={onGesturePointerUp}
+                onPointerCancel={onGesturePointerCancel}
             >
                 <PlayerBottomBarLayoutContext.Provider value>
                     {modBackground && <ModBackgroundHost model={model} registration={modBackground} />}

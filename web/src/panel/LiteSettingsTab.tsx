@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignJustify, Captions, Check, Maximize2, Projector, Trash2, Type, WholeWord, Activity } from 'lucide-react';
+import { AlignJustify, Captions, Check, Maximize2, Projector, RotateCcw, Trash2, Type, WholeWord, Activity } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { VisualizerBackgroundMode, VisualizerMode } from '@/types';
 import { Segmented } from '@/components/modal/settings/kit';
@@ -40,7 +40,7 @@ import { Slider } from '@/components/modal/settings/kit/Slider';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, openFullMode, openPermission, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, openFullMode, openPermission, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -178,6 +178,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [startInPlayer, setStartInPlayerState] = useState(Boolean(model.state.startInPlayer));
     const [showSystemBars, setShowSystemBars] = useState(Boolean(model.state.systemBarsAlwaysVisible));
     const [lockScreenVisualizer, setLockScreenVisualizerState] = useState(Boolean(model.state.lockScreenVisualizer));
+    const [gestureDoubleTapPause, setGestureDoubleTapPauseState] = useState(model.state.gestureDoubleTapPause !== false);
+    const [gestureSwipeSwitch, setGestureSwipeSwitchState] = useState(model.state.gestureSwipeSwitch !== false);
     const [remoteWindowEnabled, setRemoteWindowState] = useState(Boolean(model.state.remoteWindowEnabled));
     const [remoteOpacity, setRemoteOpacityState] = useState(Number(model.state.remoteWindowOpacity ?? 0.95));
     const [remoteColor, setRemoteColorState] = useState(model.state.remoteWindowColor || '#111114');
@@ -289,6 +291,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     useEffect(() => {
         setLockScreenVisualizerState(Boolean(model.state.lockScreenVisualizer));
     }, [model.state.lockScreenVisualizer]);
+    useEffect(() => {
+        setGestureDoubleTapPauseState(model.state.gestureDoubleTapPause !== false);
+        setGestureSwipeSwitchState(model.state.gestureSwipeSwitch !== false);
+    }, [model.state.gestureDoubleTapPause, model.state.gestureSwipeSwitch]);
     useEffect(() => {
         setRemoteWindowState(Boolean(model.state.remoteWindowEnabled));
     }, [model.state.remoteWindowEnabled]);
@@ -575,6 +581,18 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         useVisualizerSettingsStore.getState().handleSetVisualizerMode(next);
     };
 
+    const resetStyleTuning = () => {
+        const store = useVisualizerSettingsStore.getState() as Record<string, unknown>;
+        const mode = styleEntry.mode;
+        const key = `handleReset${mode.charAt(0).toUpperCase()}${mode.slice(1)}Tuning`;
+        const reset = store[key];
+        if (typeof reset === 'function') (reset as () => void)();
+    };
+
+    const resetBackgroundTuning = () => {
+        backgroundEntry.resetSettings?.(backgroundActions);
+    };
+
     const changeBackground = (next: VisualizerBackgroundMode) => {
         useVisualizerSettingsStore.getState().handleSetVisualizerBackgroundMode(next);
     };
@@ -644,6 +662,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     <div className="flex items-center gap-2 py-2 text-[13px] text-[color:var(--st-t2)]">
                         <AlignJustify size={14} />
                         {t('ui.moreSettings')}
+                        {!modStyleRegistration && !modStylePending && (
+                            <button
+                                type="button"
+                                onClick={resetStyleTuning}
+                                className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] text-[color:var(--st-t3)] hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
+                            >
+                                <RotateCcw size={11} /> 恢复默认
+                            </button>
+                        )}
                     </div>
                     {randomVisualizerEnabled && (
                         <div className="mb-2 border-b border-[var(--st-line)] pb-2">
@@ -689,6 +716,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     <div className="flex items-center gap-2 py-2 text-[13px] text-[color:var(--st-t2)]">
                         <AlignJustify size={14} />
                         {getVisualizerBackgroundModeLabel(resolvedBackgroundMode, translate)}
+                        {!modBackgroundRegistration && (
+                            <button
+                                type="button"
+                                onClick={resetBackgroundTuning}
+                                className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] text-[color:var(--st-t3)] hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
+                            >
+                                <RotateCcw size={11} /> 恢复默认
+                            </button>
+                        )}
                     </div>
                     {modBackgroundRegistration
                         ? <LiteModSettingsPanel registration={modBackgroundRegistration} />
@@ -750,6 +786,24 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => {
                             setLockScreenVisualizerState(value);
                             setLockScreenVisualizer(value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label="双击暂停/播放" hint="播放页双击画面切换暂停；锁屏可视化同样生效">
+                    <Toggle
+                        checked={gestureDoubleTapPause}
+                        onChange={value => {
+                            setGestureDoubleTapPauseState(value);
+                            setPlaybackGestures(value, gestureSwipeSwitch);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label="左右滑动切歌" hint="播放页左右滑动切换上一首/下一首；锁屏可视化同样生效">
+                    <Toggle
+                        checked={gestureSwipeSwitch}
+                        onChange={value => {
+                            setGestureSwipeSwitchState(value);
+                            setPlaybackGestures(gestureDoubleTapPause, value);
                         }}
                     />
                 </PanelRow>

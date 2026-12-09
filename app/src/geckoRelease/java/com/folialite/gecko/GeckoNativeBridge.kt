@@ -93,6 +93,11 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "setSpectrum" -> ""
+                "setPlaybackGestures" -> {
+                    Prefs.gestureDoubleTapPause = args.optBoolean(0)
+                    Prefs.gestureSwipeSwitch = args.optBoolean(1)
+                    ""
+                }
                 "setLockScreenVisualizer" -> {
                     val enabled = args.optBoolean(0)
                     Prefs.lockScreenVisualizer = enabled
