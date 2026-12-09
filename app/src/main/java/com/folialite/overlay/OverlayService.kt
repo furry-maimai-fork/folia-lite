@@ -451,15 +451,16 @@ class OverlayService : Service() {
             if (!ForegroundApps.hasUsageAccess(this)) return false
             val foreground = ForegroundApps.currentPackage(this) ?: return false
             if (!com.folialite.AppVisibility.isAllowed(com.folialite.AppVisibility.OVERLAY, foreground)) return false
-        }
-        // 换歌/重新匹配的间隙先淡出。
-        if (LyricRepo.matching) return false
-        if (!MediaRepo.playing || MediaRepo.current == null) return false
-        if (!Prefs.overlayAllApps) {
+        } else if (!Prefs.overlayAllApps) {
+            // 应用名单开启时由名单决定显示范围；不能再被「仅桌面显示」拦一次，
+            // 否则白名单里选中的 App 会被 launcher 检查全部挡掉。
             if (!ForegroundApps.hasUsageAccess(this)) return false
             val pkg = ForegroundApps.currentPackage(this) ?: return false
             if (!ForegroundApps.isLauncher(this, pkg)) return false
         }
+        // 换歌/重新匹配的间隙先淡出。
+        if (LyricRepo.matching) return false
+        if (!MediaRepo.playing || MediaRepo.current == null) return false
         return true
     }
 
