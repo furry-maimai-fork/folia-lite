@@ -188,7 +188,7 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
     // Monet/Metaphor-style scenes and all mod visualizers are excluded too; their
     // lyric rails, covers and camera controls are draggable.
     const gestureBlocked = (target: EventTarget | null) => {
-        if (mode === 'monet' || mode === 'diorama' || mode.startsWith('mod:')) return true;
+        if (mode === 'monet' || mode === 'diorama') return true;
         if (!(target instanceof Element)) return true;
         return Boolean(target.closest(
             'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],'
@@ -208,6 +208,11 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             y: event.clientY,
             time: Date.now(),
         };
+        try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+            // Pointer capture is best-effort on older WebViews.
+        }
     };
 
     const onGesturePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -221,9 +226,9 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         // Horizontal swipe: right -> previous, left -> next.
         if (
             model.state.gestureSwipeSwitch !== false
-            && Math.abs(dx) > 52
-            && Math.abs(dx) > Math.abs(dy) * 1.35
-            && elapsed < 700
+            && Math.abs(dx) > 48
+            && Math.abs(dx) > Math.abs(dy) * 1.1
+            && elapsed < 1200
         ) {
             clearTapTimer();
             lastTapRef.current = 0;
@@ -280,6 +285,7 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             <div
                 className={`absolute inset-0 z-0${uiHidden || hudActive ? ' cursor-none' : ''}`}
                 data-testid="player-visual-surface"
+                style={{ touchAction: 'none' }}
                 onPointerDown={onGesturePointerDown}
                 onPointerUp={onGesturePointerUp}
                 onPointerCancel={onGesturePointerCancel}

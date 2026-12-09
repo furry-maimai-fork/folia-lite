@@ -383,6 +383,9 @@ export const ModVisualizerHost = ({ model, registration }: HostProps) => {
     const { ref, error } = useMount(model, registration, true);
     return (
         <div className="absolute inset-0 z-0 overflow-hidden" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: 'var(--bg-color)' }}>
+            {/* Mods must never swallow player clicks or gestures. They are a
+                visual layer only; the Lite shell owns all input. */}
+            <style>{'[data-lite-mod], [data-lite-mod] * { pointer-events: none !important; }'}</style>
             <div ref={ref} data-lite-mod={registration.mode} className="absolute inset-0" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
             {error && (
                 <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[12px] text-white/55">
