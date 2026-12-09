@@ -1,5 +1,8 @@
 package com.folialite
 
+import android.net.Uri
+import android.provider.Settings
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -53,6 +56,22 @@ object AppVisibility {
         com.folialite.remote.RemoteWindowService.refreshVisibility()
         // 开关一开就要有常驻检测器；关掉才停。
         com.folialite.overlay.AppFilterWatchService.sync(context)
+        if (enabled && !com.folialite.overlay.ForegroundApps.hasUsageAccess(context)) {
+            openUsageAccessSettings(context)
+        }
+    }
+
+    fun hasUsageAccess(context: Context): Boolean =
+        com.folialite.overlay.ForegroundApps.hasUsageAccess(context)
+
+    fun openUsageAccessSettings(context: Context) {
+        val packageUri = Uri.parse("package:${context.packageName}")
+        val specific = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, packageUri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val generic = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(specific) }
+            .recoverCatching { context.startActivity(generic) }
     }
 
     fun isAllowed(kind: String, packageName: String?): Boolean {

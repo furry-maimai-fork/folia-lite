@@ -284,6 +284,11 @@ class GeckoNativeBridge(private val context: Context) {
                     AppVisibility.set(context, args.optString(0), args.optBoolean(1), args.optString(2), args.optString(3, "allow"))
                     ""
                 }
+                "hasUsageAccess" -> if (AppVisibility.hasUsageAccess(context)) "__FOLIA_TRUE__" else ""
+                "openUsageAccessSettings" -> {
+                    AppVisibility.openUsageAccessSettings(context)
+                    ""
+                }
                 "setModEnabled" -> {
                     ModStore.setEnabled(context, args.optString(0), args.optBoolean(1))
                     ""

@@ -40,7 +40,7 @@ import { Slider } from '@/components/modal/settings/kit/Slider';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, openFullMode, openPermission, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, openFullMode, openPermission, openUsageAccessSettings, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -268,6 +268,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [remoteOnlyApps, setRemoteOnlyApps] = useState(false);
     const [overlayFilterMode, setOverlayFilterMode] = useState<'allow' | 'deny'>('allow');
     const [remoteFilterMode, setRemoteFilterMode] = useState<'allow' | 'deny'>('allow');
+    const [usageAccess, setUsageAccess] = useState(true);
     const [appFilterKind, setAppFilterKind] = useState<'overlay' | 'remote' | null>(null);
     const [segmentationOpen, setSegmentationOpen] = useState(false);
     const [spectrumOpen, setSpectrumOpen] = useState(false);
@@ -380,6 +381,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setRemoteOnlyApps(remote.enabled);
         setOverlayFilterMode(overlay.mode === 'deny' ? 'deny' : 'allow');
         setRemoteFilterMode(remote.mode === 'deny' ? 'deny' : 'allow');
+        setUsageAccess(hasUsageAccess());
+        const refreshUsage = () => setUsageAccess(hasUsageAccess());
+        window.addEventListener('focus', refreshUsage);
+        return () => window.removeEventListener('focus', refreshUsage);
     }, []);
 
     const applyOverlay = (enabled: boolean, allApps: boolean, opacity: number) => {
@@ -825,6 +830,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         }}
                     />
                 </PanelRow>
+                {!usageAccess && remoteOnlyApps && (
+                    <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                        <span>需要「使用情况访问」才能识别前台应用</span>
+                        <button type="button" onClick={openUsageAccessSettings} className="rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]">去授权</button>
+                    </div>
+                )}
                 <PanelRow label={remoteFilterMode === 'deny' ? '黑名单应用' : '仅在指定应用显示'} hint={remoteFilterMode === 'deny' ? '这些应用里不显示妙控窗' : '白名单：只在这些应用里显示'}>
                     <div className="flex items-center gap-1.5">
                         <button
@@ -1082,6 +1093,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => applyOverlay(value, overlayAllApps, overlayOpacity)}
                     />
                 </PanelRow>
+                {!usageAccess && overlayOnlyApps && (
+                    <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                        <span>需要「使用情况访问」才能识别前台应用</span>
+                        <button type="button" onClick={openUsageAccessSettings} className="rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]">去授权</button>
+                    </div>
+                )}
                 <PanelRow label={overlayFilterMode === 'deny' ? '黑名单应用' : '仅在指定应用显示'} hint={overlayFilterMode === 'deny' ? '这些应用里不显示悬浮窗' : '白名单：只在这些应用里显示'}>
                     <div className="flex items-center gap-1.5">
                         <button

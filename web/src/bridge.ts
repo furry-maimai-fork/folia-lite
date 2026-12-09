@@ -182,6 +182,8 @@ type NativeBridge = {
     listApps?: () => string;
     getAppFilter?: (kind: string) => string;
     setAppFilter?: (kind: string, enabled: boolean, packages: string, mode: 'allow' | 'deny') => void;
+    hasUsageAccess?: () => boolean;
+    openUsageAccessSettings?: () => void;
     modsPath?: () => string;
     openModsFolder?: () => void;
     openUrl?: (url: string) => void;
@@ -1089,6 +1091,22 @@ export function getAppFilter(kind: string): AppFilter {
 
 export function setAppFilter(kind: string, enabled: boolean, packages: string, mode: 'allow' | 'deny' = 'allow') {
     bridge?.setAppFilter?.(kind, enabled, packages, mode);
+}
+
+export function hasUsageAccess(): boolean {
+    try {
+        return bridge?.hasUsageAccess?.() === true;
+    } catch {
+        return false;
+    }
+}
+
+export function openUsageAccessSettings() {
+    try {
+        bridge?.openUsageAccessSettings?.();
+    } catch {
+        // ignore
+    }
 }
 
 export function setModEnabled(id: string, enabled: boolean) {

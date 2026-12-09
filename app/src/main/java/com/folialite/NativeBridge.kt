@@ -495,6 +495,14 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun hasUsageAccess(): Boolean = AppVisibility.hasUsageAccess(activity)
+
+    @JavascriptInterface
+    fun openUsageAccessSettings() {
+        AppVisibility.openUsageAccessSettings(activity)
+    }
+
+    @JavascriptInterface
     fun installMarketMod(url: String, sha256: String): String = ModMarketClient.install(activity, url, sha256)
 
     private val installResults = java.util.concurrent.ConcurrentHashMap<String, String>()
