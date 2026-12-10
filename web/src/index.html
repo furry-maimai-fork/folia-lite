@@ -10,6 +10,18 @@
         <style>
             html, body, #root { height: 100%; margin: 0; background: #09090b; overflow: hidden; }
         </style>
+        <script>
+            // Overlay/lock WebViews must be transparent from the very first paint.
+            // Waiting for React's effect leaves a black/white frame visible while
+            // an AI theme or background image is still loading.
+            (function () {
+                const params = new URLSearchParams(location.search);
+                if (params.get('mode') !== 'overlay' && params.get('lock') !== '1') return;
+                const style = document.createElement('style');
+                style.textContent = 'html,body,#root{background:transparent!important}';
+                document.head.appendChild(style);
+            })();
+        </script>
     </head>
     <body>
         <div id="root"></div>

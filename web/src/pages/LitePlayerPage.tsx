@@ -24,6 +24,7 @@ import LiteVisualizerPicker from '../panel/LiteVisualizerPicker';
 import LiteSleepTimer from '../panel/LiteSleepTimer';
 import LiteUiScalePreview from '../app/LiteUiScalePreview';
 import { ModBackgroundHost, ModVisualizerHost, useLiteModRegistrations, useLiteModRegistry } from '../app/LiteModHost';
+import { areLiteModsLoaded } from '../app/liteMods';
 
 // src/pages/LitePlayerPage.tsx
 // 精简版的播放页：整页就是原版的歌词页——可视化铺满、返回按钮由原版 chrome 画在左上、
@@ -292,8 +293,8 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             >
                 <PlayerBottomBarLayoutContext.Provider value>
                     {modBackground && <ModBackgroundHost model={model} registration={modBackground} />}
-                    {mode.startsWith('mod:') && !modVisualizer ? (
-                        <div className="absolute inset-0 z-0 flex items-center justify-center bg-[var(--bg-color)] px-6 text-center text-[12px] text-white/55">
+                    {mode.startsWith('mod:') && !modVisualizer && areLiteModsLoaded() ? (
+                        <div className="absolute inset-0 z-0 flex items-center justify-center bg-transparent px-6 text-center text-[12px] text-white/55">
                             模组未加载或已禁用，请切换歌词样式
                         </div>
                     ) : (

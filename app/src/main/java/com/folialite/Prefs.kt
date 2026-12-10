@@ -102,6 +102,11 @@ object Prefs {
         get() = sp.getString("ai_api_key", "") ?: ""
         set(value) = sp.edit().putString("ai_api_key", value).apply()
 
+    /** 原生后台预取的 AI 云主题：themeKey -> payload(JSON 字符串)。 */
+    var aiCloudPrefetchJson: String
+        get() = sp.getString("ai_cloud_prefetch", "{}") ?: "{}"
+        set(value) = sp.edit().putString("ai_cloud_prefetch", value).apply()
+
     var aiModel: String
         get() = sp.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
         set(value) = sp.edit().putString("ai_model", value).apply()

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import SceneHost from '@/components/scenes/engine/SceneHost';
@@ -16,6 +16,7 @@ import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteModRegistrations, useLiteModRegistry } from './LiteModHost';
+import { areLiteModsLoaded } from './liteMods';
 import { installOverlayModTransparency } from './overlayModTransparency';
 
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
@@ -72,14 +73,44 @@ export default function LiteOverlayApp() {
     })));
 
     const currentTime = model.lyricTime;
+    // 主题切换时保留旧舞台，在新主题（含 AI 高亮颜色）画好后再交叉淡入。
+    // 这样不会出现“旧画面消失 → 新画面出现 → 又闪一下”的两段跳变。
+    const [displayTheme, setDisplayTheme] = useState(model.theme);
+    const [outgoingTheme, setOutgoingTheme] = useState<typeof model.theme | null>(null);
+    const [stageVisible, setStageVisible] = useState(true);
+    const displayThemeRef = useRef(displayTheme);
+    displayThemeRef.current = displayTheme;
+    useEffect(() => {
+        if (model.theme === displayThemeRef.current) return undefined;
+        const previous = displayThemeRef.current;
+        displayThemeRef.current = model.theme;
+        setOutgoingTheme(previous);
+        setDisplayTheme(model.theme);
+        setStageVisible(false);
+        let frame = window.requestAnimationFrame(() => {
+            frame = window.requestAnimationFrame(() => setStageVisible(true));
+        });
+        const timer = window.setTimeout(() => setOutgoingTheme(null), 280);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearTimeout(timer);
+        };
+    }, [model.theme]);
+    useEffect(() => {
+        setStageVisible(false);
+        let frame = window.requestAnimationFrame(() => {
+            frame = window.requestAnimationFrame(() => setStageVisible(true));
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [mode, model.state.lyricRev]);
 
     const themeStyle = useMemo<CSSProperties>(() => ({
-        '--bg-color': model.theme.backgroundColor,
-        '--text-primary': model.theme.primaryColor,
-        '--text-secondary': model.theme.secondaryColor,
-        '--text-accent': model.theme.accentColor,
-        '--text-on-accent': resolveTextOnAccent(model.theme.accentColor, model.theme.backgroundColor, model.theme.primaryColor),
-    }) as CSSProperties, [model.theme]);
+        '--bg-color': displayTheme.backgroundColor,
+        '--text-primary': displayTheme.primaryColor,
+        '--text-secondary': displayTheme.secondaryColor,
+        '--text-accent': displayTheme.accentColor,
+        '--text-on-accent': resolveTextOnAccent(displayTheme.accentColor, displayTheme.backgroundColor, displayTheme.primaryColor),
+    }) as CSSProperties, [displayTheme]);
 
     // 原生换歌/歌词更新时会调这个，避免悬浮窗只靠 700ms 轮询（WebView 在后台可能被节流）。
     useEffect(() => {
@@ -130,54 +161,63 @@ export default function LiteOverlayApp() {
         };
     }, []);
 
+    const renderStage = (theme: typeof model.theme, opacity: number) => (
+        <div className="absolute inset-0" style={{ opacity, transition: 'opacity 240ms ease' }}>
+            <SceneHost
+                mode={mode}
+                animateStyleSwitch
+                visualizerTunings={visualizerTunings}
+                background={effectiveBackground}
+                currentTime={currentTime}
+                duration={model.duration}
+                currentLineIndex={model.currentLineIndex}
+                lines={model.lines.length ? model.lines : NO_LINES}
+                theme={theme}
+                isDaylight={false}
+                cappellaCustomAvatarImages={cappellaCustomAvatarImages}
+                cappellaCustomEmojiImages={cappellaCustomEmojiImages}
+                audioPower={audioPower}
+                audioBands={audioBands}
+                songTitle={model.song?.name}
+                songArtist={model.song?.artists?.[0]?.name}
+                songAlbum={model.song?.album?.name}
+                coverUrl={model.coverUrl}
+                showText
+                seed={model.song?.id ?? 'folia-lite'}
+                paused={model.playerState !== 'PLAYING'}
+                lyricsFontScale={typography.lyricsFontScale}
+                subtitleFontScale={typography.subtitleFontScale}
+                subtitleOverlayLayout={typography.subtitleOverlayLayout}
+                subtitleOverlayOpacity={typography.subtitleOverlayOpacity}
+                subtitleOverlayBackground={typography.subtitleOverlayBackground}
+                hideTranslationSubtitle={typography.hideTranslationSubtitle}
+                showSubtitleTranslation={!typography.hideTranslationSubtitle}
+                subtitleContentMode={typography.subtitleContentMode}
+                subtitleUpcomingLyricsBlur={typography.subtitleUpcomingLyricsBlur}
+                isPlayerChromeHidden
+                isPanelOpen={false}
+                alwaysShowBackButton={false}
+                onBack={undefined}
+                onLyricLineSeek={undefined}
+            />
+        </div>
+    );
+
     return (
         <div
             className={`lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
             style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
         >
             <PlayerBottomBarLayoutContext.Provider value>
-                {mode.startsWith('mod:') && !modVisualizer ? (
-                    <div className="absolute inset-0 z-0 flex items-center justify-center bg-[var(--bg-color)] px-6 text-center text-[12px] text-white/55">
+                {mode.startsWith('mod:') && !modVisualizer && areLiteModsLoaded() ? (
+                    <div className="absolute inset-0 z-0 flex items-center justify-center bg-transparent px-6 text-center text-[12px] text-white/55">
                         模组未加载或已禁用，请切换歌词样式
                     </div>
                 ) : (
-                <SceneHost
-                    mode={mode}
-                    animateStyleSwitch
-                    visualizerTunings={visualizerTunings}
-                    background={effectiveBackground}
-                    currentTime={currentTime}
-                    duration={model.duration}
-                    currentLineIndex={model.currentLineIndex}
-                    lines={model.lines.length ? model.lines : NO_LINES}
-                    theme={model.theme}
-                    isDaylight={false}
-                    cappellaCustomAvatarImages={cappellaCustomAvatarImages}
-                    cappellaCustomEmojiImages={cappellaCustomEmojiImages}
-                    audioPower={audioPower}
-                    audioBands={audioBands}
-                    songTitle={model.song?.name}
-                    songArtist={model.song?.artists?.[0]?.name}
-                    songAlbum={model.song?.album?.name}
-                    coverUrl={model.coverUrl}
-                    showText
-                    seed={model.song?.id ?? 'folia-lite'}
-                    paused={model.playerState !== 'PLAYING'}
-                    lyricsFontScale={typography.lyricsFontScale}
-                    subtitleFontScale={typography.subtitleFontScale}
-                    subtitleOverlayLayout={typography.subtitleOverlayLayout}
-                    subtitleOverlayOpacity={typography.subtitleOverlayOpacity}
-                    subtitleOverlayBackground={typography.subtitleOverlayBackground}
-                    hideTranslationSubtitle={typography.hideTranslationSubtitle}
-                    showSubtitleTranslation={!typography.hideTranslationSubtitle}
-                    subtitleContentMode={typography.subtitleContentMode}
-                    subtitleUpcomingLyricsBlur={typography.subtitleUpcomingLyricsBlur}
-                    isPlayerChromeHidden
-                    isPanelOpen={false}
-                    alwaysShowBackButton={false}
-                    onBack={undefined}
-                    onLyricLineSeek={undefined}
-                />
+                    <>
+                        {outgoingTheme && renderStage(outgoingTheme, 1)}
+                        {renderStage(displayTheme, stageVisible ? 1 : 0)}
+                    </>
                 )}
             </PlayerBottomBarLayoutContext.Provider>
         </div>

@@ -484,9 +484,10 @@ class OverlayService : Service() {
         if (wantShowAt == 0L) wantShowAt = now
         if (LyricRepo.hasLyrics()) {
             hideAt = 0L
-            // 原生条件满足就显示：最多等首帧 1.8 秒，等不到也先拉起来（setVisible 会唤醒 WebView）。
-            val firstFrameGraceOver = !pageLoaded || pageReadyAt <= 0L ||
-                now - pageReadyAt > 900L || now - wantShowAt > 1800L
+            // 必须等页面真正加载完再淡入。以前 !pageLoaded 会被当成“可以显示”，
+            // 结果 AI 主题/背景图还没到位就先亮出一个黑/空窗口。
+            val firstFrameGraceOver = pageLoaded && pageReadyAt > 0L &&
+                (now - pageReadyAt > 1800L || now - wantShowAt > 3200L)
             if (contentReady || firstFrameGraceOver) setVisible(true)
             return
         }

@@ -530,7 +530,15 @@ object LyricRepo {
         revision++
         val currentTrack = MediaRepo.current?.takeIf { it.key == trackKey }
             ?: pendingTrack?.takeIf { it.key == trackKey }
-        if (currentTrack != null) writeCache(ctx, currentTrack, clean)
+        if (currentTrack != null) {
+            writeCache(ctx, currentTrack, clean)
+            // 原生侧先预取云端主题：App 在后台/WebView 被冻结时也能完成，
+            // 恢复前台后直接命中，不用再等网络和 AI 渲染。
+            val lyricText = clean.lines.joinToString("\n") { it.text }
+            Thread {
+                runCatching { com.folialite.AiCloudCache.prefetch(currentTrack.title, currentTrack.artist, lyricText) }
+            }.start()
+        }
         notifyListeners()
     }
 

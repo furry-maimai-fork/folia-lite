@@ -243,6 +243,8 @@ export async function loadLiteMods(force = false): Promise<void> {
             }
         }
         loaded = true;
+        // 没有已启用模组时也要通知一次，播放页才知道“加载完了但确实没有这个模组”。
+        notify();
     })();
     try {
         await loading;
@@ -252,6 +254,9 @@ export async function loadLiteMods(force = false): Promise<void> {
 }
 
 export const getLiteModRegistrations = (): LiteModRegistration[] => snapshot;
+
+/** 模组列表是否已经完成一轮加载；加载中不能显示“模组已禁用”提示。 */
+export const areLiteModsLoaded = (): boolean => loaded;
 
 export const subscribeLiteMods = (listener: () => void) => {
     listeners.add(listener);

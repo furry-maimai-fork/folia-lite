@@ -57,6 +57,44 @@ object AiCloudCache {
         return md5("$CACHE_SCHEMA\n$THEME_KIND\n\n$title\n${songArtist.orEmpty().trim()}")
     }
 
+    private val cacheLock = Any()
+
+    private fun cachedPayload(key: String): String? = synchronized(cacheLock) {
+        if (key.isEmpty()) return null
+        runCatching { JSONObject(Prefs.aiCloudPrefetchJson).optString(key, "") }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun storePrefetched(key: String, payload: String) {
+        if (key.isEmpty() || payload.isBlank()) return
+        synchronized(cacheLock) {
+            runCatching {
+                val map = JSONObject(Prefs.aiCloudPrefetchJson)
+                map.put(key, payload)
+                // 只保留最近的一小批，避免 SharedPreferences 无限增长。
+                if (map.length() > 40) {
+                    val keys = map.keys().asSequence().toList()
+                    keys.take(map.length() - 40).forEach(map::remove)
+                }
+                Prefs.aiCloudPrefetchJson = map.toString()
+            }
+        }
+    }
+
+    /**
+     * 原生后台预取：歌曲歌词就绪时直接查云端并落本地，不等 WebView 唤醒。
+     * 只缓存精确命中的主题，避免把“按歌词词命中”的候选当成确定结果。
+     */
+    fun prefetch(songTitle: String?, songArtist: String?, lyricText: String) {
+        val key = themeKey(songTitle, songArtist)
+        if (key.isEmpty() || cachedPayload(key) != null) return
+        val result = runCatching { lookup(songTitle, songArtist, lyricText) }.getOrNull() ?: return
+        val json = runCatching { JSONObject(result) }.getOrNull() ?: return
+        if (json.optString("status") != "hit" || json.optString("matched") != "exact") return
+        val payload = json.optString("payload", "")
+        if (payload.isNotBlank()) storePrefetched(key, payload)
+    }
+
     private fun open(path: String, method: String, body: String?): HttpURLConnection? = runCatching {
         val connection = URL("$BASE_URL/$path").openConnection() as HttpURLConnection
         connection.requestMethod = method
@@ -157,9 +195,22 @@ object AiCloudCache {
         val key = themeKey(songTitle, songArtist)
         if (key.isEmpty()) return JSONObject().put("status", "miss").toString()
 
+        // 原生后台已经预取过：WebView 醒来后直接命中，不再等网络。
+        cachedPayload(key)?.let { payload ->
+            return JSONObject().apply {
+                put("status", "hit")
+                put("matched", "exact")
+                put("key", key)
+                put("payload", payload)
+                put("candidates", 1)
+                put("entries", JSONArray().put(JSONObject().put("key", key).put("payload", payload)))
+            }.toString()
+        }
+
         /* 一、精确键（只有 theme 是这么算的） */
         val exact = fetchTheme(THEME_KIND, key)
         if (exact != null && passesWordsCheck(exact, lyricText)) {
+            storePrefetched(key, exact)
             return JSONObject().apply {
                 put("status", "hit")
                 put("matched", "exact")

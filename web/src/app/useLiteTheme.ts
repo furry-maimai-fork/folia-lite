@@ -258,6 +258,9 @@ export function useLiteTheme(
             const theme = applyStoredAnimationIntensityToDualTheme(
                 sanitizeDualTheme(JSON.parse(result.payload) as DualTheme),
             );
+            // 高亮颜色没到之前不能换主题；否则画面会先出现一份无高亮的颜色，
+            // 再被真正的 AI 高亮替换，看起来就是闪两次。
+            if (!hasKeywordColors(theme)) return false;
             persist(theme, 'ai', key);
             saveAiThemeNative(key, JSON.stringify(theme));
             setSongHasCache(true);
