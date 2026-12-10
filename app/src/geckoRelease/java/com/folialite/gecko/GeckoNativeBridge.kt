@@ -209,6 +209,43 @@ class GeckoNativeBridge(private val context: Context) {
                     (context as? GeckoWebUiActivity)?.generateAi(args.optString(0), args.optString(1))
                     ""
                 }
+                /*
+                 * 云缓存（与 Lite 完全对齐）：查 → 命中就应用，没命中才生成，生成完再推。
+                 * Gecko 没有 addJavascriptInterface，结果统一走 consumeCallback 轮询回去，
+                 * 所以这里只负责起线程算、算完 deliverCallback，页面自己来取。
+                 */
+                "aiCloudLookup" -> {
+                    val activity = context as? GeckoWebUiActivity
+                    val id = args.optString(3)
+                    val songTitle = args.optString(0)
+                    val songArtist = args.optString(1)
+                    val lyricText = args.optString(2)
+                    Thread {
+                        val payload = runCatching { com.folialite.AiCloudCache.lookup(songTitle, songArtist, lyricText) }
+                            .getOrElse { "{\"status\":\"unavailable\"}" }
+                        activity?.deliverCallback(id, payload)
+                    }.start()
+                    ""
+                }
+                "aiCloudUpload" -> {
+                    val songTitle = args.optString(0)
+                    val songArtist = args.optString(1)
+                    val payloadJson = args.optString(2)
+                    Thread {
+                        runCatching { com.folialite.AiCloudCache.upload(songTitle, songArtist, payloadJson) }
+                    }.start()
+                    ""
+                }
+                "aiCloudPing" -> {
+                    val activity = context as? GeckoWebUiActivity
+                    val id = args.optString(0)
+                    Thread {
+                        val payload = runCatching { com.folialite.AiCloudCache.ping() }
+                            .getOrElse { "{\"ok\":false,\"status\":0,\"ms\":0}" }
+                        activity?.deliverCallback(id, payload)
+                    }.start()
+                    ""
+                }
                 "aiSettings" -> AiClient.settingsJson()
                 "setAiSettings" -> {
                     AiClient.saveSettings(args.optString(0), args.optString(1), args.optString(2))

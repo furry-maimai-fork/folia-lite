@@ -76,14 +76,14 @@ versionName / versionCode 相同
 默认版本在 `app/build.gradle.kts` 的 `defaultConfig`：
 
 ```kotlin
-versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 219
-versionName = providers.gradleProperty("versionName").orNull ?: "1.2.10"
+versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 220
+versionName = providers.gradleProperty("versionName").orNull ?: "1.3.0"
 ```
 
 本地构建可以显式传：
 
 ```bash
-./gradlew :app:assembleRelease -PversionName=1.2.10 -PversionCode=219
+./gradlew :app:assembleRelease -PversionName=1.3.0 -PversionCode=220
 ```
 
 小版本发布必须同时递增 `versionName` 和 `versionCode`。
@@ -135,7 +135,17 @@ storageGet / storageSet / storageRemove / storageKeys / storageClear
 
 只存在内存里的临时 UI 状态不要写入 `Prefs`。
 
-### 4.4 悬浮窗 / 锁屏 / 妙控窗
+### 4.4 AI 云缓存
+
+AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责，只调用公开的 `api.folia-ce.cn` 接口：
+
+- 查询、上传、延迟检测都在原生线程执行
+- 网络失败、超时、形状不合法一律视为“云端没有”，不能阻塞本地 AI 生成
+- 前端通过 `aiCloudLookupNative` / `aiCloudUploadNative` / `aiCloudPingNative` 使用
+- 面板里的云缓存开关关闭后完全不访问网络
+- 拉回的云端主题必须经过 `sanitizeDualTheme`，不能直接信任
+
+### 4.5 悬浮窗 / 锁屏 / 妙控窗
 
 它们和主界面读取同一份 `SettingsStore`。不要给它们单独维护 localStorage 快照。
 

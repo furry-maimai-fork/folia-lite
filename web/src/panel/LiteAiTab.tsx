@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Database, Loader2, Settings2, Sparkles, Wand2, X } from 'lucide-react';
+import { Database, Gauge, Loader2, Settings2, Sparkles, Wand2, X } from 'lucide-react';
 import { GroupLine } from '@/components/panelTab/shell/GroupLine';
 import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
@@ -8,7 +8,8 @@ import { Segmented } from '@/components/modal/settings/kit';
 import type { LiteThemeController } from '../app/useLiteTheme';
 import type { LiteModel } from '../app/useLiteModel';
 import type { ThemeGenerationSource } from '@/services/themePreferences';
-import { aiSettings, setAiSettings, setAiLyricMatch } from '../bridge';
+import { aiSettings, setAiSettings, setAiLyricMatch, aiCloudPingNative } from '../bridge';
+import { CLOUD_CACHE_TOGGLE_KEY, isCloudCacheEnabled } from '../app/useLiteTheme';
 
 type Props = {
     controller: LiteThemeController;
@@ -18,6 +19,27 @@ type Props = {
 // 播放页面板的 AI 页：AI 主题编辑器入口、主题缓存、自动切换/生成设置。
 export default function LiteAiTab({ controller, model }: Props) {
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [cloudEnabled, setCloudEnabled] = useState(isCloudCacheEnabled);
+    const [pingBusy, setPingBusy] = useState(false);
+    const [pingText, setPingText] = useState('');
+
+    /* 云缓存开关：写 localStorage，useLiteTheme 每次查询前读一次，关掉就完全不碰网络。 */
+    const changeCloudEnabled = (value: boolean) => {
+        setCloudEnabled(value);
+        try {
+            window.localStorage.setItem(CLOUD_CACHE_TOGGLE_KEY, value ? '1' : '0');
+        } catch {
+            // ignore
+        }
+    };
+
+    const runPing = async () => {
+        setPingBusy(true);
+        setPingText('');
+        const result = await aiCloudPingNative();
+        setPingBusy(false);
+        setPingText(result.ok ? `${result.ms} ms` : '连不上（超时或被拦）');
+    };
     const [aiLyricEnabled, setAiLyricEnabled] = useState(Boolean(model.state.aiLyricMatchEnabled));
     const [aiLyricPackages, setAiLyricPackages] = useState<string[]>(() => {
         try {
@@ -141,10 +163,35 @@ export default function LiteAiTab({ controller, model }: Props) {
                 )}
             </div>
 
+            <div className="mb-3 rounded-2xl border border-[var(--st-line)] bg-[var(--st-fill)] px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[color:var(--st-t1)]">云缓存</div>
+                        <div className="mt-0.5 text-[10px] leading-4 text-[color:var(--st-t2)]">
+                            生成前先查云端（api.folia-ce.cn）：别人生成过就直接用，没填密钥也照样生效。
+                        </div>
+                    </div>
+                    <Toggle checked={cloudEnabled} onChange={changeCloudEnabled} />
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--st-line)] pt-2">
+                    <div className="text-[10px] text-[color:var(--st-t2)]">
+                        延迟检测{pingText ? `：${pingText}` : '（一次云端往返）'}
+                    </div>
+                    <button
+                        type="button"
+                        disabled={pingBusy || !cloudEnabled}
+                        onClick={() => void runPing()}
+                        className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--st-fill2)] px-3 text-[11px] text-[color:var(--st-t2)] disabled:opacity-50"
+                    >
+                        {pingBusy ? <Loader2 size={13} className="animate-spin" /> : <Gauge size={13} />}
+                        {pingBusy ? '检测中…' : '检测'}
+                    </button>
+                </div>
+            </div>
+
             <GroupLine />
             <PanelRow
-                label="当前主题"
-                hint={controller.hasTheme ? controller.cachedName || '已应用' : '暂无主题，沿用上次缓存 / 默认主题'}
+                label="当前主题"                hint={controller.hasTheme ? controller.cachedName || '已应用' : '暂无主题，沿用上次缓存 / 默认主题'}
             >
                 <div className="flex items-center gap-1.5 text-[11px] text-[color:var(--st-t2)]">
                     <Database size={13} />

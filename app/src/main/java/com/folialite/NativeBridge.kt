@@ -266,6 +266,53 @@ class NativeBridge(private val activity: MainActivity) {
         }
     }
 
+    /**
+     * 云缓存查询（api.folia-ce.cn 的公开接口）。
+     *
+     * 网络请求不能占 JS 线程：这里开一条线程去查，结果经 UI 线程回投给 WebView。
+     * 命中、没命中、连不上都会回一次 —— 前端只等这一个回调，不猜。
+     */
+    @JavascriptInterface
+    fun aiCloudLookup(songTitle: String, songArtist: String, lyricText: String, callbackId: String) {
+        Thread {
+            val payload = runCatching { AiCloudCache.lookup(songTitle, songArtist, lyricText) }
+                .getOrElse { "{\"status\":\"unavailable\"}" }
+            activity.runOnUiThread {
+                runCatching {
+                    activity.evaluateJs(
+                        "window.__liteAiCloud && window.__liteAiCloud(" +
+                            "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
+                    )
+                }
+            }
+        }.start()
+    }
+
+    /** 云缓存延迟探测：往返毫秒 + 状态码，面板上那行「延迟检测」用。 */
+    @JavascriptInterface
+    fun aiCloudPing(callbackId: String) {
+        Thread {
+            val payload = runCatching { AiCloudCache.ping() }
+                .getOrElse { "{\"ok\":false,\"status\":0,\"ms\":0}" }
+            activity.runOnUiThread {
+                runCatching {
+                    activity.evaluateJs(
+                        "window.__liteAiCloudPing && window.__liteAiCloudPing(" +
+                            "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
+                    )
+                }
+            }
+        }.start()
+    }
+
+    /** 生成成功后把这一份推到云端。失败静默 —— 主题已经在本地生效，同步不该打断它。 */
+    @JavascriptInterface
+    fun aiCloudUpload(songTitle: String, songArtist: String, payloadJson: String) {
+        Thread {
+            runCatching { AiCloudCache.upload(songTitle, songArtist, payloadJson) }
+        }.start()
+    }
+
     @JavascriptInterface
     fun setThemeCache(json: String) {
         Prefs.activeThemeJson = json

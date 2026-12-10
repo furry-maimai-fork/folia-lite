@@ -149,6 +149,9 @@ type NativeBridge = {
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
+    aiCloudLookup?: (songTitle: string, songArtist: string, lyricText: string, callbackId: string) => void;
+    aiCloudUpload?: (songTitle: string, songArtist: string, payloadJson: string) => void;
+    aiCloudPing?: (callbackId: string) => void;
     setThemeCache?: (json: string) => void;
     themeCache?: () => string;
     pickCappellaImages?: (kind: string, callbackId: string) => void;
@@ -886,8 +889,139 @@ export function generateAiThemeNative(prompt: string, timeoutMs = 600_000): Prom
     return promise;
 }
 
-/** 悬浮窗：只显示可视化舞台。返回 false 表示还缺悬浮窗权限。 */
-export function setOverlay(enabled: boolean, allApps: boolean, opacity: number): boolean {
+// src/bridge.ts（云缓存部分）
+// 云缓存的结果由原生查完回投过来：命中、没命中、连不上都回一次，前端只等这一个回调。
+export type LiteCloudEntry = { key: string; payload: string };
+
+export type LiteCloudLookupResult =
+    | {
+        status: 'hit';
+        /** exact = 按「歌名 + 歌手」算出的键直接命中；words = 靠高亮词认出来的。 */
+        matched: 'exact' | 'words';
+        key: string;
+        payload: string;
+        /** 同时匹配上的候选条数，原生已经把全部候选放在 entries 里。 */
+        candidates: number;
+        entries: LiteCloudEntry[];
+    }
+    | { status: 'miss' }
+    | { status: 'unavailable' };
+
+const cloudCallbacks = new Map<string, (result: LiteCloudLookupResult) => void>();
+let cloudCallbackSeq = 1;
+let cloudHookInstalled = false;
+
+function installCloudHook() {
+    if (cloudHookInstalled) return;
+    cloudHookInstalled = true;
+    (window as unknown as {
+        __liteAiCloud?: (id: string, raw: string) => void;
+    }).__liteAiCloud = (id, raw) => {
+        const callback = cloudCallbacks.get(id);
+        if (!callback) return;
+        cloudCallbacks.delete(id);
+        try {
+            callback(JSON.parse(raw) as LiteCloudLookupResult);
+        } catch {
+            callback({ status: 'unavailable' });
+        }
+    };
+}
+
+/** 查一首歌的云缓存；超时或没有桥一律当成「云端没有」，调用方照常生成。 */
+export function aiCloudLookupNative(
+    songTitle: string,
+    songArtist: string,
+    lyricText: string,
+    timeoutMs = 12_000,
+): Promise<LiteCloudLookupResult> {
+    return new Promise<LiteCloudLookupResult>((resolve) => {
+        installCloudHook();
+        if (!bridge?.aiCloudLookup) {
+            resolve({ status: 'unavailable' });
+            return;
+        }
+        const id = `lite-cloud-${Date.now()}-${cloudCallbackSeq++}`;
+        const timer = window.setTimeout(() => {
+            cloudCallbacks.delete(id);
+            resolve({ status: 'unavailable' });
+        }, Math.max(3_000, timeoutMs));
+        cloudCallbacks.set(id, result => {
+            window.clearTimeout(timer);
+            resolve(result);
+        });
+        try {
+            bridge.aiCloudLookup(songTitle, songArtist, lyricText, id);
+        } catch {
+            window.clearTimeout(timer);
+            cloudCallbacks.delete(id);
+            resolve({ status: 'unavailable' });
+            return;
+        }
+        /* Gecko 内核版没有 addJavascriptInterface：结果存在原生 map 里，靠轮询取。 */
+        if (bridge?.consumeCallback) pollNativeCallback(id, '__liteAiCloud');
+    });
+}
+
+/** 把生成好的主题推到云端。失败静默 —— 主题已经生效，同步不该打断它。 */
+export function aiCloudUploadNative(songTitle: string, songArtist: string, payloadJson: string): void {
+    try {
+        bridge?.aiCloudUpload?.(songTitle, songArtist, payloadJson);
+    } catch {
+        // ignore
+    }
+}
+
+export type LiteCloudPing = { ok: boolean; status: number; ms: number };
+
+let pingHookInstalled = false;
+const pingCallbacks = new Map<string, (result: LiteCloudPing) => void>();
+let pingSeq = 1;
+
+/** 探一次云端延迟（面板上的「检测」）。没有桥或超时都算失败，不抛。 */
+export function aiCloudPingNative(timeoutMs = 8_000): Promise<LiteCloudPing> {
+    return new Promise<LiteCloudPing>((resolve) => {
+        if (!bridge?.aiCloudPing) {
+            resolve({ ok: false, status: 0, ms: 0 });
+            return;
+        }
+        if (!pingHookInstalled) {
+            pingHookInstalled = true;
+            (window as unknown as {
+                __liteAiCloudPing?: (id: string, raw: string) => void;
+            }).__liteAiCloudPing = (id, raw) => {
+                const callback = pingCallbacks.get(id);
+                if (!callback) return;
+                pingCallbacks.delete(id);
+                try {
+                    callback(JSON.parse(raw) as LiteCloudPing);
+                } catch {
+                    callback({ ok: false, status: 0, ms: 0 });
+                }
+            };
+        }
+        const id = `lite-ping-${Date.now()}-${pingSeq++}`;
+        const timer = window.setTimeout(() => {
+            pingCallbacks.delete(id);
+            resolve({ ok: false, status: 0, ms: 0 });
+        }, Math.max(3_000, timeoutMs));
+        pingCallbacks.set(id, result => {
+            window.clearTimeout(timer);
+            resolve(result);
+        });
+        try {
+            bridge.aiCloudPing(id);
+        } catch {
+            window.clearTimeout(timer);
+            pingCallbacks.delete(id);
+            resolve({ ok: false, status: 0, ms: 0 });
+            return;
+        }
+        if (bridge?.consumeCallback) pollNativeCallback(id, '__liteAiCloudPing');
+    });
+}
+
+/** 悬浮窗：只显示可视化舞台。返回 false 表示还缺悬浮窗权限。 */export function setOverlay(enabled: boolean, allApps: boolean, opacity: number): boolean {
     try {
         return Boolean(bridge?.setOverlay?.(enabled, allApps, opacity));
     } catch (_) {

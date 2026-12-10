@@ -323,6 +323,16 @@ class GeckoWebUiActivity : AppCompatActivity() {
 
     fun consumeCallback(id: String): String = callbackResults.remove(id).orEmpty()
 
+    /**
+     * 通用结果投递：后台线程算完的东西（云缓存这类）靠它交回页面，
+     * 页面那边用 `consumeCallback` 轮询取走。`callbackResults` 是 ConcurrentHashMap，
+     * 从工作线程写是安全的。
+     */
+    fun deliverCallback(id: String, json: String) {
+        if (id.isBlank()) return
+        storeCallback(id, json)
+    }
+
     private fun storeCallback(id: String, json: String) {
         callbackResults[id] = json
     }
