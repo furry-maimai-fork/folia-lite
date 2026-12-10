@@ -1,0 +1,344 @@
+# Folia-Lite 开发规范
+
+本文档记录 Folia-Lite 的构建、版本、存储、发布和测试约定。新增代码前先阅读本文件，避免出现“版本号相同但包内代码不同”“覆盖安装丢设置”“稳定版/Gecko 版数据不互通”等问题。
+
+## 1. 项目结构
+
+```text
+Folia-Lite/
+  app/                          Android Kotlin 壳
+    src/main/                   稳定版（系统 WebView）共用代码
+    src/geckoRelease/           GeckoView 变体代码
+  web/                          Vite + React Web UI
+    src/app/                    原生状态 → 原版 store、桥接
+    src/pages/                  电台墙、播放页
+    src/panel/                  设置、歌词、字幕、模组面板
+  docs/                         补充文档
+  .github/workflows/android.yml CI
+```
+
+前端组件直接来自同级的只读仓库 `../folia-major`。不要复制或修改 `folia-major` 的源码；Lite 的行为差异放在 `web/vite.config.ts` 的构建期补丁里。
+
+## 2. 环境与依赖
+
+- Node.js 24+
+- JDK 17
+- Android SDK 36（compileSdk 36）
+- 可用的 `local.properties`：`sdk.dir`，以及可选的 `folia.*` 签名配置
+- `../folia-major` 必须和本仓库同级存在
+
+`local.properties` 不提交。签名文件、口令和构建产物都不进仓库。
+
+## 3. 构建
+
+### 3.1 先构建 Web，再构建 APK
+
+```bash
+cd web
+npm install
+npm run build
+```
+
+`npm run build` 会把产物写入：
+
+```text
+app/src/main/assets/webui
+```
+
+这个目录是构建产物，已在 `.gitignore` 中。**不要手改它。**
+
+Gradle 已注册 `buildWebUi`，`preBuild` 和 `merge*Assets` 都依赖它。因此直接执行 Gradle 也会先构建 Web，避免把旧前端打进 APK。
+
+如需在 CI 中跳过重复构建：
+
+```bash
+./gradlew :app:assembleRelease -PskipWebBuild=true
+```
+
+### 3.2 两个 APK 变体
+
+| 变体 | 命令 | WebView |
+| --- | --- | --- |
+| 稳定版 | `./gradlew :app:assembleRelease` | Android 系统 WebView |
+| Gecko 版 | `./gradlew :app:assembleGeckoRelease` | 内置 GeckoView |
+
+两个变体必须保持：
+
+```text
+applicationId = folia.maimai.cn
+versionName / versionCode 相同
+```
+
+它们不能同时安装，后安装的会覆盖前一个；应用数据和 `SettingsStore` 由两者共用。
+
+### 3.3 版本号
+
+默认版本在 `app/build.gradle.kts` 的 `defaultConfig`：
+
+```kotlin
+versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 219
+versionName = providers.gradleProperty("versionName").orNull ?: "1.2.10"
+```
+
+本地构建可以显式传：
+
+```bash
+./gradlew :app:assembleRelease -PversionName=1.2.10 -PversionCode=219
+```
+
+小版本发布必须同时递增 `versionName` 和 `versionCode`。
+
+## 4. 设置与持久化
+
+### 4.1 Kotlin SettingsStore 是唯一数据源
+
+所有设置由：
+
+```text
+app/src/main/java/com/folialite/SettingsStore.kt
+```
+
+统一保存到：
+
+```text
+filesDir/ui-settings.json
+```
+
+不要再用 WebView `localStorage` 作为持久化来源。不同 WebView 内核的 origin 不同：
+
+- 稳定版：`https://appassets.androidplatform.net`
+- Gecko 版：`http://127.0.0.1:47821`
+
+直接用 localStorage 会导致覆盖安装后设置按 origin 丢失。
+
+### 4.2 Web 侧存储适配
+
+`web/src/index.html` 在 React 启动前把 `Storage.prototype` 的读写重定向到原生：
+
+```text
+storageGet / storageSet / storageRemove / storageKeys / storageClear
+```
+
+现有业务代码继续使用 `localStorage.getItem / setItem` 即可，实际写入 Kotlin。不要在业务组件里再写一套专属存储。
+
+首次启动会静默迁移旧 localStorage 和 1.2.5 快照。迁移完成后，原生文件是唯一事实来源。
+
+### 4.3 新增设置项
+
+需要跨 WebView / 重启保留的设置：
+
+1. 在 `Prefs.kt` 增加字段。
+2. 在 `StateJson.kt` 输出。
+3. 在稳定版 `NativeBridge.kt` 和 Gecko 版 `GeckoNativeBridge.kt` 暴露设置方法。
+4. 在 `web/src/bridge.ts` 增加类型和函数。
+5. 设置 UI 只在本地乐观更新，最终以原生值为准。
+
+只存在内存里的临时 UI 状态不要写入 `Prefs`。
+
+### 4.4 悬浮窗 / 锁屏 / 妙控窗
+
+它们和主界面读取同一份 `SettingsStore`。不要给它们单独维护 localStorage 快照。
+
+应用过滤：
+
+- 白名单 `mode = allow`：只显示勾选应用
+- 黑名单 `mode = deny`：勾选应用不显示
+- 名单过滤开启时，不再叠加“仅桌面显示”的 launcher 检查
+- 名单过滤依赖“使用情况访问”权限；没有权限时原生跳转授权页
+
+## 5. 双版本兼容
+
+### 5.1 构建标志
+
+稳定版：
+
+```text
+BuildConfig.GECKO_BUILD = false
+isGeckoBuild() → false
+```
+
+Gecko 版：
+
+```text
+BuildConfig.GECKO_BUILD = true
+isGeckoBuild() → true
+```
+
+前端在需要区分时使用 `bridge.isGeckoBuild()`，不要用 URL、UA 或版本号猜。
+
+### 5.2 更新检测
+
+两个 APK 放在同一个 Release、同一个 tag 下，但资产名不同：
+
+```text
+Folia-Lite-<version>.apk
+Folia-Lite-Gecko-<version>-arm64.apk
+```
+
+`UpdateChecker` 必须按 `GECKO_BUILD` 和文件名是否包含 `Gecko` 选择资产；不能只按版本号选第一个。
+
+### 5.3 桥接差异
+
+- 稳定版：`addJavascriptInterface`；部分同步方法可能存在调用时序问题，长任务优先提供异步方法。
+- Gecko 版：`GeckoSession.PromptDelegate` + `GeckoNativeBridge`；JS 侧通过 `FoliaNative` 代理调用。
+- 新增桥接方法时，两个变体都要实现；前端类型必须允许缺省，旧包要能优雅降级。
+
+## 6. WebView 与交互
+
+### 6.1 播放页手势
+
+- 双击画面：暂停 / 播放
+- 右滑：上一首；左滑：下一首
+- 默认开启
+- 设置项：`双击暂停/播放`、`左右滑动切歌`
+- 锁屏可视化复用同一个播放页，因此同一份设置对锁屏生效
+
+手势实现必须排除：
+
+- `button`、`a`、`input`、`select`、`textarea`、`[role=button]`
+- 设置面板
+- 场景层 `[data-scene]`
+- 莫奈 / 镜台等自带拖动或点击的样式
+
+模组可视化层不参与命中测试，手势和点击会穿透到外壳：
+
+```css
+[data-lite-mod],
+[data-lite-mod] * {
+    pointer-events: none !important;
+}
+```
+
+不要把模组做成可接收点击的覆盖层。
+
+### 6.2 歌词时钟
+
+- 只有位置差超过约 1.5 秒才重置时钟锚点
+- 倍速变化只更新速度，不因轻微倍速抖动重置位置
+- 倍速估计需要多帧样本、波动范围和渐变，避免单次采样导致歌词突然加速
+
+### 6.3 歌词匹配
+
+汽水音乐的标题经常带副标题，但不能用过低阈值：
+
+```text
+汽水标题匹配阈值：70%
+汽水放宽条件：标题匹配 + 歌手匹配 + 综合分 ≥ 70
+其他来源：保持原有 75 分可信门槛
+```
+
+不要为了“多匹配几首”重新放宽到 35%。
+
+## 7. 模组
+
+- 模组设置面板和动画参数面板必须提供“恢复默认”
+- 模组 `settingsPanel` 的自定义重置和声明式 schema 的重置都要可用
+- 模组文件安装必须兼容稳定版和 Gecko 版桥接：
+  - 稳定版保留同步 `installMarketMod`，同时提供 `installMarketModAsync`
+  - Gecko 版使用异步回调 + `consumeCallback`
+- 模组不能拦截播放页点击或手势
+
+## 8. 发布流程
+
+### 8.1 本地验证
+
+发布前至少验证：
+
+1. `npm run build` 成功
+2. `assembleRelease` / `assembleGeckoRelease` 成功
+3. 两个 APK 的 `versionName` / `versionCode` 相同
+4. 覆盖安装不丢设置、主题、模组设置
+5. 稳定版和 Gecko 版互相覆盖安装后，样式和设置仍在
+6. 应用过滤白名单/黑名单都能按预期显示/隐藏
+7. 双击暂停、左右滑动切歌在普通页面和锁屏页面都生效
+8. 模组样式下点击和手势不被吞
+9. 模组市场安装、启用、停用、恢复默认正常
+10. 从多任务返回不白屏
+
+### 8.2 生成发布包
+
+```bash
+./gradlew :app:assembleRelease -PversionName=<version> -PversionCode=<code>
+./gradlew :app:assembleGeckoRelease -PversionName=<version> -PversionCode=<code>
+```
+
+复制并命名：
+
+```text
+Folia-Lite-<version>.apk
+Folia-Lite-Gecko-<version>-arm64.apk
+```
+
+记录两个文件的 SHA256。
+
+### 8.3 GitHub Release
+
+- 两个资产放在同一个 tag，例如 `v1.2.10`
+- 标题与版本一致
+- 不要只发其中一个变体
+- 发布后确认 `latest` 指向新版本
+- 资产名必须稳定，更新检测依赖它
+
+### 8.4 下载站
+
+下载站仓库：`folia-download`
+
+版本发布后同步：
+
+- `styles/assets/data.js` 的 `liteVersions` 和 `latest.lite`
+- 首页版本号、版本列表、CTA 链接
+- `styles/assets/site.js`、`ui.js`、`download.js` 中的稳定版/Gecko 资产 URL
+- `data/releases.json`（运行 `scripts/sync-releases.mjs`）
+
+下载行为约定：
+
+- 普通网页下载保留加速节点测速/选择
+- 用户确认节点后交给浏览器下载，不弹保存位置、不画自定义进度
+- 软件内更新交给原生下载桥，只提示“已开始下载”
+- 合成下载 `<a>` 必须带 `data-dlm-bypass="true"`，避免被页面点击代理再次拦截
+
+## 9. CI
+
+`.github/workflows/android.yml`：
+
+- 构建前必须执行 `npx vite build`
+- 使用签名 secrets 时生成签名的稳定版 release APK
+- 没有签名 secrets 时只生成 debug APK，不发布
+- tag 构建由 `softprops/action-gh-release` 发布
+
+如果新增 Gecko 版 CI，必须明确：
+
+- 两个 APK 同版本、同 tag
+- 资产名不能冲突
+- 发布前先分别构建 Web 或复用同一份 `assets/webui`
+
+## 10. 代码风格
+
+- Kotlin：4 空格缩进，常规 Kotlin 命名
+- TypeScript/TSX：4 空格缩进，单引号
+- 文件使用 UTF-8（无 BOM），LF 换行
+- 不要用 PowerShell `Set-Content` 直接改 JS/TS/HTML/Kotlin 源文件；此前曾因编码问题破坏中文和 JS 语法。使用编辑工具或确保 UTF-8 无 BOM 的方式写入。
+- 生成的 `app/src/main/assets/webui` 不手改，改 `web/src` 后重新构建
+- 新组件文件大写开头，hook 以 `use` 开头
+- UI 文案保持中文；需要多语言时遵循上游项目的 i18n 约定
+
+## 11. 常见回归
+
+| 现象 | 优先检查 |
+| --- | --- |
+| 版本号相同但行为不同 | 本地是否执行了 `npm run build`；APK 内 `assets/webui` 是否最新 |
+| 模组安装“返回格式错误” | 前端是否走了错误的同步/异步桥；是否旧 Web 资源 |
+| 覆盖安装后样式丢失 | 是否绕过 `SettingsStore` 直接写 localStorage；origin 是否变化 |
+| 白名单不显示 | 是否有使用情况访问权限；名单过滤是否又被 launcher 检查拦截 |
+| 黑名单正常、白名单异常 | 白名单要求“命中才显示”，检查前台包识别和名单内容 |
+| 悬浮窗歌词抽搐/突然加速 | 媒体位置抖动、倍速估计、时钟锚点重置条件 |
+| 从多任务返回白屏 | GeckoView Surface 是否被回收；是否重建可见性/Surface |
+| 模组样式吃掉点击 | 模组层是否未设置 `pointer-events: none` |
+
+## 12. 提交与分支
+
+- 功能分支从当前开发分支切出
+- 提交信息用英文短句，说明行为变化
+- 不在提交里放 APK、签名文件、`local.properties`
+- 发布提交与网站同步提交分开记录，便于回滚
+- 发布前先推送源码，再创建 Release
