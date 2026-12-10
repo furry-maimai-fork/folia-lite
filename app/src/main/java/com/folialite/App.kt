@@ -9,6 +9,7 @@ class App : Application() {
         super.onCreate()
         Prefs.init(this)
         SettingsStore.init(this)
+        AiCloudCache.init(this)
         MediaRepo.start(this)
         LyricRepo.start(this)
         UpdateChecker.check(false)

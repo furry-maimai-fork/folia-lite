@@ -1,5 +1,6 @@
 package com.folialite
 
+import com.folialite.media.MediaRepo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -20,6 +21,12 @@ import java.security.MessageDigest
 //  1. 缓存永不阻塞功能：网络错、超时、形状不对，一律当成「云端没有」，前端照常生成。
 //  2. 拉回来的东西一律当不可信输入：形状不对就跟没命中一样。
 object AiCloudCache {
+    private var appContext: android.content.Context? = null
+
+    fun init(context: android.content.Context) {
+        appContext = context.applicationContext
+    }
+
     private const val BASE_URL = "https://api.folia-ce.cn"
     private const val CACHE_SCHEMA = "v1"
     private const val THEME_KIND = "theme"
@@ -82,6 +89,36 @@ object AiCloudCache {
     }
 
     /**
+     * 歌曲一换就按精确键预取，不依赖歌词/WebView。精确键只需要歌名和歌手，
+     * 因此后台播放、WebView 被冻结时也能先发出云端请求。
+     */
+    fun prefetchExact(songTitle: String?, songArtist: String?) {
+        val key = themeKey(songTitle, songArtist)
+        if (key.isEmpty() || cachedPayload(key) != null) return
+        val payload = fetchTheme(THEME_KIND, key) ?: return
+        storePrefetched(key, payload)
+        applyNativeCloudTheme(songTitle, songArtist, payload)
+    }
+
+    /**
+     * 原生直接把云主题推给所有 WebView（悬浮窗/锁屏/主界面）。
+     * 这样后台不需要等 WebView 唤醒才有高亮色。
+     */
+    private fun applyNativeCloudTheme(songTitle: String?, songArtist: String?, payload: String) {
+        val context = appContext ?: return
+        val current = MediaRepo.current ?: return
+        if (songTitle.orEmpty().trim() != current.title || songArtist.orEmpty().trim() != current.artist) return
+        val dual = runCatching { JSONObject(payload) }.getOrNull() ?: return
+        AiThemeStore.save(current.key, payload)
+        val serialized = JSONObject().apply {
+            put("dual", dual)
+            put("mode", "ai")
+            put("songKey", current.key)
+        }.toString()
+        ThemePush.push(context, serialized)
+    }
+
+    /**
      * 原生后台预取：歌曲歌词就绪时直接查云端并落本地，不等 WebView 唤醒。
      * 只缓存精确命中的主题，避免把“按歌词词命中”的候选当成确定结果。
      */
@@ -90,9 +127,14 @@ object AiCloudCache {
         if (key.isEmpty() || cachedPayload(key) != null) return
         val result = runCatching { lookup(songTitle, songArtist, lyricText) }.getOrNull() ?: return
         val json = runCatching { JSONObject(result) }.getOrNull() ?: return
-        if (json.optString("status") != "hit" || json.optString("matched") != "exact") return
+        // stage 条目通常按歌词词命中（matched = words），不能只收 exact；
+        // 否则云端绝大部分主题都不会在后台应用，只有前台 Web 才看得到。
+        if (json.optString("status") != "hit") return
         val payload = json.optString("payload", "")
-        if (payload.isNotBlank()) storePrefetched(key, payload)
+        if (payload.isNotBlank()) {
+            storePrefetched(key, payload)
+            applyNativeCloudTheme(songTitle, songArtist, payload)
+        }
     }
 
     private fun open(path: String, method: String, body: String?): HttpURLConnection? = runCatching {
@@ -101,6 +143,7 @@ object AiCloudCache {
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "Folia-Lite-Android/${com.folialite.BuildConfig.VERSION_NAME}")
         if (body != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")

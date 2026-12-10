@@ -81,6 +81,10 @@ object LyricRepo {
                 pendingClear = null
                 val previous = currentTrack
                 currentTrack = track
+                // 换歌就原生查一次精确云缓存；不等歌词匹配完，也不依赖 WebView。
+                Thread {
+                    runCatching { com.folialite.AiCloudCache.prefetchExact(track.title, track.artist) }
+                }.start()
                 if (track.key != matchedKey) {
                     val now = SystemClock.elapsedRealtime()
                     val sameApp = previous?.packageName == track.packageName
