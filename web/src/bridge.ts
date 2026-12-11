@@ -189,10 +189,11 @@ type NativeBridge = {
     hasUsageAccess?: () => boolean;
     openUsageAccessSettings?: () => void;
     modsPath?: () => string;
-    openModsFolder?: () => void;
     fsList?: (path: string) => string;
     fsCopy?: (src: string, dst: string, move: boolean) => string;
     fsExtractMod?: (zipPath: string) => string;
+    fsZipMod?: (src: string, dst: string) => string;
+    fsDelete?: (path: string) => string;
     fsHasAllFilesAccess?: () => boolean;
     fsRequestAllFilesAccess?: () => void;
     openUrl?: (url: string) => void;
@@ -1282,14 +1283,6 @@ export function modsPath(): string {
     }
 }
 
-export function openModsFolder() {
-    try {
-        bridge?.openModsFolder?.();
-    } catch {
-        // ignore
-    }
-}
-
 export type FsEntry = {
     name: string;
     path: string;
@@ -1333,6 +1326,22 @@ export function fsExtractMod(zipPath: string): { ok: boolean; id?: string; error
         return JSON.parse(bridge?.fsExtractMod?.(zipPath) ?? '{"ok":false,"error":"解压失败"}');
     } catch {
         return { ok: false, error: '解压失败' };
+    }
+}
+
+export function fsZipMod(src: string, dst: string): { ok: boolean; target?: string; error?: string } {
+    try {
+        return JSON.parse(bridge?.fsZipMod?.(src, dst) ?? '{"ok":false,"error":"导出失败"}');
+    } catch {
+        return { ok: false, error: '导出失败' };
+    }
+}
+
+export function fsDelete(path: string): { ok: boolean; error?: string } {
+    try {
+        return JSON.parse(bridge?.fsDelete?.(path) ?? '{"ok":false,"error":"删除失败"}');
+    } catch {
+        return { ok: false, error: '删除失败' };
     }
 }
 

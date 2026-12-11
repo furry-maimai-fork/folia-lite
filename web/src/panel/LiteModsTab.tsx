@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, FolderOpen, FolderTree, Upload } from 'lucide-react';
-import { listMods, modsPath, openModsFolder, pickModZip, removeMod, setModEnabled, type InstalledMod } from '../bridge';
+import { Boxes, FolderTree, Upload } from 'lucide-react';
+import { listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod } from '../bridge';
 import { getLiteModRegistrations, loadLiteMods } from '../app/liteMods';
 import LiteModMarket from './LiteModMarket';
 import LiteFileManager from './LiteFileManager';
@@ -41,7 +41,6 @@ export default function LiteModsTab() {
                     <div className="text-[10px] text-[color:var(--st-t2)]">背景与歌词动画</div>
                 </div>
                 <div className="flex items-center gap-1">
-                    <button type="button" onClick={openModsFolder} aria-label="打开模组文件夹" className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--st-fill)] text-[color:var(--st-t2)]"><FolderOpen size={14} /></button>
                     <button type="button" onClick={() => setFileManagerOpen(true)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--st-fill)] px-2 py-1.5 text-[10px] text-[color:var(--st-t1)]"><FolderTree size={12} />文件管理</button>
                     <button type="button" onClick={() => setMarketOpen(true)} className="rounded-lg bg-[var(--st-fill)] px-2.5 py-1.5 text-[10px] text-[color:var(--st-t1)]">模组市场</button>
                 </div>

@@ -15,9 +15,17 @@ import java.io.File
  */
 object LiteFileManager {
     fun list(context: Context, rawPath: String?): JSONObject {
-        val path = rawPath?.takeIf { it.isNotBlank() }
+        val requested = rawPath?.takeIf { it.isNotBlank() }
             ?: Environment.getExternalStorageDirectory().absolutePath
-        val directory = File(path)
+        val modsRoot = ModStore.root(context)
+        // The left pane's path comes from modsPath(); resolve it through
+        // ModStore so storage moves between internal/external do not leave an
+        // empty stale path behind.
+        val directory = if (requested == modsRoot.absolutePath || requested == ModStore.displayPath(context)) {
+            modsRoot
+        } else {
+            File(requested)
+        }
         if (!directory.exists()) return error("目录不存在")
         if (!directory.isDirectory) return error("不是目录")
         if (!directory.canRead()) return error("没有读取权限")
@@ -67,6 +75,41 @@ object LiteFileManager {
         } catch (error: Exception) {
             runCatching { if (target.exists()) target.deleteRecursively() }
             error(error.message ?: "复制失败")
+        }
+    }
+
+    fun zipMod(src: String, dst: String): JSONObject {
+        val source = File(src)
+        val destination = File(dst)
+        if (!source.isDirectory || !isModDir(source)) return error("只能导出有效模组文件夹")
+        val parent = source.parentFile ?: return error("模组路径无效")
+        if (!destination.isDirectory) return error("目标不是目录")
+        val target = File(destination, "${source.name}.zip")
+        if (target.exists()) return error("目标已存在：${target.name}")
+        return try {
+            java.util.zip.ZipOutputStream(target.outputStream().buffered()).use { zip ->
+                source.walkTopDown().filter { it.isFile }.forEach { file ->
+                    val relative = file.relativeTo(parent).invariantSeparatorsPath
+                    zip.putNextEntry(java.util.zip.ZipEntry(relative))
+                    file.inputStream().use { input -> input.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            JSONObject().put("ok", true).put("target", target.absolutePath)
+        } catch (error: Exception) {
+            runCatching { target.delete() }
+            error(error.message ?: "导出失败")
+        }
+    }
+
+    fun delete(path: String): JSONObject {
+        val file = File(path)
+        if (!file.exists()) return error("文件不存在")
+        return try {
+            if (!file.deleteRecursively()) error("删除失败")
+            JSONObject().put("ok", true)
+        } catch (error: Exception) {
+            error(error.message ?: "删除失败")
         }
     }
 

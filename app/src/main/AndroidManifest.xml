@@ -27,7 +27,6 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="bin.mt.plus" />
     </queries>
 
     <application

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-    ArrowLeft, ChevronRight, Copy, File, FileArchive, Folder, MoveRight,
-    PackageOpen, RefreshCw, ShieldAlert, X,
+    ArrowLeft, ChevronRight, Copy, Download, File, FileArchive, Folder, MoveRight,
+    PackageOpen, RefreshCw, ShieldAlert, Trash2, X,
 } from 'lucide-react';
 import {
-    fsCopy, fsExtractMod, fsHasAllFilesAccess, fsList, fsRequestAllFilesAccess,
-    modsPath, type FsEntry, type FsListing,
+    fsCopy, fsDelete, fsExtractMod, fsHasAllFilesAccess, fsList, fsRequestAllFilesAccess,
+    fsZipMod, modsPath, type FsEntry, type FsListing,
 } from '../bridge';
 
 type Side = 'left' | 'right';
@@ -30,7 +30,9 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
     const [left, setLeft] = useState<FsListing>(emptyListing(root));
     const [right, setRight] = useState<FsListing>(emptyListing(''));
     const [active, setActive] = useState<Side>('left');
-    const [selected, setSelected] = useState<{ side: Side; entry: FsEntry } | null>(null);
+    const [menu, setMenu] = useState<{ side: Side; entry: FsEntry } | null>(null);
+    const longPressTimer = useRef(0);
+    const longPressFired = useRef(false);
     const [allowed, setAllowed] = useState(fsHasAllFilesAccess());
     const [loading, setLoading] = useState(false);
     const [notice, setNotice] = useState('');
@@ -40,76 +42,131 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
         const listing = fsList(path);
         if (side === 'left') setLeft(listing);
         else setRight(listing);
-        setSelected(null);
+        setMenu(null);
         if (!listing.ok && listing.error) setNotice(listing.error);
         setLoading(false);
     }, []);
 
     const reload = useCallback(() => {
-        if (!allowed) return;
+        // The app's own external-files mods directory is readable without
+        // MANAGE_EXTERNAL_STORAGE; only the free-storage pane needs it.
         void load('left', root);
-        void load('right', right.path || '');
+        if (allowed) void load('right', right.path || '');
     }, [allowed, load, right.path, root]);
 
     useEffect(() => {
-        if (allowed) {
-            void load('left', root);
-            void load('right', '');
-        }
+        void load('left', root);
+        if (allowed) void load('right', '');
     }, [allowed, load, root]);
 
     useEffect(() => {
-        const onFocus = () => {
+        const check = () => {
             const next = fsHasAllFilesAccess();
+            if (next === allowed) return;
             setAllowed(next);
             if (next) reload();
         };
-        window.addEventListener('focus', onFocus);
-        return () => window.removeEventListener('focus', onFocus);
-    }, [reload]);
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') check();
+        };
+        // WebView does not reliably emit window focus after returning from the
+        // Android all-files permission screen. Poll while the manager is open.
+        const timer = window.setInterval(check, 1000);
+        window.addEventListener('focus', check);
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('focus', check);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, [allowed, reload]);
 
-    const other = active === 'left' ? right : left;
     const setPathFor = (side: Side, path: string) => {
         setActive(side);
         void load(side, path);
     };
 
     const transfer = (move: boolean) => {
-        if (!selected) {
-            setNotice('先选择一个模组文件夹');
+        if (!menu) {
+            setNotice('先长按选择一个模组文件夹');
             return;
         }
-        if (!selected.entry.dir || !selected.entry.mod) {
+        if (!menu.entry.dir || !menu.entry.mod) {
             setNotice('只能复制或移动有效模组文件夹（含 mod.json）');
             return;
         }
-        const target = active === 'left' ? right.path : left.path;
+        const target = menu.side === 'left' ? right.path : left.path;
         if (!target) {
             setNotice('目标目录不可用');
             return;
         }
-        const result = fsCopy(selected.entry.path, target, move);
+        const result = fsCopy(menu.entry.path, target, move);
         if (!result.ok) {
             setNotice(result.error || '操作失败');
             return;
         }
         setNotice(move ? `已移动到 ${result.target}` : `已复制到 ${result.target}`);
+        setMenu(null);
+        reload();
+    };
+
+    const exportZip = () => {
+        if (!menu || !menu.entry.dir || !menu.entry.mod) {
+            setNotice('只能把有效模组文件夹导出为 zip');
+            return;
+        }
+        const target = menu.side === 'left' ? right.path : left.path;
+        if (!target) {
+            setNotice('目标目录不可用');
+            return;
+        }
+        const result = fsZipMod(menu.entry.path, target);
+        if (!result.ok) {
+            setNotice(result.error || '导出失败');
+            return;
+        }
+        setNotice(`已导出：${result.target}`);
+        setMenu(null);
+    };
+
+    const remove = () => {
+        if (!menu) return;
+        if (!window.confirm(`删除「${menu.entry.name}」？`)) return;
+        const result = fsDelete(menu.entry.path);
+        if (!result.ok) {
+            setNotice(result.error || '删除失败');
+            return;
+        }
+        setNotice(`已删除：${menu.entry.name}`);
+        setMenu(null);
         reload();
     };
 
     const extract = () => {
-        if (!selected || selected.entry.dir || !selected.entry.zip) {
-            setNotice('请选择一个模组 zip 文件');
+        if (!menu || menu.entry.dir || !menu.entry.zip) {
+            setNotice('请长按选择一个模组 zip 文件');
             return;
         }
-        const result = fsExtractMod(selected.entry.path);
+        const result = fsExtractMod(menu.entry.path);
         if (!result.ok) {
             setNotice(result.error || '解压失败');
             return;
         }
         setNotice(`已解压模组：${result.id}`);
+        setMenu(null);
         void load('left', root);
     };
+
+    const startPress = (side: Side, entry: FsEntry) => {
+        window.clearTimeout(longPressTimer.current);
+        longPressFired.current = false;
+        longPressTimer.current = window.setTimeout(() => {
+            longPressFired.current = true;
+            setActive(side);
+            setMenu({ side, entry });
+        }, 450);
+    };
+    const cancelPress = () => window.clearTimeout(longPressTimer.current);
 
     const pane = (side: Side, listing: FsListing, title: string, fixed: boolean) => {
         const entries = listing.entries;
@@ -121,7 +178,7 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                 <div className="flex items-center gap-1 border-b border-[var(--st-line)] px-2 py-1.5">
                     <button
                         type="button"
-                        disabled={fixed || !listing.parent || listing.parent === listing.path}
+                        disabled={(fixed && listing.path === root) || !listing.parent || listing.parent === listing.path}
                         onClick={() => setPathFor(side, listing.parent)}
                         className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[color:var(--st-t2)] disabled:opacity-25"
                         aria-label="上一级"
@@ -141,12 +198,32 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                 <div className="min-h-0 flex-1 overflow-y-auto py-1">
                     {entries.length === 0 && <div className="px-3 py-5 text-center text-[10px] text-[color:var(--st-t3)]">空目录</div>}
                     {entries.map(entry => {
-                        const on = selected?.side === side && selected.entry.path === entry.path;
+                        const on = menu?.side === side && menu.entry.path === entry.path;
                         return (
                             <div
                                 key={entry.path}
-                                onClick={() => { setActive(side); setSelected({ side, entry }); }}
-                                className={`flex items-center gap-2 px-2 py-1.5 ${on ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill)]'}`}
+                                onPointerDown={event => {
+                                    if (event.pointerType === 'mouse' && event.button !== 0) return;
+                                    startPress(side, entry);
+                                }}
+                                onPointerUp={cancelPress}
+                                onPointerLeave={cancelPress}
+                                onPointerCancel={cancelPress}
+                                onContextMenu={event => {
+                                    event.preventDefault();
+                                    cancelPress();
+                                    setActive(side);
+                                    setMenu({ side, entry });
+                                }}
+                                onClick={() => {
+                                    if (longPressFired.current) {
+                                        longPressFired.current = false;
+                                        return;
+                                    }
+                                    setActive(side);
+                                    if (entry.dir) setPathFor(side, entry.path);
+                                }}
+                                className={`flex items-center gap-2 px-2 py-1.5 select-none ${on ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill)]'}`}
                             >
                                 <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[var(--st-fill)] text-[color:var(--st-t2)]">
                                     {entry.dir ? <Folder size={14} /> : entry.zip ? <FileArchive size={14} /> : <File size={14} />}
@@ -216,21 +293,68 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                 {pane('right', right, '存储空间', false)}
             </div>
 
-            <div className="flex items-center gap-1.5 border-t border-[var(--st-line)] px-2 py-2">
-                <button type="button" onClick={() => transfer(false)} disabled={!allowed} className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--st-fill)] py-2 text-[10px] disabled:opacity-40">
-                    <Copy size={13} /> 复制到对面
-                </button>
-                <button type="button" onClick={() => transfer(true)} disabled={!allowed} className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--st-fill)] py-2 text-[10px] disabled:opacity-40">
-                    <MoveRight size={13} /> 移动到对面
-                </button>
-                <button type="button" onClick={extract} disabled={!allowed} className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--st-accent)] py-2 text-[10px] text-[var(--st-on-accent)] disabled:opacity-40">
-                    <PackageOpen size={13} /> 解压模组
-                </button>
-            </div>
             <div className="px-3 pb-2 text-[8px] text-[color:var(--st-t3)]">
-                {active === 'left' ? '当前操作：左侧' : '当前操作：右侧'} · 目标为另一侧当前目录
-                {other.path ? ` · ${other.path}` : ''}
+                单击文件夹直接进入 · 长按文件或文件夹进行操作
             </div>
+
+            {menu && (
+                <div className="fixed inset-0 z-[340] flex items-end justify-center bg-black/45 p-3" onClick={() => setMenu(null)}>
+                    <div
+                        className="w-full max-w-[420px] overflow-hidden rounded-2xl bg-[var(--st-card)] shadow-2xl ring-1 ring-[var(--st-line)]"
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <div className="border-b border-[var(--st-line)] px-4 py-3">
+                            <div className="truncate text-[12px] font-medium">{menu.entry.name}</div>
+                            <div className="mt-0.5 truncate font-mono text-[8px] text-[color:var(--st-t3)]">{menu.entry.path}</div>
+                            {!menu.entry.mod && (
+                                <div className="mt-1 text-[9px] text-amber-300">不是有效模组结构，复制/移动会被拒绝</div>
+                            )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 p-2">
+                            <button
+                                type="button"
+                                onClick={() => transfer(false)}
+                                className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
+                            >
+                                <Copy size={15} /> 复制到对面
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => transfer(true)}
+                                className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
+                            >
+                                <MoveRight size={15} /> 移动到对面
+                            </button>
+                            {menu.entry.mod && (
+                                <button
+                                    type="button"
+                                    onClick={exportZip}
+                                    className="col-span-2 flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
+                                >
+                                    <Download size={15} /> 导出 ZIP 到对面
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={remove}
+                                className="col-span-2 flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] text-red-300 hover:bg-red-400/10"
+                            >
+                                <Trash2 size={15} /> 删除
+                            </button>
+                            {menu.entry.zip && (
+                                <button
+                                    type="button"
+                                    onClick={extract}
+                                    className="col-span-2 flex items-center gap-2 rounded-lg bg-[var(--st-accent)] px-3 py-3 text-left text-[11px] text-[var(--st-on-accent)]"
+                                >
+                                    <PackageOpen size={15} /> 解压到模组目录
+                                </button>
+                            )}
+                        </div>
+                        <button type="button" onClick={() => setMenu(null)} className="w-full border-t border-[var(--st-line)] py-3 text-[10px] text-[color:var(--st-t2)]">取消</button>
+                    </div>
+                </div>
+            )}
         </div>,
         document.body,
     );

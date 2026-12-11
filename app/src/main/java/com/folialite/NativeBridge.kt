@@ -583,46 +583,6 @@ class NativeBridge(private val activity: MainActivity) {
     fun modsPath(): String = ModStore.displayPath(activity)
 
     @JavascriptInterface
-    fun openModsFolder() {
-        activity.runOnUiThread {
-            val directory = ModStore.root(activity)
-            // MT Manager can browse Android/data where system file managers
-            // cannot. Its shortcut action opens a concrete folder without the
-            // folder-selection state.
-            val mtIntent = Intent("bin.mt.plus.ACTION_SHORTCUT").apply {
-                component = android.content.ComponentName("bin.mt.plus", "bin.mt.plus.Main")
-                putExtra("path", directory.absolutePath)
-                putExtra("operation", "goto")
-                putExtra("folderColorIcon", "ic_folder")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { activity.startActivity(mtIntent) }.isSuccess) return@runOnUiThread
-
-            val files = directory.listFiles()
-                ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-                ?.take(80)
-                ?.joinToString("\n") { file -> if (file.isDirectory) "📁 ${file.name}" else file.name }
-                .orEmpty()
-            val message = buildString {
-                append(directory.absolutePath)
-                append("\n\n")
-                append(if (files.isBlank()) "（空目录）" else files)
-            }
-            android.app.AlertDialog.Builder(activity)
-                .setTitle("模组目录")
-                .setMessage(message)
-                .setPositiveButton("复制路径") { _, _ ->
-                    val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
-                    clipboard?.setPrimaryClip(
-                        android.content.ClipData.newPlainText("Folia mods path", directory.absolutePath),
-                    )
-                }
-                .setNegativeButton("关闭", null)
-                .show()
-        }
-    }
-
-    @JavascriptInterface
     fun fsList(path: String): String = LiteFileManager.list(activity, path).toString()
 
     @JavascriptInterface
@@ -632,6 +592,14 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun fsExtractMod(zipPath: String): String =
         LiteFileManager.extractMod(activity, zipPath).toString()
+
+    @JavascriptInterface
+    fun fsZipMod(src: String, dst: String): String =
+        LiteFileManager.zipMod(src, dst).toString()
+
+    @JavascriptInterface
+    fun fsDelete(path: String): String =
+        LiteFileManager.delete(path).toString()
 
     @JavascriptInterface
     fun fsHasAllFilesAccess(): Boolean = LiteFileManager.hasAllFilesAccess()
