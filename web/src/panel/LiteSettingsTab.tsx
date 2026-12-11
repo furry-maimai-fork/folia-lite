@@ -876,11 +876,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         打开
                     </button>
                 </PanelRow>
-            </SettingsSection>
-
             {/* 智能动感：节拍表来自 Folia（它已经用模型分析并存好了），时钟在原生侧推进，
                 网页只把每帧两个包络值交给歌词动画。没开「Folia 专属遥控器」时没有数据。 */}
-            <SettingsSection title="智能动感">
                 <PanelRow label="随拍律动" hint="歌词动画跟着节拍呼吸、脉冲、摆镜；需要 Folia 侧也打开联动，且两端同签名">
                     <Toggle
                         checked={smartBeat}
