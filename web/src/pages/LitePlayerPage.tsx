@@ -172,6 +172,39 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         setUiHidden(hidden => !hidden);
     };
 
+    // Diorama/Monet own their canvas gestures, so the normal surface handler
+    // ignores them. Listen passively at window level for a clean tap: the scene
+    // still gets its drag/click events, but tapping blank space can still
+    // hide/show the player chrome.
+    useEffect(() => {
+        if (mode !== 'monet' && mode !== 'diorama') return undefined;
+        let tapStart: { id: number; x: number; y: number; time: number } | null = null;
+        const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],[data-gesture-ignore],.lite-panel,.lite-panel-sheet';
+        const onDown = (event: PointerEvent) => {
+            if (hudActive || (event.pointerType === 'mouse' && event.button !== 0)) return;
+            const target = event.target;
+            if (!(target instanceof Element) || target.closest(interactive)) {
+                tapStart = null;
+                return;
+            }
+            tapStart = { id: event.pointerId, x: event.clientX, y: event.clientY, time: Date.now() };
+        };
+        const onUp = (event: PointerEvent) => {
+            const start = tapStart;
+            tapStart = null;
+            if (!start || start.id !== event.pointerId || hudActive) return;
+            if (Math.abs(event.clientX - start.x) > 16 || Math.abs(event.clientY - start.y) > 16) return;
+            if (Date.now() - start.time > 420) return;
+            handleSurfaceClick();
+        };
+        window.addEventListener('pointerdown', onDown, true);
+        window.addEventListener('pointerup', onUp, true);
+        return () => {
+            window.removeEventListener('pointerdown', onDown, true);
+            window.removeEventListener('pointerup', onUp, true);
+        };
+    }, [mode, hudActive, handleSurfaceClick]);
+
     const gestureRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
     const tapTimerRef = useRef<number | null>(null);
     const lastTapRef = useRef(0);
