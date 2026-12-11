@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import SceneHost from '@/components/scenes/engine/SceneHost';
+import { useChosenScene } from '@/components/scenes/registry';
 import { PlayerBottomBarLayoutContext } from '@/components/floating-player/PlayerBottomBarLayoutContext';
 import { resolveTextOnAccent } from '@/components/app/presentation/buildAppStyle';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
@@ -52,6 +53,7 @@ export default function LiteOverlayApp() {
     useFoliaSync(model, 'player');
 
     const mode = useVisualizerSettingsStore(state => state.visualizerMode);
+    const chosenScene = useChosenScene();
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);
     const cappellaCustomEmojiImages = useVisualizerAssetStore(state => state.cappellaCustomEmojiImages);
     const visualizerTunings = useVisualizerTunings();
@@ -160,6 +162,12 @@ export default function LiteOverlayApp() {
             if (root) root.style.background = prevRoot;
         };
     }, []);
+
+    // The floating overlay cannot render the scene system (for example Cinema).
+    // Do not fall back to a lyric style either: the overlay stays transparent.
+    if (!LOCK_SCREEN_MODE && chosenScene) {
+        return <div className="lite-overlay-stage fixed inset-0" style={{ backgroundColor: 'transparent' }} />;
+    }
 
     const renderStage = (theme: typeof model.theme, opacity: number) => (
         <div className="absolute inset-0" style={{ opacity, transition: 'opacity 240ms ease' }}>

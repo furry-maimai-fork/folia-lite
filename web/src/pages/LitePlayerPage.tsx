@@ -181,25 +181,47 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
         let touchStart: { x: number; y: number; time: number } | null = null;
         let lastTapAt = 0;
+        let lastDoubleTapAt = 0;
+        let singleTapTimer = 0;
         const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],[data-gesture-ignore],.lite-panel,.lite-panel-sheet';
         const cleanTarget = (target: EventTarget | null) => (
             target instanceof Element && !target.closest(interactive)
         );
+        const toggleChrome = () => {
+            setUiHidden(hidden => !hidden);
+        };
         const finishGesture = (start: { x: number; y: number; time: number }, x: number, y: number) => {
             const dx = x - start.x;
             const dy = y - start.y;
             const elapsed = Date.now() - start.time;
             lastTapAt = Date.now();
             if (elapsed <= 1200 && Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+                window.clearTimeout(singleTapTimer);
                 if (model.state.gestureSwipeSwitch !== false) {
                     control(dx > 0 ? 'prev' : 'next');
                 }
                 return;
             }
             if (Math.abs(dx) <= 16 && Math.abs(dy) <= 16 && elapsed <= 420) {
-                // Monet's rail owns swipe gestures, so the first blank tap should
-                // hide the whole chrome instead of stopping at a capsule state.
-                setUiHidden(hidden => !hidden);
+                // Same double-tap pause as the normal player surface.
+                if (model.state.gestureDoubleTapPause === false) {
+                    toggleChrome();
+                    return;
+                }
+                const now = Date.now();
+                if (now - lastDoubleTapAt < 300) {
+                    window.clearTimeout(singleTapTimer);
+                    lastDoubleTapAt = 0;
+                    control('toggle');
+                    return;
+                }
+                lastDoubleTapAt = now;
+                window.clearTimeout(singleTapTimer);
+                singleTapTimer = window.setTimeout(() => {
+                    singleTapTimer = 0;
+                    lastDoubleTapAt = 0;
+                    toggleChrome();
+                }, 280);
             }
         };
         const onDown = (event: PointerEvent) => {
@@ -238,12 +260,13 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         window.addEventListener('touchstart', onTouchStart, true);
         window.addEventListener('touchend', onTouchEnd, true);
         return () => {
+            window.clearTimeout(singleTapTimer);
             window.removeEventListener('pointerdown', onDown, true);
             window.removeEventListener('pointerup', onUp, true);
             window.removeEventListener('touchstart', onTouchStart, true);
             window.removeEventListener('touchend', onTouchEnd, true);
         };
-    }, [mode, hudActive, model.state.gestureSwipeSwitch]);
+    }, [mode, hudActive, model.state.gestureSwipeSwitch, model.state.gestureDoubleTapPause]);
 
     const gestureRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
     const tapTimerRef = useRef<number | null>(null);
