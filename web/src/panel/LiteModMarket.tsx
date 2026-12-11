@@ -30,6 +30,8 @@ const HARDCODED_BLACKLIST = new Set([
     'lyric-style-switcher',
     'antialias-ssaa-msaa',
     'random-pool-plus',
+    'huajian',
+    'lyric-ai-director-plus',
 ]);
 const BLACKLIST_API = 'https://dl.folia-ce.cn/mods-blacklist.json';
 

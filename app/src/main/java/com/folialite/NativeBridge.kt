@@ -586,6 +586,20 @@ class NativeBridge(private val activity: MainActivity) {
     fun openModsFolder() {
         val directory = ModStore.root(activity)
         val packageName = activity.packageName
+        // Sonnet uses the system document-tree picker for folder access. It
+        // always responds, unlike ACTION_VIEW on an Android/data directory,
+        // and EXTRA_INITIAL_URI can start it at the mods folder.
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:Android/data/$packageName/files/mods",
+        )
+        val picker = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, tree)
+        }
+        if (runCatching { activity.startActivity(picker) }.isSuccess) return
+
         val candidates = mutableListOf<Pair<android.net.Uri, String>>()
         runCatching {
             candidates += android.provider.DocumentsContract.buildDocumentUri(
