@@ -41,7 +41,7 @@ function GroupJoinModal({ open, onClose }: { open: boolean; onClose: () => void 
         setLoading(true);
         setFailed(false);
         setCopied(false);
-        fetch(GROUP_API, { signal: controller.signal, cache: 'no-store' })
+        fetch(`${GROUP_API}${GROUP_API.includes('?') ? '&' : '?'}_=${Date.now()}`, { signal: controller.signal, cache: 'no-store' })
             .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
             .then((data: { ok?: boolean; groups?: GroupInfo[]; recommended?: GroupInfo | null }) => {
                 const list = Array.isArray(data?.groups) ? data.groups : [];
