@@ -22,6 +22,27 @@ object Prefs {
         get() = sp.getInt("lyric_offset", 0)
         set(value) = sp.edit().putInt("lyric_offset", value.coerceIn(-15000, 15000)).apply()
 
+    /**
+     * 智能动感总开关。
+     *
+     * 它是**原生侧**的开关：节拍时钟在 Kotlin 里跑（见 `media/BeatClock.kt`），
+     * 网页只是每帧来取两个包络值。所以开关必须落在这里，不能只存网页 store ——
+     * 否则锁屏/悬浮窗那几个 WebView 各有一份，会各开各的。
+     */
+    var smartBeatEnabled: Boolean
+        get() = sp.getBoolean("smart_beat_enabled", false)
+        set(value) = sp.edit().putBoolean("smart_beat_enabled", value).apply()
+
+    /** 轻拍强度（0..2，1 是调好的样子）。 */
+    var beatStrength: Float
+        get() = sp.getFloat("beat_strength", 1f).coerceIn(0f, 2f)
+        set(value) = sp.edit().putFloat("beat_strength", value.coerceIn(0f, 2f)).apply()
+
+    /** 重拍强度（0..2）。 */
+    var downbeatStrength: Float
+        get() = sp.getFloat("downbeat_strength", 1f).coerceIn(0f, 2f)
+        set(value) = sp.edit().putFloat("downbeat_strength", value.coerceIn(0f, 2f)).apply()
+
     var keepScreenOn: Boolean
         get() = sp.getBoolean("keep_screen_on", false)
         set(value) = sp.edit().putBoolean("keep_screen_on", value).apply()
@@ -60,6 +81,17 @@ object Prefs {
     var fixedWakeEnabled: Boolean
         get() = sp.getBoolean("fixed_wake_enabled", false)
         set(value) = sp.edit().putBoolean("fixed_wake_enabled", value).apply()
+
+    /**
+     * Folia 联动开关（设置 → Folia 联动）。
+     *
+     * 默认关：Lite 保持「通用遥控器」的角色，对任何播放器都一视同仁。
+     * 只有它和 Folia 侧同名开关同时打开、且本机确实装了 Folia，才会进入专属模式
+     * （读真实队列 / 特征、遥控队列）。单开不会改变任何既有行为。
+     */
+    var foliaLinkEnabled: Boolean
+        get() = sp.getBoolean("folia_link_enabled", false)
+        set(value) = sp.edit().putBoolean("folia_link_enabled", value).apply()
 
     var fixedWakePackage: String?
         get() = sp.getString("fixed_wake_package", null)

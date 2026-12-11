@@ -18,4 +18,6 @@
 # Web
 node_modules/
 web/node_modules/
+# CI / 本机构建时这里是指向基座 node_modules 的符号链接（见 README 的构建步骤）
+web/node_modules
 web/dist/
