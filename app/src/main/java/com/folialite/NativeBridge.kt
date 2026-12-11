@@ -623,6 +623,44 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun fsList(path: String): String = LiteFileManager.list(activity, path).toString()
+
+    @JavascriptInterface
+    fun fsCopy(src: String, dst: String, move: Boolean): String =
+        LiteFileManager.copy(activity, src, dst, move).toString()
+
+    @JavascriptInterface
+    fun fsExtractMod(zipPath: String): String =
+        LiteFileManager.extractMod(activity, zipPath).toString()
+
+    @JavascriptInterface
+    fun fsHasAllFilesAccess(): Boolean = LiteFileManager.hasAllFilesAccess()
+
+    @JavascriptInterface
+    fun fsRequestAllFilesAccess() {
+        activity.runOnUiThread {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val app = Uri.parse("package:${activity.packageName}")
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, app)
+                if (runCatching { activity.startActivity(intent) }.isFailure) {
+                    runCatching {
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                }
+            } else {
+                androidx.core.app.ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    ),
+                    9017,
+                )
+            }
+        }
+    }
+
+    @JavascriptInterface
     fun openUrl(url: String) {
         runCatching {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

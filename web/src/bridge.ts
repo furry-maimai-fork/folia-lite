@@ -190,6 +190,11 @@ type NativeBridge = {
     openUsageAccessSettings?: () => void;
     modsPath?: () => string;
     openModsFolder?: () => void;
+    fsList?: (path: string) => string;
+    fsCopy?: (src: string, dst: string, move: boolean) => string;
+    fsExtractMod?: (zipPath: string) => string;
+    fsHasAllFilesAccess?: () => boolean;
+    fsRequestAllFilesAccess?: () => void;
     openUrl?: (url: string) => void;
     openDownloadPage?: () => void;
     /** 全量模式：把 WebView 交给 B 站 Toy 上的完整版 Folia（单向，只能重启回来）。 */
@@ -1280,6 +1285,68 @@ export function modsPath(): string {
 export function openModsFolder() {
     try {
         bridge?.openModsFolder?.();
+    } catch {
+        // ignore
+    }
+}
+
+export type FsEntry = {
+    name: string;
+    path: string;
+    dir: boolean;
+    size: number;
+    mod: boolean;
+    zip: boolean;
+};
+
+export type FsListing = {
+    ok: boolean;
+    path: string;
+    parent: string;
+    entries: FsEntry[];
+    error?: string;
+};
+
+export function fsList(path: string): FsListing {
+    try {
+        const raw = bridge?.fsList?.(path) ?? '';
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (!parsed || !parsed.ok) {
+            return { ok: false, path, parent: path, entries: [], error: parsed?.error || '读取失败' };
+        }
+        return parsed as FsListing;
+    } catch {
+        return { ok: false, path, parent: path, entries: [], error: '读取失败' };
+    }
+}
+
+export function fsCopy(src: string, dst: string, move: boolean): { ok: boolean; error?: string; target?: string } {
+    try {
+        return JSON.parse(bridge?.fsCopy?.(src, dst, move) ?? '{"ok":false,"error":"复制失败"}');
+    } catch {
+        return { ok: false, error: '复制失败' };
+    }
+}
+
+export function fsExtractMod(zipPath: string): { ok: boolean; id?: string; error?: string } {
+    try {
+        return JSON.parse(bridge?.fsExtractMod?.(zipPath) ?? '{"ok":false,"error":"解压失败"}');
+    } catch {
+        return { ok: false, error: '解压失败' };
+    }
+}
+
+export function fsHasAllFilesAccess(): boolean {
+    try {
+        return Boolean(bridge?.fsHasAllFilesAccess?.());
+    } catch {
+        return false;
+    }
+}
+
+export function fsRequestAllFilesAccess() {
+    try {
+        bridge?.fsRequestAllFilesAccess?.();
     } catch {
         // ignore
     }
