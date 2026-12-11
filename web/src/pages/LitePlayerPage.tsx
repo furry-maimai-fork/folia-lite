@@ -179,11 +179,21 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
     useEffect(() => {
         if (mode !== 'monet' && mode !== 'diorama') return undefined;
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
+        let touchStart: { x: number; y: number; time: number } | null = null;
+        let lastTapAt = 0;
         const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],[data-gesture-ignore],.lite-panel,.lite-panel-sheet';
+        const cleanTarget = (target: EventTarget | null) => (
+            target instanceof Element && !target.closest(interactive)
+        );
+        const toggleChrome = () => {
+            lastTapAt = Date.now();
+            // Monet's rail owns swipe gestures, so the first blank tap should
+            // hide the whole chrome instead of stopping at a capsule state.
+            setUiHidden(hidden => !hidden);
+        };
         const onDown = (event: PointerEvent) => {
             if (hudActive || (event.pointerType === 'mouse' && event.button !== 0)) return;
-            const target = event.target;
-            if (!(target instanceof Element) || target.closest(interactive)) {
+            if (!cleanTarget(event.target)) {
                 tapStart = null;
                 return;
             }
@@ -195,15 +205,38 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             if (!start || start.id !== event.pointerId || hudActive) return;
             if (Math.abs(event.clientX - start.x) > 16 || Math.abs(event.clientY - start.y) > 16) return;
             if (Date.now() - start.time > 420) return;
-            handleSurfaceClick();
+            toggleChrome();
+        };
+        const onTouchStart = (event: TouchEvent) => {
+            if (hudActive || !cleanTarget(event.target)) {
+                touchStart = null;
+                return;
+            }
+            const touch = event.changedTouches[0];
+            if (!touch) return;
+            touchStart = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+        };
+        const onTouchEnd = (event: TouchEvent) => {
+            const start = touchStart;
+            touchStart = null;
+            if (!start || hudActive || Date.now() - lastTapAt < 500) return;
+            const touch = event.changedTouches[0];
+            if (!touch) return;
+            if (Math.abs(touch.clientX - start.x) > 16 || Math.abs(touch.clientY - start.y) > 16) return;
+            if (Date.now() - start.time > 420) return;
+            toggleChrome();
         };
         window.addEventListener('pointerdown', onDown, true);
         window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('touchstart', onTouchStart, true);
+        window.addEventListener('touchend', onTouchEnd, true);
         return () => {
             window.removeEventListener('pointerdown', onDown, true);
             window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('touchstart', onTouchStart, true);
+            window.removeEventListener('touchend', onTouchEnd, true);
         };
-    }, [mode, hudActive, handleSurfaceClick]);
+    }, [mode, hudActive]);
 
     const gestureRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
     const tapTimerRef = useRef<number | null>(null);
