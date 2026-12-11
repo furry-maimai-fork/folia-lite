@@ -584,17 +584,45 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun openModsFolder() {
+        val directory = ModStore.root(activity)
         val packageName = activity.packageName
-        val document = "primary:Android/data/$packageName/files/mods"
-        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(
-            "com.android.externalstorage.documents",
-            document,
-        )
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            setDataAndType(tree, "vnd.android.document/directory")
-            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val candidates = mutableListOf<Pair<android.net.Uri, String>>()
+        runCatching {
+            candidates += android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Android/data/$packageName/files/mods",
+            ) to "vnd.android.document/directory"
         }
-        runCatching { activity.startActivity(intent) }
+        runCatching {
+            candidates += androidx.core.content.FileProvider.getUriForFile(
+                activity,
+                "$packageName.fileprovider",
+                directory,
+            ) to "resource/folder"
+        }
+        for ((uri, type) in candidates) {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(activity.packageManager) != null) {
+                if (runCatching { activity.startActivity(intent) }.isSuccess) return
+            }
+        }
+        // Some Android builds have no directory viewer and block Android/data.
+        // At least leave a visible result instead of a silent no-op.
+        runCatching {
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(
+                android.content.ClipData.newPlainText("Folia mods path", directory.absolutePath),
+            )
+        }
+        android.widget.Toast.makeText(
+            activity,
+            "无法打开文件管理器，模组路径已复制：${directory.absolutePath}",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
     }
 
     @JavascriptInterface

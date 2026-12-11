@@ -76,14 +76,14 @@ versionName / versionCode 相同
 默认版本在 `app/build.gradle.kts` 的 `defaultConfig`：
 
 ```kotlin
-versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 223
-versionName = providers.gradleProperty("versionName").orNull ?: "1.3.3"
+versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 224
+versionName = providers.gradleProperty("versionName").orNull ?: "1.3.4"
 ```
 
 本地构建可以显式传：
 
 ```bash
-./gradlew :app:assembleRelease -PversionName=1.3.3 -PversionCode=223
+./gradlew :app:assembleRelease -PversionName=1.3.4 -PversionCode=224
 ```
 
 小版本发布必须同时递增 `versionName` 和 `versionCode`。
