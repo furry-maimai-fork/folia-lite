@@ -35,6 +35,7 @@ import org.json.JSONObject
 class LockScreenActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private var exitButton: Button? = null
+    @Volatile private var swipeExitEnabled = true
     private var downX = 0f
     private var downY = 0f
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
@@ -177,6 +178,9 @@ class LockScreenActivity : AppCompatActivity() {
                     { visible ->
                         runOnUiThread { setExitButtonVisible(visible) }
                     },
+                    onLockScreenSwipeExitEnabled = { enabled ->
+                        swipeExitEnabled = enabled
+                    },
                 ),
                 "FoliaNative",
             )
@@ -243,7 +247,7 @@ class LockScreenActivity : AppCompatActivity() {
                 val dx = ev.rawX - downX
                 val dy = ev.rawY - downY
                 val threshold = 110 * resources.displayMetrics.density
-                if (dy < -threshold && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                if (swipeExitEnabled && dy < -threshold && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
                     finish()
                 }
             }

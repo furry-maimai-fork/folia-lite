@@ -19,6 +19,7 @@ import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteModRegistrations, useLiteModRegistry } from './LiteModHost';
 import { areLiteModsLoaded } from './liteMods';
 import { installOverlayModTransparency } from './overlayModTransparency';
+import { setLockScreenSwipeExitEnabled } from '../bridge';
 
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
 import type { Line } from '@/types';
@@ -54,6 +55,34 @@ export default function LiteOverlayApp() {
 
     const mode = useVisualizerSettingsStore(state => state.visualizerMode);
     const chosenScene = useChosenScene();
+
+    // Monet/Diorama own vertical drags on the lock screen. Only a swipe that
+    // starts on blank space may reach the native swipe-up-to-exit gesture;
+    // lyric rows, scene surfaces and panels are excluded.
+    useEffect(() => {
+        if (!LOCK_SCREEN_MODE) return undefined;
+        const blocked = mode === 'monet' || mode === 'diorama' || Boolean(chosenScene);
+        if (!blocked) {
+            setLockScreenSwipeExitEnabled(true);
+            return () => setLockScreenSwipeExitEnabled(true);
+        }
+        const contentSelector = '[data-scene], [data-scene-surface], [role="button"], .lite-panel, .lite-panel-sheet, [data-gesture-ignore]';
+        const update = (target: EventTarget | null) => {
+            const onContent = target instanceof Element && Boolean(target.closest(contentSelector));
+            setLockScreenSwipeExitEnabled(!onContent);
+        };
+        const onPointer = (event: PointerEvent) => update(event.target);
+        const onTouch = (event: TouchEvent) => update(event.target);
+        // Until the first touch, keep the native gesture off for these styles.
+        setLockScreenSwipeExitEnabled(false);
+        window.addEventListener('pointerdown', onPointer, true);
+        window.addEventListener('touchstart', onTouch, true);
+        return () => {
+            window.removeEventListener('pointerdown', onPointer, true);
+            window.removeEventListener('touchstart', onTouch, true);
+            setLockScreenSwipeExitEnabled(true);
+        };
+    }, [mode, chosenScene]);
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);
     const cappellaCustomEmojiImages = useVisualizerAssetStore(state => state.cappellaCustomEmojiImages);
     const visualizerTunings = useVisualizerTunings();

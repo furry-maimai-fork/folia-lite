@@ -17,6 +17,7 @@ class OverlayBridge(
     private val onExitLockScreen: (() -> Unit)? = null,
     private val onLockScreenChromeVisible: ((Boolean) -> Unit)? = null,
     private val onCloseRemoteWindow: (() -> Unit)? = null,
+    private val onLockScreenSwipeExitEnabled: ((Boolean) -> Unit)? = null,
 ) {
     @JavascriptInterface
     fun state(): String = StateJson.build(context)
@@ -128,6 +129,11 @@ class OverlayBridge(
     @JavascriptInterface
     fun setLockScreenChromeVisible(visible: Boolean) {
         onLockScreenChromeVisible?.invoke(visible)
+    }
+
+    @JavascriptInterface
+    fun setLockScreenSwipeExitEnabled(enabled: Boolean) {
+        onLockScreenSwipeExitEnabled?.invoke(enabled)
     }
 
     @JavascriptInterface

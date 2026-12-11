@@ -134,6 +134,7 @@ type NativeBridge = {
     exitLockScreen?: () => void;
     closeRemoteWindow?: () => void;
     setLockScreenChromeVisible?: (visible: boolean) => void;
+    setLockScreenSwipeExitEnabled?: (enabled: boolean) => void;
     chooseRandomVisualizerMode?: (songKey: string, modesJson: string, current: string) => string;
     cachedAiTheme?: (songKey: string) => string;
     saveAiTheme?: (songKey: string, json: string) => void;
@@ -589,6 +590,15 @@ export function exitLockScreen() {
 export function setLockScreenChromeVisible(visible: boolean) {
     try {
         bridge?.setLockScreenChromeVisible?.(visible);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** The lock screen's swipe-up exit must not fight Monet/Diorama lyrics. */
+export function setLockScreenSwipeExitEnabled(enabled: boolean) {
+    try {
+        bridge?.setLockScreenSwipeExitEnabled?.(enabled);
     } catch (_) {
         // ignore
     }
