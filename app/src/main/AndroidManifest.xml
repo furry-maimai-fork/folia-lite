@@ -21,12 +21,23 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!--
+      Folia 联动：这两个是 Folia 声明的 signature 级权限。
+      两端用同一 keystore 签名时，安装即授予、无弹窗；签名不同则系统直接不授予，
+      Provider 侧 checkCallingPermission 会拒绝，Lite 回退成通用遥控器。
+    -->
+    <uses-permission android:name="dev.folia.permission.READ_MUSIC_FEATURES" />
+    <uses-permission android:name="dev.folia.permission.CONTROL_FOLIA" />
+
     <!-- 空电台卡要把上一次放歌的 App 从桌面入口拉起来（Android 11+ 需要可查询）。 -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- 联动探测：不声明的话 getPackageInfo("dev.folia.player") 在 Android 11+ 永远查不到，
+             即使它就装在旁边。 -->
+        <package android:name="dev.folia.player" />
     </queries>
 
     <application

@@ -27,10 +27,44 @@ export type StateData = {
     track: TrackData | null;
     previous: TrackData | null;
     queue?: QueueData;
+    /**
+     * Folia 联动状态。
+     *
+     * 四个布尔拆开是有意的：界面要能说清「为什么不是专属模式」——
+     * 没装 / 自己关了 / 对方关了 / 签名不对，对应四种不同提示。
+     */
+    folia?: {
+        installed: boolean;
+        switchOn: boolean;
+        foliaSwitchOn: boolean;
+        signatureOk: boolean;
+        exclusive: boolean;
+        version: string;
+        label: string;
+        error: string;
+    };
     playing: boolean;
     buffering?: boolean;
     position: number;
     speed?: number;
+    /**
+     * 队列/播放态的变更序号（原生 `FoliaClient.revision()`）。
+     *
+     * 轮询里用它判断「队列那一坨要不要重新取」：队列条目带封面 base64，体量很大，
+     * 每次都比一遍内容会让手机发烫；序号没变就直接复用上一份对象。
+     */
+    foliaRev?: number;
+    /**
+     * 智能动感：开关与「数据是否就绪」在原生；强度由这里读出去交给原版表现层。
+     * 开关关着时原生不提供数据，画面完全保持原样。
+     */
+    smartBeatEnabled?: boolean;
+    beatStrength?: number;
+    downbeatStrength?: number;
+    beatReady?: boolean;
+    beatLoading?: boolean;
+    /** 没有拍点/鼓点时的可读原因，设置页直接显示。 */
+    beatReason?: string;
     notificationAccess: boolean;
     offset: number;
     keepScreenOn: boolean;
@@ -93,10 +127,17 @@ export type LyricData = {
 };
 
 type NativeBridge = {
+    /** 轻量状态（不带队列），高频轮询用。 */
     state?: () => string;
+    /** 完整状态（带队列），只在 `foliaRev` 变化时调。 */
+    stateFull?: () => string;
     lyric?: () => string;
     control?: (action: string, position: number) => void;
     selectQueueItem?: (key: string) => void;
+    /** 打乱 Folia 的队列（仅专属遥控器模式有效）。 */
+    shuffleFoliaQueue?: () => void;
+    /** Folia DSP 旁路算出的真实频谱帧（0..1000 整数）；联动断开时回 null。 */
+    foliaSpectrum?: () => string | null;
     getQueue?: () => string;
     setPref?: (key: string, value: string) => void;
     /** 全局帧率上限：主界面把值广播给悬浮窗/妙控窗/锁屏的 WebView。 */
@@ -135,6 +176,10 @@ type NativeBridge = {
     closeRemoteWindow?: () => void;
     setLockScreenChromeVisible?: (visible: boolean) => void;
     setLockScreenSwipeExitEnabled?: (enabled: boolean) => void;
+    getFoliaStatus?: () => string;
+    openFolia?: () => void;
+    getFoliaFeatures?: (trackId: string) => string | null;
+    getFoliaBeats?: (title: string, artist: string, album: string, durationMs: number) => string | null;
     chooseRandomVisualizerMode?: (songKey: string, modesJson: string, current: string) => string;
     cachedAiTheme?: (songKey: string) => string;
     saveAiTheme?: (songKey: string, json: string) => void;
@@ -192,6 +237,7 @@ type NativeBridge = {
     fsList?: (path: string) => string;
     fsCopy?: (src: string, dst: string, move: boolean) => string;
     fsExtractMod?: (zipPath: string) => string;
+    fsInspectModZip?: (zipPath: string) => string;
     fsZipMod?: (src: string, dst: string) => string;
     fsDelete?: (path: string) => string;
     fsHasAllFilesAccess?: () => boolean;
@@ -316,7 +362,13 @@ const demoState: StateData = {
 
 let demoTick = 0;
 
-export function readState(): StateData {
+/**
+ * 读一份状态。
+ *
+ * `includeQueue=true` 走完整版（带队列与封面 base64），只在 `foliaRev` 变化时调；
+ * 平日的 700ms 轮询走轻量版，省掉几百 KB 的序列化与解析。
+ */
+export function readState(includeQueue = false): StateData {
     if (!bridge?.state) {
         demoTick += 1;
         return {
@@ -326,7 +378,8 @@ export function readState(): StateData {
         };
     }
     try {
-        return JSON.parse(bridge.state()) as StateData;
+        const raw = includeQueue ? (bridge.stateFull?.() ?? bridge.state?.() ?? '{}') : bridge.state();
+        return JSON.parse(raw) as StateData;
     } catch (_) {
         return { ...demoState, notificationAccess: true };
     }
@@ -358,6 +411,24 @@ export function control(action: string, positionMs = -1) {
 /** 队列选择交给原生：连续 prev/next 和落点校验都在 Kotlin 侧跑。 */
 export function selectQueueItem(key: string) {
     if (bridge?.selectQueueItem) bridge.selectQueueItem(key);
+}
+
+/** 打乱 Folia 的队列（专属遥控器模式）；结果由原生派 `liteQueueResult` 事件回来。 */
+export function shuffleFoliaQueue() {
+    try {
+        bridge?.shuffleFoliaQueue?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 取一帧 Folia 的真实频谱；未联动 / 对方版本旧 / 没权限时回 null。 */
+export function readFoliaSpectrum(): string | null {
+    try {
+        return bridge?.foliaSpectrum?.() ?? null;
+    } catch (_) {
+        return null;
+    }
 }
 
 export function setPref(key: string, value: string | number | boolean) {
@@ -423,6 +494,56 @@ export function requestMicrophonePermission() {
 export function getSpectrumSettings(): string | null {
     try {
         return bridge?.getSpectrumSettings?.() ?? null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/**
+ * Folia 的智能动感静态特征（BPM / 拍网格 / 鼓点 / 人声 / 段落）。
+ * 只有专属模式下才有值；其它情况返回 null，调用方保留原来的 FFT 兜底。
+ */
+export function getFoliaFeatures(trackId: string): string | null {
+    try {
+        return bridge?.getFoliaFeatures?.(trackId) ?? null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/** 节拍表的形状（Folia Provider 的 `profile?title=…`）。时间都是毫秒。 */
+export type FoliaBeatsData = {
+    trackId?: string;
+    title?: string;
+    artist?: string;
+    bpm?: number;
+    beats?: number[];
+    downbeats?: number[];
+    drumHits?: Array<{ t: number; strength: number }>;
+    sections?: Array<{ start: number; end: number; level: number; tag: string }>;
+    beatSource?: string;
+    beatMeter?: number;
+    beatConfidence?: number;
+};
+
+/**
+ * 当前曲目的节拍表，向同一台手机上的 Folia 反查。
+ *
+ * 拿不到（没装 / 没开联动 / 这首歌还没分析 / 没有拍点）就回 null：
+ * 智能动感的时钟不启动，画面保持原样，不退回任何「估算的」拍点。
+ */
+export function getFoliaBeats(
+    title: string,
+    artist: string,
+    album: string,
+    durationMs: number,
+): FoliaBeatsData | null {
+    try {
+        const raw = bridge?.getFoliaBeats?.(title, artist, album, durationMs);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as FoliaBeatsData;
+        if (!Array.isArray(parsed.beats) || parsed.beats.length < 2) return null;
+        return parsed;
     } catch (_) {
         return null;
     }
@@ -1127,6 +1248,15 @@ export function openFullMode() {
     }
 }
 
+/** 互跳：Lite → Folia。没装时原生静默忽略，这里也不做任何提示。 */
+export function openFolia() {
+    try {
+        bridge?.openFolia?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
 /** 墙面的返回：Lite 的墙面就是首页，再返回就是退出应用（Android 上退到后台）。 */
 export function exitApp() {
     if (bridge?.exitApp) bridge.exitApp();
@@ -1326,6 +1456,14 @@ export function fsExtractMod(zipPath: string): { ok: boolean; id?: string; error
         return JSON.parse(bridge?.fsExtractMod?.(zipPath) ?? '{"ok":false,"error":"解压失败"}');
     } catch {
         return { ok: false, error: '解压失败' };
+    }
+}
+
+export function fsInspectModZip(zipPath: string): { ok: boolean; id?: string; error?: string } {
+    try {
+        return JSON.parse(bridge?.fsInspectModZip?.(zipPath) ?? '{"ok":false,"error":"不是有效模组"}');
+    } catch {
+        return { ok: false, error: '不是有效模组' };
     }
 }
 

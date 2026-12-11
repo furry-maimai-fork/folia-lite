@@ -1,36 +1,76 @@
-﻿import path from 'path';
-import { fileURLToPath } from 'url';
+﻿import { existsSync } from 'fs';
+import path from 'path';
+import { pathToFileURL, fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { icuFoliaDataPlugin } from '../../folia-major/dev/icuFolia/icuFoliaDataPlugin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * 原版源码的位置。**优先 `folia-major`**（Lite 的正式基座，CI 从私有仓库检出），
+ * 没有时退回 `folia-sonnet`（同一上游的公开版，用来在没有私有仓库的机器上构建/验证）。
+ *
+ * 两者差异只在 Lite 依赖的定制 API：私有基座的 `lyricSources.ts` 多了来源注册入口，
+ * 公开版没有——所以下面有 `folia-lite-lyric-source-compat` 在公开版上补两个等价函数。
+ * 智能动感（`services/beatFx/`）两边同源，表现代码一致。
+ */
 const folia = path.resolve(
-    process.env.FOLIA_MAJOR_PATH || path.join(__dirname, '../../folia-major'),
+    process.env.FOLIA_MAJOR_PATH
+        || (existsSync(path.join(__dirname, '../../folia-major'))
+            ? path.join(__dirname, '../../folia-major')
+            : path.join(__dirname, '../../folia-sonnet')),
+);
+
+if (!existsSync(folia)) {
+    throw new Error(
+        `[lite] 找不到原版源码：${folia}\n` +
+        '请把 folia-sonnet（或 folia-major）克隆到 lite 的同级目录，或用 FOLIA_MAJOR_PATH 指定。',
+    );
+}
+
+const { icuFoliaDataPlugin } = await import(
+    pathToFileURL(path.join(folia, 'dev/icuFolia/icuFoliaDataPlugin.mjs')).href
+);
+
+/**
+ * 命令面板的拼音字典是构建期虚拟模块（`virtual:folia-command-pinyin`），由基座的插件生成。
+ * 原版仓库自己挂了这个插件，Lite 的配置里没有，命令面板一被引用就报
+ * 「failed to resolve import」。插件内部按自身文件位置解析源码，跟 cwd 无关。
+ */
+const { commandPinyinPlugin } = await import(
+    pathToFileURL(path.join(folia, 'dev/pinyin/commandPinyinPlugin.mjs')).href
 );
 
 /**
  * 原版仓库只读，Lite 需要的几处行为差异靠构建时改源码。Vite 8 的 normal transform 拿到的是
- * 已经过 TS/JSX 转换的代码（括号、缩进、引号都和源码不同），所以这里用容忍格式的正则，并且
- * 匹配不到就直接让构建失败——以前的裸字符串 replace 在 Vite 8 下全部静默失效，随机池/持久化
- * 的模组支持因此一直没真正生效。
+ * 已经过 TS/JSX 转换的代码（括号、缩进、引号都和源码不同），所以这里用容忍格式的正则。
+ *
+ * `optional`：这条补丁针对的是「上游还没有」的行为。folia-sonnet 上游已经把随机池的模组支持、
+ * 播放页安全区做进去了，同一条补丁在那边匹配不到是正常的——跳过并留一行日志，不要阻断构建。
+ * 非 optional 的补丁仍然匹配不到就失败：以前裸字符串 replace 在 Vite 8 下全部静默失效，
+ * 随机池/持久化的模组支持因此一直没真正生效。
  */
 const patchCode = (
     code: string,
     rules: Array<[RegExp, string, string]>,
     label: string,
+    optional = false,
 ): string => {
     let next = code;
-    rules.forEach(([pattern, replacement, name]) => {
+    for (const [pattern, replacement, name] of rules) {
         const before = next;
         next = next.replace(pattern, replacement);
         if (next === before) {
+            if (optional) {
+                console.warn(`[lite-patch] ${label}: "${name}" 未匹配（上游已内建？），已跳过`);
+                continue;
+            }
             throw new Error(
                 `[lite-patch] ${label}: "${name}" did not match the transformed source. ` +
                 'Update the pattern in web/vite.config.ts.',
             );
         }
-    });
+    }
     return next;
 };
 
@@ -44,9 +84,104 @@ export default defineConfig({
     base: './',
     plugins: [
         react(),
+        {
+            /**
+             * 鼓点模块的 Lite 适配层（见 `src/lite/drumHitsSink.ts`）。
+             *
+             * 原版只导出 `getDrumHits`，没有写入口；Lite 的鼓点来自 Folia 原生侧，
+             * 必须能写进去。与其在构建时用正则往上游源码里塞函数，不如把这一个模块
+             * 指到 Lite 自己的文件——上游按原样 import，多出来的只是 Lite 的一个 Map。
+             *
+             * 认的是「解析前的说明符」，所以 `@/services/...` 和 `../../services/...`
+             * 都会命中；带 `?upstream` 的那条（适配层自己引原文件）放行。
+             */
+            name: 'lite-drum-hits-adapter',
+            enforce: 'pre',
+            resolveId(source) {
+                if (source.includes('?upstream')) return null;
+                if (!/(^|\/)services\/analysis\/drumHits$/.test(source)) return null;
+                return path.join(__dirname, 'src/lite/drumHitsSink.ts');
+            },
+        },
+        /**
+         * 样式入口 `src/tw.css` 里用相对路径 `@import` 原版的 index.css，Tailwind 的
+         * `@source` 也指向同一个目录。换基座（folia-major ↔ folia-sonnet）时这两行路径
+         * 会指向一个不存在的目录，构建直接报 ENOENT。这里在 CSS 管线之前把前缀改成
+         * 实际基座的相对路径，两边都能直接构建。
+         */
+        {
+            name: 'folia-lite-css-base',
+            enforce: 'pre',
+            transform(code: string, id: string) {
+                if (!id.replace(/\\/g, '/').endsWith('/src/tw.css')) return null;
+                const rel = path.relative(path.dirname(id), folia).split(path.sep).join('/');
+                const next = code.replace(/\.\.\/\.\.\/\.\.\/folia-(?:major|sonnet)\/src/g, `${rel}/src`);
+                return next === code ? null : { code: next, map: null };
+            },
+        },
+        /**
+         * 歌词来源注册 API 的兼容层。
+         *
+         * Lite 的私有基座（furry-maimai-fork/folia-major）在 `lyricSources.ts` /
+         * `lyricMatchSources.ts` 上多了两个导出，Lite 自己的 `LiteLyricMatch.tsx` 依赖它们：
+         *  - `registerLyricSource`：把 Lite 支持的来源（lrclib / all 等）补进页签表；
+         *  - `registerLyricSourceAccess`：把「预览取词」接到原生桥（在线取歌词）。
+         *
+         * 公开的上游（folia-sonnet）只有内部表 `ENTRIES` / `accessBySource`，没有写入口。
+         * 这里补两个等价的最小函数：用私有基座时不会命中（它已自带），用公开基座时
+         * 保证 Lite 能构建、手动匹配的预览也能走原生。
+         */
+        {
+            name: 'folia-lite-lyric-source-compat',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/');
+                if (file.endsWith('utils/lyrics/lyricSources.ts')) {
+                    if (code.includes('__liteLyricSourceCompat')) return null;
+                    return {
+                        code: code
+                            + '\n\n// __liteLyricSourceCompat：公开基座缺的注册入口。'
+                            + '\nexport const registerLyricSource = (entry) => {'
+                            + '\n    if (!entry || sourcesById.has(entry.id)) return;'
+                            + '\n    ENTRIES.push(entry);'
+                            + '\n    sourcesById.set(entry.id, { ...entry });'
+                            + '\n};'
+                            // access 表在原版另一个模块里，用 globalThis 桥过去：
+                            // 两边模块谁先求值都不影响调用时（渲染后）才发生的注册。
+                            + '\nexport const registerLyricSourceAccess = (source, access) => {'
+                            + '\n    globalThis.__liteRegisterLyricAccess?.(source, access);'
+                            + '\n};\n',
+                        map: null,
+                    };
+                }
+                if (file.endsWith('utils/lyrics/lyricMatchSources.ts')) {
+                    if (code.includes('__liteLyricAccessCompat')) return null;
+                    return {
+                        code: code
+                            + '\n\n// __liteLyricAccessCompat：把 Lite 注册的取词入口接到原版的 access 表。'
+                            + '\nglobalThis.__liteRegisterLyricAccess = (source, access) => {'
+                            + '\n    accessBySource.set(source, { ...(accessBySource.get(source) || {}), ...access });'
+                            + '\n};\n',
+                        map: null,
+                    };
+                }
+                if (file.endsWith('services/themeCache.ts')) {
+                    if (code.includes('__liteThemeCacheCompat')) return null;
+                    return {
+                        code: code
+                            // 公开基座把生成结果的缓存搬到了云端，没有「按歌曲读本地缓存」这一层。
+                            // Lite 的原生 AiThemeStore 仍优先（cachedAiTheme），这里只补齐兜底接口。
+                            + '\n\n// __liteThemeCacheCompat'
+                            + '\nexport const getCachedThemeStateForSong = async () => ({ kind: \'none\' });\n',
+                        map: null,
+                    };
+                }
+                return null;
+            },
+        },
         // 拆词系统：真实接入原版的 jieba + BudouX 数据（以前 Lite 用空字典把 icu-folia 阉割了，
         // 模组拿到的分词和原版不一致，中文还会退化成逐字）。
         icuFoliaDataPlugin(),
+        commandPinyinPlugin(),
         {
             name: 'folia-lite-random-pool-ui',
             transform(code: string, id: string) {
@@ -72,7 +207,7 @@ export default defineConfig({
                         'total: options.length',
                         'countLabel',
                     ],
-                ], 'useRandomPool.ts');
+                ], 'useRandomPool.ts', true);
                 return { code: patched, map: null };
             },
         },
@@ -86,7 +221,7 @@ export default defineConfig({
                         "const modes = [...BUILTIN_VISUALIZER_MODES.filter(mode => selected.has(mode)), ...Array.from(selected).filter(mode => typeof mode === 'string' && mode.startsWith('mod:'))];",
                         'normalize modes',
                     ],
-                ], 'randomVisualizerModes.ts');
+                ], 'randomVisualizerModes.ts', true);
                 return { code: patched, map: null };
             },
         },
@@ -119,7 +254,7 @@ export default defineConfig({
                         "descText.position.set(width - 20 - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lite-safe-right')) || 0), 20 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lite-safe-top')) || 0));",
                         'safe area inset',
                     ],
-                ], 'sonnetSceneBuilder.ts');
+                ], 'sonnetSceneBuilder.ts', true);
                 return { code: patched, map: null };
             },
         },
@@ -129,10 +264,16 @@ export default defineConfig({
             transform(code: string, id: string) {
                 if (!id.replace(/\\/g, '/').endsWith('utils/frameRateLimiter.ts')) return null;
                 const patched = patchCode(code, [
+                    // 上游（folia-sonnet）已经有 30 档；旧基座没有。两条都试，命中哪条算哪条。
+                    [
+                        /VISUALIZER_FRAME_RATE_OPTIONS = \[\s*30,\s*60,\s*90,\s*120\s*\]/,
+                        'VISUALIZER_FRAME_RATE_OPTIONS = [10, 30, 60, 90, 120]',
+                        'frame rate options (with 30)',
+                    ],
                     [
                         /VISUALIZER_FRAME_RATE_OPTIONS = \[\s*60,\s*90,\s*120\s*\]/,
-                        'VISUALIZER_FRAME_RATE_OPTIONS = [10, 30, 60, 90, 120]',
-                        'frame rate options',
+                        'VISUALIZER_FRAME_RATE_OPTIONS = [10, 60, 90, 120]',
+                        'frame rate options (without 30)',
                     ],
                     [
                         /isVisualizerFrameRate = \(value\) => value ===/,
@@ -169,7 +310,7 @@ export default defineConfig({
                         '}',
                         'install at module load',
                     ],
-                ], 'frameRateLimiter.ts');
+                ], 'frameRateLimiter.ts', true);
                 return { code: patched, map: null };
             },
         },
@@ -189,10 +330,10 @@ export default defineConfig({
         // 原版源码在 ../folia-major 里，有自己的一份 react；web 这边也装了一份。
         // 不去重就会打进两个 React 实例，运行时 hooks 直接为 null（首屏黑屏）。
         dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
-        alias: {
-            '@': path.join(folia, 'src'),
-            '@folia/folium-source-kit': path.join(folia, 'packages/folium-source-kit/src/index.ts'),
-        },
+        alias: [
+            { find: '@folia/folium-source-kit', replacement: path.join(folia, 'packages/folium-source-kit/src/index.ts') },
+            { find: '@', replacement: path.join(folia, 'src') },
+        ],
     },
     css: {
         postcss: path.join(folia, 'postcss.config.js'),

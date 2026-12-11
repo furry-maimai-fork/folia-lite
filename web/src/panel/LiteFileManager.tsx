@@ -5,8 +5,8 @@ import {
     PackageOpen, RefreshCw, ShieldAlert, Trash2, X,
 } from 'lucide-react';
 import {
-    fsCopy, fsDelete, fsExtractMod, fsHasAllFilesAccess, fsList, fsRequestAllFilesAccess,
-    fsZipMod, modsPath, type FsEntry, type FsListing,
+    fsCopy, fsDelete, fsExtractMod, fsHasAllFilesAccess, fsInspectModZip, fsList,
+    fsRequestAllFilesAccess, fsZipMod, modsPath, type FsEntry, type FsListing,
 } from '../bridge';
 
 type Side = 'left' | 'right';
@@ -31,6 +31,8 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
     const [right, setRight] = useState<FsListing>(emptyListing(''));
     const [active, setActive] = useState<Side>('left');
     const [menu, setMenu] = useState<{ side: Side; entry: FsEntry } | null>(null);
+    const [zipCheck, setZipCheck] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; error?: string }>({ status: 'idle' });
+    const zipCheckToken = useRef(0);
     const longPressTimer = useRef(0);
     const longPressFired = useRef(false);
     const [allowed, setAllowed] = useState(fsHasAllFilesAccess());
@@ -147,6 +149,10 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
             setNotice('请长按选择一个模组 zip 文件');
             return;
         }
+        if (zipCheck.status !== 'valid') {
+            setNotice(zipCheck.status === 'checking' ? '正在检测压缩包…' : (zipCheck.error || '压缩包缺少 mod.json，不能解压'));
+            return;
+        }
         const result = fsExtractMod(menu.entry.path);
         if (!result.ok) {
             setNotice(result.error || '解压失败');
@@ -157,13 +163,26 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
         void load('left', root);
     };
 
+    const showMenu = (side: Side, entry: FsEntry) => {
+        const token = ++zipCheckToken.current;
+        setActive(side);
+        setMenu({ side, entry });
+        if (!entry.zip) {
+            setZipCheck({ status: 'idle' });
+            return;
+        }
+        setZipCheck({ status: 'checking' });
+        const result = fsInspectModZip(entry.path);
+        if (token !== zipCheckToken.current) return;
+        setZipCheck(result.ok ? { status: 'valid' } : { status: 'invalid', error: result.error });
+    };
+
     const startPress = (side: Side, entry: FsEntry) => {
         window.clearTimeout(longPressTimer.current);
         longPressFired.current = false;
         longPressTimer.current = window.setTimeout(() => {
             longPressFired.current = true;
-            setActive(side);
-            setMenu({ side, entry });
+            showMenu(side, entry);
         }, 450);
     };
     const cancelPress = () => window.clearTimeout(longPressTimer.current);
@@ -212,8 +231,7 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                                 onContextMenu={event => {
                                     event.preventDefault();
                                     cancelPress();
-                                    setActive(side);
-                                    setMenu({ side, entry });
+                                    showMenu(side, entry);
                                 }}
                                 onClick={() => {
                                     if (longPressFired.current) {
@@ -309,6 +327,11 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                             {!menu.entry.mod && (
                                 <div className="mt-1 text-[9px] text-amber-300">不是有效模组结构，复制/移动会被拒绝</div>
                             )}
+                            {menu.entry.zip && (
+                                <div className={`mt-1 text-[9px] ${zipCheck.status === 'valid' ? 'text-emerald-300' : zipCheck.status === 'invalid' ? 'text-red-300' : 'text-[color:var(--st-t3)]'}`}>
+                                    {zipCheck.status === 'checking' ? '正在检测 mod.json…' : zipCheck.status === 'valid' ? '有效模组压缩包' : zipCheck.status === 'invalid' ? (zipCheck.error || '缺少 mod.json') : ''}
+                                </div>
+                            )}
                         </div>
                         <div className="grid grid-cols-2 gap-1 p-2">
                             <button
@@ -345,7 +368,8 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                                 <button
                                     type="button"
                                     onClick={extract}
-                                    className="col-span-2 flex items-center gap-2 rounded-lg bg-[var(--st-accent)] px-3 py-3 text-left text-[11px] text-[var(--st-on-accent)]"
+                                    disabled={zipCheck.status !== 'valid'}
+                                    className="col-span-2 flex items-center gap-2 rounded-lg bg-[var(--st-accent)] px-3 py-3 text-left text-[11px] text-[var(--st-on-accent)] disabled:opacity-40"
                                 >
                                     <PackageOpen size={15} /> 解压到模组目录
                                 </button>

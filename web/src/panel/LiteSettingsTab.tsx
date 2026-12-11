@@ -40,7 +40,7 @@ import { Slider } from '@/components/modal/settings/kit/Slider';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, openFullMode, openPermission, openUsageAccessSettings, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, openFolia, openFullMode, openPermission, openUsageAccessSettings, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setStartInPlayer, setSystemBarsVisible, setUiScale } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -175,6 +175,35 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [styleParamsOpen, setStyleParamsOpen] = useState(false);
     const [backgroundParamsOpen, setBackgroundParamsOpen] = useState(false);
     const [keepAwake, setKeepAwake] = useState(model.state.keepScreenOn);
+    const [foliaLink, setFoliaLinkState] = useState(Boolean(model.state.folia?.switchOn));
+    // 智能动感：开关与强度都存在原生（节拍时钟也在 Kotlin 里跑），这里只是把值回读出来。
+    const [smartBeat, setSmartBeatState] = useState(Boolean(model.state.smartBeatEnabled));
+    /*
+     * 动感自检：读 useLiteBeatFx 每秒写下的快照。
+     *
+     * 「开了没反应」有三种完全不同的原因，界面上必须能分开：
+     *   · 没有包络 —— 原生没从 Folia 拿到这首歌的分析；
+     *   · 有包络但三个值恒 0 —— 曲线没被采样到（key 对不上、位置为空）；
+     *   · 值在动但画面不动 —— 效果本身没启用（样式不在智能动感名单里）。
+     */
+    const [beatDebug, setBeatDebug] = useState('');
+    useEffect(() => {
+        if (!smartBeat) {
+            setBeatDebug('');
+            return undefined;
+        }
+        const timer = setInterval(() => {
+            const snapshot = (window as unknown as { __liteBeatFxDebug?: unknown }).__liteBeatFxDebug;
+            const next = snapshot ? JSON.stringify(snapshot) : '';
+            setBeatDebug(previous => (previous === next ? previous : next));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [smartBeat]);
+    const [beatStrength, setBeatStrengthState] = useState(Number(model.state.beatStrength ?? 1));
+    const [downStrength, setDownStrengthState] = useState(Number(model.state.downbeatStrength ?? 1));
+    useEffect(() => setSmartBeatState(Boolean(model.state.smartBeatEnabled)), [model.state.smartBeatEnabled]);
+    useEffect(() => setBeatStrengthState(Number(model.state.beatStrength ?? 1)), [model.state.beatStrength]);
+    useEffect(() => setDownStrengthState(Number(model.state.downbeatStrength ?? 1)), [model.state.downbeatStrength]);
     const [startInPlayer, setStartInPlayerState] = useState(Boolean(model.state.startInPlayer));
     const [showSystemBars, setShowSystemBars] = useState(Boolean(model.state.systemBarsAlwaysVisible));
     const [lockScreenVisualizer, setLockScreenVisualizerState] = useState(Boolean(model.state.lockScreenVisualizer));
@@ -287,6 +316,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
     // 原生每次轮询会把它读回来；本地先翻转，开关不等 700ms。
     useEffect(() => setKeepAwake(model.state.keepScreenOn), [model.state.keepScreenOn]);
+    useEffect(() => setFoliaLinkState(Boolean(model.state.folia?.switchOn)), [model.state.folia?.switchOn]);
     useEffect(() => setStartInPlayerState(Boolean(model.state.startInPlayer)), [model.state.startInPlayer]);
     useEffect(() => {
         setShowSystemBars(Boolean(model.state.systemBarsAlwaysVisible));
@@ -820,6 +850,128 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 </PanelRow>
             </SettingsSection>
 
+            {/* Folia 联动：默认关，Lite 仍是通用遥控器。
+                两端同时打开 + 本机装了 Folia + 同签名，才会切到专属遥控器。 */}
+            <SettingsSection title="Folia 联动">
+                <PanelRow label="Folia 专属遥控器" hint="读取 Folia 的真实队列与智能动感特征，并精确定位点歌">
+                    <Toggle
+                        checked={foliaLink}
+                        onChange={value => {
+                            setFoliaLinkState(value);
+                            setPref('folia_link', value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label="当前状态" hint={model.state.folia?.error || '需要两端同时开启，且安装包使用同一签名'}>
+                    <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                        {model.state.folia?.label ?? '未安装 Folia'}
+                    </span>
+                </PanelRow>
+                <PanelRow label="打开 Folia" hint="跳到 Folia 主界面；没安装时点了不会有反应">
+                    <button
+                        type="button"
+                        onClick={openFolia}
+                        className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
+                    >
+                        打开
+                    </button>
+                </PanelRow>
+            </SettingsSection>
+
+            {/* 智能动感：节拍表来自 Folia（它已经用模型分析并存好了），时钟在原生侧推进，
+                网页只把每帧两个包络值交给歌词动画。没开「Folia 专属遥控器」时没有数据。 */}
+            <SettingsSection title="智能动感">
+                <PanelRow label="随拍律动" hint="歌词动画跟着节拍呼吸、脉冲、摆镜；需要 Folia 侧也打开联动，且两端同签名">
+                    <Toggle
+                        checked={smartBeat}
+                        onChange={value => {
+                            setSmartBeatState(value);
+                            setPref('smart_beat', value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow
+                    label="节拍状态"
+                    hint={
+                        smartBeat && model.state.beatReason
+                            ? model.state.beatReason
+                            : model.state.folia?.exclusive
+                                ? '数据来自同一台手机上的 Folia'
+                                : 'Folia 未连接，拿不到节拍表'
+                    }
+                >
+                    <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                        {!smartBeat
+                            ? '已关闭'
+                            : model.state.beatReady
+                                ? '已就绪'
+                                : model.state.beatLoading
+                                    ? '正在读取'
+                                    : '这首没有拍点'}
+                    </span>
+                </PanelRow>
+                {smartBeat && beatDebug && (() => {
+                    try {
+                        const data = JSON.parse(beatDebug) as {
+                            envelope?: boolean;
+                            frames?: number;
+                            until?: number;
+                            vocals?: number;
+                            body?: number;
+                            sway?: number;
+                        };
+                        return (
+                            <PanelRow
+                                label="动感自检"
+                                hint={data.envelope
+                                    ? `曲线 ${data.frames ?? 0} 帧 · 覆盖 ${Math.round(data.until ?? 0)} 秒；三个值会随音乐变化`
+                                    : '原生没有给出包络：这首还没有可用的分析数据'}
+                            >
+                                <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                                    {`声 ${data.vocals ?? 0} · 体 ${data.body ?? 0} · 摆 ${data.sway ?? 0}`}
+                                </span>
+                            </PanelRow>
+                        );
+                    } catch {
+                        return null;
+                    }
+                })()}
+                {smartBeat && (
+                    <>
+                        <PanelRow label="轻拍强度" hint="普通每一拍的力度">
+                            <div className="w-[150px]">
+                                <Slider
+                                    value={beatStrength}
+                                    min={0}
+                                    max={2}
+                                    step={0.05}
+                                    onChange={value => {
+                                        setBeatStrengthState(value);
+                                        setPref('beat_strength', value);
+                                    }}
+                                    format={value => `${Math.round(value * 100)}%`}
+                                />
+                            </div>
+                        </PanelRow>
+                        <PanelRow label="重拍强度" hint="每小节第一拍的力度">
+                            <div className="w-[150px]">
+                                <Slider
+                                    value={downStrength}
+                                    min={0}
+                                    max={2}
+                                    step={0.05}
+                                    onChange={value => {
+                                        setDownStrengthState(value);
+                                        setPref('downbeat_strength', value);
+                                    }}
+                                    format={value => `${Math.round(value * 100)}%`}
+                                />
+                            </div>
+                        </PanelRow>
+                    </>
+                )}
+            </SettingsSection>
+
             <SettingsSection title="妙控窗与显示">
                 <PanelRow label="妙控窗" hint="小尺寸悬浮播放控制卡，按手机宽度等比缩小">
                     <Toggle
@@ -1219,9 +1371,11 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             <SettingsSection title="性能与歌词">
                 <PanelRow
                     label="频谱"
-                    hint={spectrum.settings.enabled
-                        ? `${spectrum.settings.source === 'file' ? '音频文件' : spectrum.settings.source === 'mic' ? '麦克风' : spectrum.settings.source === 'system' ? '系统音频' : '内置模拟'} · ${spectrum.state === 'running' ? '运行中' : spectrum.state === 'error' ? spectrum.message : '启动中'}`
-                        : '关闭'}
+                    hint={spectrum.linked
+                        ? 'Folia 实时 · 12 段（本地源已暂停）'
+                        : spectrum.settings.enabled
+                            ? `${spectrum.settings.source === 'file' ? '音频文件' : spectrum.settings.source === 'mic' ? '麦克风' : spectrum.settings.source === 'system' ? '系统音频' : '内置模拟'} · ${spectrum.state === 'running' ? '运行中' : spectrum.state === 'error' ? spectrum.message : '启动中'}`
+                            : '关闭'}
                 >
                     <PanelIconButton label="频谱设置" onClick={() => setSpectrumOpen(true)}>
                         <Activity size={15} />

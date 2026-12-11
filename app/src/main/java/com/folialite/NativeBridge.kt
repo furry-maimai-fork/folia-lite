@@ -24,8 +24,18 @@ class NativeBridge(private val activity: MainActivity) {
     private val tokenSeq = AtomicInteger(1)
     private val searchResults = ConcurrentHashMap<Int, String>()
 
+    /**
+     * 轻量状态：不带队列。
+     *
+     * 高频轮询走这条——队列条目里挂着封面 base64，几百 KB 的对象每秒重序列化几次，
+     * 网页再 parse 回来，纯粹是白烧 CPU。网页看到 `foliaRev` 变了才会调 [stateFull]。
+     */
     @JavascriptInterface
-    fun state(): String = StateJson.build(activity)
+    fun state(): String = StateJson.build(activity, includeQueue = false)
+
+    /** 完整状态：带队列。只在 `foliaRev` 变化（切歌、Folia 队列被改）时调一次。 */
+    @JavascriptInterface
+    fun stateFull(): String = StateJson.build(activity, includeQueue = true)
 
     @JavascriptInterface
     fun lyric(): String = LyricRepo.docJson()
@@ -39,7 +49,101 @@ class NativeBridge(private val activity: MainActivity) {
     fun setPref(key: String, value: String) {
         when (key) {
             "offset" -> Prefs.lyricOffsetMs = value.toIntOrNull() ?: Prefs.lyricOffsetMs
+            "folia_link" -> {
+                Prefs.foliaLinkEnabled = value == "true"
+                // 开关一变，状态缓存立刻作废，下一次 state() 给出新的联动结论。
+                com.folialite.media.FoliaClient.invalidateStatus()
+                // 队列/特征的变更通知只在开关打开时才有意义，跟着一起注册/注销。
+                com.folialite.media.FoliaClient.syncObserver(activity, value == "true")
+            }
+            // 智能动感：开关落在原生（决定要不要去 Folia 反查），强度由网页直接读 state 后
+            // 交给原版表现层（`setBeatFxIntensities`），原生不需要再存一份。
+            "smart_beat" -> {
+                Prefs.smartBeatEnabled = value == "true"
+                com.folialite.media.BeatClock.setEnabled(Prefs.smartBeatEnabled)
+                com.folialite.media.BeatClock.onMediaStateChanged(activity)
+            }
+            "beat_strength" -> {
+                Prefs.beatStrength = value.toFloatOrNull() ?: Prefs.beatStrength
+            }
+            "downbeat_strength" -> {
+                Prefs.downbeatStrength = value.toFloatOrNull() ?: Prefs.downbeatStrength
+            }
         }
+    }
+
+    /** 诊断：当前曲目的节拍表是否就绪、多少拍、有没有鼓点与包络。 */
+    @JavascriptInterface
+    fun beatStatus(): String = com.folialite.media.BeatClock.describe()
+
+    /**
+     * 已经合并好的拍点事件表（`{"key":…,"events":[{"t":…,"kind":…}]}`）。
+     *
+     * 换曲时原生在后台读 Folia、合并、排序；网页只把它交给原版视觉器（`setBeatFxEvents`）。
+     * 还没加载好回 null，网页过一会儿再取。
+     */
+    @JavascriptInterface
+    fun beatEvents(): String? = com.folialite.media.BeatClock.eventsJson()
+
+    /**
+     * 鼓点表（`{"key":…,"times":[秒],"strengths":[…],"kinds":[0|1|2|-1]}`）。
+     *
+     * 拍点表管「每拍闪一下」，鼓点表管「底鼓顶一下 / 军鼓炸一下 / 踩镲亮一下」。
+     * 原生已按秒整理好，网页只把它塞给视觉器的鼓点流，不做任何分类计算。
+     */
+    @JavascriptInterface
+    fun beatDrums(): String? = com.folialite.media.BeatClock.drumsJson()
+
+    /**
+     * 十八条音乐包络（`{"fps":10,"until":…,"bass":[…],…}`，数值是 0..1000 的整数）。
+     *
+     * 原版每个歌词样式特有的动感效果读的是 `musicEnvelope` 的语义轨；Lite 的音频不在
+     * WebView 里，不能本机跑分轨。这里把 Folia 的人声能量与分类鼓点合成一份近似曲线，
+     * 网页用 `ingestMusicEnvelope` 写进原版缓存，那些效果就会各自按人声/鼓/低频动起来。
+     */
+    @JavascriptInterface
+    fun beatEnvelopes(): String? = com.folialite.media.BeatClock.envelopesJson()
+
+    /**
+     * 此刻播放位置（毫秒，`-1` 表示没在放）。
+     *
+     * 网页每个动画帧把它交给原版表现层（`tickBeatFx(null, null, seconds)`），由那套
+     * 本来就存在的时钟按位置走帧。原生这边负责的是「听到第几秒」——系统媒体会话只
+     * 每 500ms 报一次，中间按墙钟和倍速补齐，所以网页拿到的位置是连续的。
+     * 每帧过一次桥，所以只回整数毫秒，不做字符串格式化。
+     */
+    @JavascriptInterface
+    fun beatPosition(): Long {
+        val seconds = com.folialite.media.BeatClock.positionSec()
+        return if (seconds < 0) -1L else (seconds * 1000.0).toLong()
+    }
+
+    /**
+     * Folia 实时频谱的一帧（12 段 + 三个标量，0..1000 整数）。
+     *
+     * 网页的频谱模块在联动时走这里，**不再跑本地的模拟/录音 FFT**：那是假的，
+     * 和耳朵听到的不是同一路信号，还会跟智能动感的包络抢同一批视觉信号。
+     * 没联动或没数据回 null，网页按断开处理。40ms 内多块 WebView 共用同一帧（见 FoliaClient）。
+     */
+    @JavascriptInterface
+    fun foliaSpectrum(): String? {
+        val frame = com.folialite.media.FoliaClient.realtimeSpectrum(activity) ?: return null
+        fun level(value: Float): Int = (value * 1000f).toInt().coerceIn(0, 1000)
+        val out = StringBuilder(192)
+        out.append("{\"bass\":").append(level(frame.bass))
+        out.append(",\"mid\":").append(level(frame.mid))
+        out.append(",\"treble\":").append(level(frame.treble))
+        out.append(",\"rms\":").append(level(frame.rms))
+        out.append(",\"beatEnvelope\":").append(level(frame.beatEnvelope))
+        out.append(",\"sectionLevel\":").append(level(frame.sectionLevel))
+        out.append(",\"beat\":").append(frame.beat)
+        out.append(",\"playing\":").append(frame.playing)
+        out.append(",\"bands\":[")
+        frame.bands.forEachIndexed { index, value ->
+            if (index > 0) out.append(',')
+            out.append(level(value))
+        }
+        return out.append("]}").toString()
     }
 
     @JavascriptInterface
@@ -123,19 +227,107 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun getQueue(): String = com.folialite.media.PlaybackQueue.snapshot().toString()
+    fun getQueue(): String {
+        val status = com.folialite.media.FoliaClient.status(activity)
+        if (status.exclusive) {
+            com.folialite.media.FoliaClient.queueSnapshot(activity)?.let { return it.toString() }
+        }
+        return com.folialite.media.PlaybackQueue.snapshot().toString()
+    }
 
     @JavascriptInterface
     fun selectQueueItem(key: String) {
+        // 专属模式：一次精确定位（Provider select_track）；否则沿用原来的 prev/next 步进。
+        val status = com.folialite.media.FoliaClient.status(activity)
+        if (status.exclusive) {
+            val ok = com.folialite.media.FoliaClient.selectTrack(activity, key)
+            dispatchQueueResult(ok, "Folia 无法跳转")
+            return
+        }
         com.folialite.media.PlaybackQueue.select(key) { ok, message ->
-            val detail = if (ok) "{\"ok\":true}" else "{\"ok\":false,\"message\":${org.json.JSONObject.quote(message)}}"
-            activity.runOnUiThread {
-                activity.evaluateJs(
-                    "window.dispatchEvent(new CustomEvent('liteQueueResult',{detail:$detail}))",
-                )
-            }
+            dispatchQueueResult(ok, message)
         }
     }
+
+    /**
+     * 打乱 Folia 的队列：Folia 保持当前曲在原位，只重排它后面的顺序。
+     *
+     * 跨进程 `call` 放到后台线程——它会在 Binder 上等 Folia 的队列改完；
+     * 结果通过 `liteQueueResult` 回给网页，不阻塞 WebView 的 JS 线程。
+     */
+    @JavascriptInterface
+    fun shuffleFoliaQueue() {
+        val status = com.folialite.media.FoliaClient.status(activity)
+        if (!status.exclusive) {
+            dispatchQueueResult(false, "需要先打开「Folia 专属遥控器」")
+            return
+        }
+        Thread {
+            val ok = com.folialite.media.FoliaClient.shuffleQueue(activity)
+            dispatchQueueResult(ok, "Folia 没能打乱队列")
+        }.start()
+    }
+
+    /** 队列操作的结果统一从这里回给网页（`liteQueueResult` 事件）。 */
+    private fun dispatchQueueResult(ok: Boolean, message: String) {
+        val detail = JSONObject().apply {
+            put("ok", ok)
+            if (!ok && message.isNotBlank()) put("message", message)
+        }.toString()
+        activity.runOnUiThread {
+            activity.evaluateJs(
+                "window.dispatchEvent(new CustomEvent('liteQueueResult',{detail:$detail}))",
+            )
+        }
+    }
+
+    /**
+     * 互跳：Lite → Folia。
+     *
+     * 只在用户点了设置页的「打开 Folia」时调用；没装就静默忽略（不弹错误，
+     * 因为按钮本身只在联动开关打开时才有意义，而开关不代表一定装着）。
+     */
+    @JavascriptInterface
+    fun openFolia() {
+        val intent = activity.packageManager
+            .getLaunchIntentForPackage(com.folialite.media.FoliaClient.PACKAGE)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return
+        runCatching { activity.startActivity(intent) }
+    }
+
+    /** 联动状态（给设置页显示「为什么不是专属模式」）。 */
+    @JavascriptInterface
+    fun getFoliaStatus(): String {        val s = com.folialite.media.FoliaClient.status(activity)
+        return JSONObject().apply {
+            put("installed", s.installed)
+            put("switchOn", s.switchOn)
+            put("foliaSwitchOn", s.foliaSwitchOn)
+            put("signatureOk", s.signatureOk)
+            put("exclusive", s.exclusive)
+            put("version", s.version)
+            put("label", s.label)
+            put("error", s.error)
+        }.toString()
+    }
+
+    /**
+     * 智能动感的静态特征（BPM/拍网格/鼓点/人声/段落）。
+     * trackId 传 Folia 的稳定 id（`queue` 里的 key 或 `now_playing.track_id`）。
+     */
+    @JavascriptInterface
+    fun getFoliaFeatures(trackId: String): String? =
+        com.folialite.media.FoliaClient.featuresJson(activity, trackId)
+
+    /**
+     * 智能动感的节拍表：按当前曲目的歌名/歌手向 Folia 反查。
+     *
+     * 返回 `{bpm, beats:[ms], downbeats:[ms], drumHits:[{t,strength}], ...}`；
+     * 没联动、没这首歌的档案、或档案里还没跑出拍点时回 null，前端保持原样不启动时钟。
+     */
+    @JavascriptInterface
+    fun getFoliaBeats(title: String, artist: String, album: String, durationMs: Long): String? =
+        com.folialite.media.FoliaClient.beatsJson(activity, title, artist, album, durationMs)
 
     @JavascriptInterface
     fun setForceLandscape(enabled: Boolean, main: Boolean, overlay: Boolean, lock: Boolean) {
@@ -592,6 +784,10 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun fsExtractMod(zipPath: String): String =
         LiteFileManager.extractMod(activity, zipPath).toString()
+
+    @JavascriptInterface
+    fun fsInspectModZip(zipPath: String): String =
+        LiteFileManager.inspectZip(zipPath).toString()
 
     @JavascriptInterface
     fun fsZipMod(src: String, dst: String): String =

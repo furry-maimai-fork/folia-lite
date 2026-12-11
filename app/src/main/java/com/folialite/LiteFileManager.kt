@@ -113,6 +113,29 @@ object LiteFileManager {
         }
     }
 
+    fun inspectZip(zipPath: String): JSONObject {
+        val zip = File(zipPath)
+        if (!zip.isFile || !zip.extension.equals("zip", ignoreCase = true)) {
+            return error("请选择一个 zip 文件")
+        }
+        return try {
+            java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    if (entry.name.substringAfterLast('/') != "mod.json") continue
+                    val text = input.readBytes().toString(Charsets.UTF_8)
+                    val id = JSONObject(text).optString("id")
+                    if (id.isBlank()) return error("mod.json 缺少 id")
+                    return JSONObject().put("ok", true).put("id", id)
+                }
+            }
+            error("压缩包缺少 mod.json")
+        } catch (exception: Exception) {
+            error(exception.message ?: "不是有效模组压缩包")
+        }
+    }
+
     fun extractMod(context: Context, zipPath: String): JSONObject {
         val zip = File(zipPath)
         if (!zip.isFile || !zip.extension.equals("zip", ignoreCase = true)) {
