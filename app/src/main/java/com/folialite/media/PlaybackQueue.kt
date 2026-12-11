@@ -37,6 +37,13 @@ object PlaybackQueue {
     private var initialized = false
     private var currentPackage = ""
 
+    /**
+     * 轻量状态每 700ms 就要一份队列快照。以前每次都重建 JSON、顺手从磁盘读回
+     * 当前曲前后 41 张封面的 base64；队列没变时这些全是白烧的 IO。
+     */
+    private var cachedSnapshot: JSONObject? = null
+    private var snapshotDirty = true
+
     fun init(ctx: Context) {
         if (initialized) return
         initialized = true
@@ -65,7 +72,14 @@ object PlaybackQueue {
         val prevIndex = if (oldCursor > 0) oldCursor - 1 else if (length > 1) length - 1 else -1
 
         // 同一首歌的补封面/补时长不参与“切歌方向”判断。
+        // MediaRepo 每 500ms 调一次；字段没变就别重建条目——entryFor 会顺手把封面
+        // base64 再写一次磁盘，这是播放时最没意义的一笔 IO。
         if (found >= 0 && found == oldCursor) {
+            val old = entries[found]
+            val coverArrived = track.coverUrl != null && old.coverFile == null
+            if (!coverArrived && old.title == track.title && old.artist == track.displayArtist &&
+                old.album == track.album && old.durationMs == track.durationMs
+            ) return
             entries[found] = entryFor(track)
             persist()
             return
@@ -114,25 +128,32 @@ object PlaybackQueue {
         persist()
     }
 
-    fun snapshot(): JSONObject = JSONObject().apply {
-        put("entries", JSONArray().apply {
-            entries.forEachIndexed { index, entry ->
-                put(JSONObject().apply {
-                    put("key", entry.key)
-                    put("title", entry.title)
-                    put("artist", entry.artist)
-                    put("album", entry.album)
-                    put("duration", entry.durationMs)
-                    put("packageName", entry.packageName)
-                    // 只给当前附近的卡带封面，避免每 700ms 把整条队列的 base64 全推一遍。
-                    if (index in (cursor - 20)..(cursor + 20)) {
-                        entry.coverFile?.let { name -> readCover(name)?.let { put("cover", it) } }
-                    }
-                })
-            }
-        })
-        put("cursor", cursor)
-        put("error", error)
+    fun snapshot(): JSONObject {
+        val cached = cachedSnapshot
+        if (cached != null && !snapshotDirty) return cached
+        val result = JSONObject().apply {
+            put("entries", JSONArray().apply {
+                entries.forEachIndexed { index, entry ->
+                    put(JSONObject().apply {
+                        put("key", entry.key)
+                        put("title", entry.title)
+                        put("artist", entry.artist)
+                        put("album", entry.album)
+                        put("duration", entry.durationMs)
+                        put("packageName", entry.packageName)
+                        // 只给当前附近的卡带封面：整条 500 首的 base64 谁也用不上。
+                        if (index in (cursor - 20)..(cursor + 20)) {
+                            entry.coverFile?.let { name -> readCover(name)?.let { put("cover", it) } }
+                        }
+                    })
+                }
+            })
+            put("cursor", cursor)
+            put("error", error)
+        }
+        cachedSnapshot = result
+        snapshotDirty = false
+        return result
     }
 
     /** 用户从队列里点一首：连续发 prev/next，最后只校验落点；失败按实际位置对齐。 */
@@ -150,17 +171,20 @@ object PlaybackQueue {
         val currentIndex = entries.indexOfFirst { it.key == currentKey }
         if (currentIndex < 0) {
             error = "当前歌不在队列里"
+            snapshotDirty = true
             onDone(false, error)
             return
         }
         if (currentIndex == targetIndex) {
             cursor = targetIndex
+            snapshotDirty = true
             onDone(true, "")
             return
         }
 
         switching = true
         error = ""
+        snapshotDirty = true
         val direction = if (targetIndex > currentIndex) "next" else "prev"
         val steps = kotlin.math.abs(targetIndex - currentIndex)
         sendSteps(direction, steps)
@@ -249,8 +273,12 @@ object PlaybackQueue {
     /** 封面放磁盘缓存，队列条目只留文件名，不把 base64 常驻内存。 */
     private fun writeCover(url: String): String? {
         val ctx = context ?: return null
+        val name = "queue_cover_${Integer.toHexString(url.hashCode())}.b64"
+        // 同一张封面只要写一次：以前每次 onTrackChanged 都重写，播放时等于每 500ms
+        // 一次磁盘写，是屏幕亮着却没操作时也照样耗电的隐形大头。
+        val file = java.io.File(ctx.filesDir, name)
+        if (file.exists() && file.length() > 0) return name
         return try {
-            val name = "queue_cover_${Integer.toHexString(url.hashCode())}.b64"
             ctx.openFileOutput(name, Context.MODE_PRIVATE).use { it.write(url.toByteArray()) }
             name
         } catch (_: Exception) {
@@ -274,6 +302,7 @@ object PlaybackQueue {
     }
 
     private fun persist() {
+        snapshotDirty = true
         // 队列不落盘：只活在运行内存里，进程结束就清空。封面单独走磁盘缓存。
     }
 }

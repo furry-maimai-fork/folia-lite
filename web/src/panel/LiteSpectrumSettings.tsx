@@ -18,7 +18,7 @@ const SOURCES: Array<{ value: SpectrumSource; label: string; icon: typeof Activi
 ];
 
 export default function LiteSpectrumSettings({ onClose }: { onClose: () => void }) {
-    const { settings, state, message } = useSpectrumSettings();
+    const { settings, state, message, linked } = useSpectrumSettings();
 
     const choose = (source: SpectrumSource) => {
         setSpectrumSettings({ source, enabled: true });
@@ -39,6 +39,12 @@ export default function LiteSpectrumSettings({ onClose }: { onClose: () => void 
                     </button>
                 </div>
                 <div className="space-y-3 px-4 py-4 text-[12px]">
+                    {linked && (
+                        <div className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] leading-relaxed text-emerald-200/90">
+                            已连接 Folia，频谱正在读取实时音频（12 段）。此时本地的音频文件 / 麦克风 / 模拟源都已暂停，断开联动后自动恢复。
+                        </div>
+                    )}
+
                     <div className="flex items-center justify-between">
                         <div>
                             <div className="text-white/85">启用频谱</div>
@@ -58,8 +64,10 @@ export default function LiteSpectrumSettings({ onClose }: { onClose: () => void 
                     </div>
 
                     <div>
-                        <div className="mb-2 text-[11px] text-white/45">来源（任选一种）</div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="mb-2 text-[11px] text-white/45">
+                            {linked ? '来源（联动时由 Folia 提供，本地源暂停）' : '来源（任选一种）'}
+                        </div>
+                        <div className={`grid grid-cols-2 gap-2 ${linked ? 'pointer-events-none opacity-40' : ''}`}>
                             {SOURCES.map(item => {
                                 const Icon = item.icon;
                                 const active = settings.source === item.value;

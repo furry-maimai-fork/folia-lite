@@ -17,6 +17,8 @@ import { publishLiteModLive, clearLiteModLive } from './liteMods';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteUiScale } from './useLiteUiScale';
 import { useFoliaSync } from './useFoliaSync';
+import { useLiteBeatFx } from './useLiteBeatFx';
+import { setSpectrumLink } from './spectrum';
 import { usePlayerBottomBarPositioningEntry } from '@/hooks/usePlayerBottomBarPositioningEntry';
 import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
@@ -174,6 +176,15 @@ export default function LiteApp() {
     useBottomLayoutTracking();
     // 原版组件读自己的 store：这里把桥的数据同步进去，并把当前视图写对。
     useFoliaSync(model, page === 'player' ? 'player' : 'lattice', LOCK_MODE);
+    // 智能动感：每帧向原生要两个包络值（时钟与数据都在 Kotlin，见 media/BeatClock.kt）。
+    useLiteBeatFx(model);
+
+    // 频谱源跟随 Folia 联动：专属模式一开就把假的本地频谱停掉、改读 Folia DSP 旁路，
+    // 断开后恢复用户原来保存的本地源。只在 exclusive 翻转时触发，setSpectrumLink 内部自带去重。
+    const foliaExclusive = model.state.folia?.exclusive ?? false;
+    useEffect(() => {
+        setSpectrumLink(foliaExclusive);
+    }, [foliaExclusive]);
 
     // 原版歌词匹配窗口的预览读这个全局时钟；Lite 也要挂上，预览才会停在当前播放位置。
     useEffect(() => {

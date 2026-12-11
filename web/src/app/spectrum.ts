@@ -4,6 +4,7 @@ import { audioBands, audioPower } from '@/stores/motionSignals';
 import {
     getSpectrumSettings as bridgeGetSpectrumSettings,
     pickSpectrumAudio as bridgePickSpectrumAudio,
+    readFoliaSpectrum,
     requestMicrophonePermission,
     setSpectrum as bridgeSetSpectrum,
     setSpectrumSettingsNative,
@@ -34,6 +35,8 @@ type Snapshot = {
     settings: SpectrumSettings;
     state: SpectrumState;
     message: string;
+    /** 是否处于 Folia 联动（频谱读真实帧，本地假源已停）。 */
+    linked: boolean;
 };
 
 const params = new URLSearchParams(window.location.search);
@@ -94,10 +97,10 @@ let state: SpectrumState = settings.enabled ? 'starting' : 'off';
 let message = settings.enabled ? '正在启动…' : '';
 let lastPushAt = 0;
 const listeners = new Set<() => void>();
-let snapshot: Snapshot = { settings, state, message };
+let snapshot: Snapshot = { settings, state, message, linked: false };
 
 const emit = () => {
-    snapshot = { settings, state, message };
+    snapshot = { settings, state, message, linked };
     listeners.forEach(listener => listener());
 };
 
@@ -118,6 +121,108 @@ const setStatus = (next: SpectrumState, text: string) => {
     state = next;
     message = text;
     emit();
+};
+
+/*
+ * 连接 Folia 后频谱源整体切到「真实」那一路。
+ *
+ * 以前 Lite 的频谱是文件/麦克风/系统录音/内置模拟四选一：那四路都不是耳朵正在听的声音，
+ * 尤其「内置模拟」纯属假数据，还会和智能动感的包络抢同一批视觉信号。Folia 的 DSP 旁路
+ * 本来就在算 12 段实时频谱，联动时直接读它；本地源一律停掉，避免两路信号对撞。
+ *
+ * 用 setInterval（20fps）而不是 rAF：rAF 受全局帧率上限管理，关闭上限或掉帧时频率会变，
+ * 而频谱读取是个固定成本的跨进程调用，没理由跟着画面帧率走。
+ */
+let linked = false;
+let foliaTimer: number | undefined;
+let foliaMisses = 0;
+
+const clearFolia = () => {
+    if (foliaTimer !== undefined) window.clearInterval(foliaTimer);
+    foliaTimer = undefined;
+    foliaMisses = 0;
+};
+
+const applyFoliaFrame = (raw: string) => {
+    const frame = JSON.parse(raw) as {
+        bass?: number; mid?: number; treble?: number; rms?: number;
+        bands?: number[];
+    };
+    const bands = Array.isArray(frame.bands) ? frame.bands : [];
+    if (bands.length === 0 && frame.rms === undefined) return;
+    const n = (value: number | undefined) => Math.min(255, Math.max(0,
+        Math.round((value ?? 0) / 1000 * 255 * Math.min(3, Math.max(0.5, settings.gain || 1))),
+    ));
+    const average = (from: number, to: number) => {
+        let sum = 0;
+        let count = 0;
+        for (let i = from; i <= to; i += 1) {
+            if (i >= 0 && i < bands.length) { sum += bands[i]; count += 1; }
+        }
+        return count ? sum / count : 0;
+    };
+    const bins = new Uint8Array(64);
+    for (let i = 0; i < bins.length; i += 1) {
+        bins[i] = n(bands[Math.min(bands.length - 1, Math.floor(i * bands.length / bins.length))]);
+    }
+    audioPower.set(n(frame.rms));
+    audioBands.bass.set(n(frame.bass));
+    audioBands.lowMid.set(n(average(1, 3)));
+    audioBands.mid.set(n(frame.mid));
+    audioBands.vocal.set(n(average(4, 7)));
+    audioBands.treble.set(n(frame.treble));
+    audioBands.spectrum.set(bins);
+    if (state !== 'running') setStatus('running', 'Folia 实时频谱 · 12 段');
+};
+
+const tickFolia = () => {
+    if (!linked) return;
+    let raw: string | null = null;
+    try {
+        raw = readFoliaSpectrum();
+    } catch (_) {
+        raw = null;
+    }
+    if (!raw) {
+        foliaMisses += 1;
+        if (foliaMisses === 6) {
+            setStatus('error', 'Folia 没有返回实时频谱（需要 Folia 0.0.6+，且两端都已开启联动）');
+        }
+        return;
+    }
+    foliaMisses = 0;
+    try {
+        applyFoliaFrame(raw);
+    } catch (_) {
+        // 一帧坏数据不值得把整条链路停掉。
+    }
+};
+
+const startFolia = () => {
+    clearFolia();
+    setStatus('starting', '正在读取 Folia 实时频谱…');
+    foliaTimer = window.setInterval(tickFolia, 50);
+    tickFolia();
+};
+
+/**
+ * 由 LiteApp 按 `state.folia.exclusive` 调用。联动断开后恢复原来保存的本地源。
+ */
+export const setSpectrumLink = (next: boolean) => {
+    if (linked === next) return;
+    linked = next;
+    emit();
+    if (next) {
+        // 停掉本地录音/模拟：它们既费电，也会和真实数据一起写 motionSignals。
+        stopSpectrum();
+        stopSystemAudio();
+        stopMicrophoneSpectrum();
+        startFolia();
+    } else {
+        clearFolia();
+        if (settings.enabled) restartSpectrum();
+        else setStatus('off', '');
+    }
 };
 
 export const setSpectrumSettings = (patch: Partial<SpectrumSettings>) => {

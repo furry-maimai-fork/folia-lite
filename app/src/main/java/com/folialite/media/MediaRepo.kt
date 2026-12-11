@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -66,6 +67,24 @@ object MediaRepo {
     private var lastSessionQuery = 0L
     private var lastTrackKey = ""
 
+    /*
+     * 媒体元数据（MediaMetadata）里常带整张专辑图，chosen.metadata 每次都是一次 Binder
+     * 拷贝。以前 500ms 轮询每次都读一遍，等于每秒往主线程搬两回图片——这是「连接时
+     * 发烫、切歌慢半拍」的大头。现在只在这几种情况下读：会话换了、播放器回调说元数据
+     * 变了、或者 5 秒兜底到了。播放状态（position/state）很小，照旧每次读。
+     */
+    private var boundController: MediaController? = null
+    private var boundToken: MediaSession.Token? = null
+    @Volatile private var cachedMeta: MediaMetadata? = null
+    private var cachedMetaAt = 0L
+    private var lastState: PlaybackState? = null
+    private const val META_TTL_MS = 5_000L
+    /** 没有封面也记一笔，免得同一首歌每 500ms 白取一次 bitmap。 */
+    private val noCoverKeys = LruCache<String, Boolean>(64)
+    /** 监听器只在「歌 / 播放态 / 倍速」真变了才通知，BeatClock 不需要每秒听两回。 */
+    private var lastNotifySignature = ""
+    private var lastRegisteredPackage = ""
+
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
         listener()
@@ -90,6 +109,10 @@ object MediaRepo {
     fun stop() {
         started = false
         main.removeCallbacks(poll)
+        runCatching { boundController?.unregisterCallback(controllerCallback) }
+        boundController = null
+        boundToken = null
+        cachedMeta = null
         controller = null
     }
 
@@ -192,6 +215,10 @@ object MediaRepo {
     /** 记录发过播放通知 / 媒体会话的 App，新的排最前；供设置里的固定唤醒列表用。 */
     fun rememberMusicApp(ctx: Context, packageName: String) {
         if (packageName.isBlank() || packageName == ctx.packageName) return
+        // 播放时每 500ms 都会走到这里。解析整份 JSON + 走一次 PackageManager 取应用名
+        // 只为确认「还是同一个包」，纯浪费；包名没变就直接返回。
+        if (packageName == lastRegisteredPackage) return
+        lastRegisteredPackage = packageName
         synchronized(appRegistryLock) {
             val apps = Prefs.knownMusicApps()
             val first = apps.optJSONObject(0)
@@ -220,15 +247,89 @@ object MediaRepo {
 
     private val appRegistryLock = Any()
 
+    /** 播放器主动说元数据变了（汽水会把 TITLE 从歌名改成当前歌词行）——立刻重读一次。 */
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            cachedMeta = metadata
+            cachedMetaAt = SystemClock.elapsedRealtime()
+            noCoverKeys.evictAll()
+            main.post { pollOnce() }
+        }
+
+        override fun onSessionDestroyed() {
+            main.post {
+                lastSessionQuery = 0
+                pollOnce()
+            }
+        }
+    }
+
+    /** 同一个会话复用元数据；换会话才重新注册回调。 */
+    private fun metadataOf(chosen: MediaController?): MediaMetadata? {
+        val token = chosen?.sessionToken
+        if (token != boundToken) {
+            runCatching { boundController?.unregisterCallback(controllerCallback) }
+            boundController = chosen
+            boundToken = token
+            cachedMeta = null
+            cachedMetaAt = 0L
+            chosen?.let { runCatching { it.registerCallback(controllerCallback, main) } }
+        }
+        if (chosen == null) {
+            cachedMeta = null
+            return null
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (cachedMeta == null || now - cachedMetaAt > META_TTL_MS) {
+            cachedMeta = runCatching { chosen.metadata }.getOrNull()
+            cachedMetaAt = now
+        }
+        return cachedMeta
+    }
+
     private fun notifyListeners() {
         main.post { listeners.forEach { it() } }
+    }
+
+    /** 位置每 500ms 都在变，但它走的是「读时外推」，不需要把监听器一起叫醒。 */
+    private fun notifyListenersIfChanged(key: String) {
+        val signature = "$key|$playing|$buffering|$playbackSpeed"
+        if (signature == lastNotifySignature) return
+        lastNotifySignature = signature
+        notifyListeners()
+    }
+
+    /**
+     * 此刻的播放位置：以最后一次 PlaybackState 为锚，按墙上时钟 × 倍速外推。
+     *
+     * StateJson 每 700ms 读一次、BeatClock 每动画帧读一次，都不该为此再过一次 Binder；
+     * MediaSession 上报本身就带 lastPositionUpdateTime，补出来的值比「轮询值 + 自建锚点」
+     * 还准，暂停/缓冲时不补、并按曲长夹紧。
+     */
+    fun livePositionMs(): Long {
+        val state = lastState ?: return positionMs
+        var pos = state.position
+        if (state.state == PlaybackState.STATE_PLAYING) {
+            val elapsed = SystemClock.elapsedRealtime() - state.lastPositionUpdateTime
+            pos += (elapsed * playbackSpeed.toDouble()).toLong()
+        }
+        val duration = durationMs
+        if (duration > 0) pos = pos.coerceIn(0, duration)
+        return pos.coerceAtLeast(0)
     }
 
     private val poll = object : Runnable {
         override fun run() {
             if (!started) return
             pollOnce()
-            main.postDelayed(this, 500)
+            // 没在放歌 / 暂停时没有位置可追，没必要 2 次/秒地过 Binder；
+            // 位置由 livePositionMs() 在读的时候外推，所以慢一点也看不出来。
+            val delay = when {
+                current == null -> 2_000L
+                playing -> 500L
+                else -> 1_500L
+            }
+            main.postDelayed(this, delay)
         }
     }
 
@@ -236,7 +337,6 @@ object MediaRepo {
         val ctx = context ?: return
         val manager = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             ?: return
-        if (manager == null) return
         val comp = component(ctx)
         val active = try {
             notificationAccess = true
@@ -256,9 +356,9 @@ object MediaRepo {
                 buffering = false
                 positionMs = 0
                 speedEstimator.reset()
-                notifyListeners()
+                notifyListenersIfChanged("")
             } else {
-                notifyListeners()
+                notifyListenersIfChanged("")
             }
             return
         }
@@ -273,15 +373,17 @@ object MediaRepo {
                 buffering = false
                 positionMs = 0
                 speedEstimator.reset()
-                notifyListeners()
+                notifyListenersIfChanged("")
             }
             return
         }
         stickyPackage = chosen.packageName
-        Prefs.lastMusicPackage = chosen.packageName
+        if (Prefs.lastMusicPackage != chosen.packageName) {
+            Prefs.lastMusicPackage = chosen.packageName
+        }
         rememberMusicApp(ctx, chosen.packageName)
 
-        val meta = chosen.metadata
+        val meta = metadataOf(chosen)
         val state = chosen.playbackState
         var title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
@@ -319,7 +421,7 @@ object MediaRepo {
                 buffering = false
                 positionMs = 0L
                 speedEstimator.reset()
-                notifyListeners()
+                notifyListenersIfChanged("")
             }
             return
         }
@@ -386,10 +488,12 @@ object MediaRepo {
                 durationMs = duration,
                 coverUrl = coverFor(key, meta),
                 packageName = chosen.packageName,
+                // displayTitle 可能已经被换成专辑名（TITLE 里带 " - " 时），跨应用匹配必须用原始值。
+                lookupTitle = title,
             )
             PlaybackQueue.onTrackChanged(current, old?.key)
             durationMs = duration
-            notifyListeners()
+            notifyListenersIfChanged(key)
         } else {
             // 同一首歌曲内标题/歌手可能被改成歌词行：只补时长和封面，绝不改 key，也不重新匹配。
             val track = current
@@ -416,7 +520,8 @@ object MediaRepo {
             reportedSpeed = state?.playbackSpeed ?: 1f,
         )
         positionMs = resolvePosition(state, duration, playbackSpeed)
-        notifyListeners()
+        lastState = state
+        notifyListenersIfChanged(key)
     }
 
     private fun resolvePosition(state: PlaybackState?, duration: Long, speed: Float): Long {
@@ -451,10 +556,14 @@ object MediaRepo {
 
     private fun coverFor(key: String, meta: MediaMetadata?): String? {
         coverCache.get(key)?.let { return it }
+        if (noCoverKeys.get(key) == true) return null
         val bitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: return null
+            ?: run {
+                noCoverKeys.put(key, true)
+                return null
+            }
         val scaled = scale(bitmap, 360)
         val bytes = ByteArrayOutputStream().also {
             scaled.compress(Bitmap.CompressFormat.JPEG, 82, it)
