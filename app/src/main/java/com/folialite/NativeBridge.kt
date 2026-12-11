@@ -586,52 +586,9 @@ class NativeBridge(private val activity: MainActivity) {
     fun openModsFolder() {
         activity.runOnUiThread {
             val directory = ModStore.root(activity)
-            val packageName = activity.packageName
-            val tree = android.provider.DocumentsContract.buildTreeDocumentUri(
-                "com.android.externalstorage.documents",
-                "primary:Android/data/$packageName/files/mods",
-            )
-            // Sonnet uses the document-tree picker. On phones without a
-            // directory viewer it still gives a visible system UI.
-            val picker = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, tree)
-            }
-            if (picker.resolveActivity(activity.packageManager) != null
-                && runCatching { activity.startActivity(picker) }.isSuccess
-            ) return@runOnUiThread
-
-            val candidates = mutableListOf<Pair<android.net.Uri, String>>()
-            runCatching {
-                candidates += android.provider.DocumentsContract.buildDocumentUri(
-                    "com.android.externalstorage.documents",
-                    "primary:Android/data/$packageName/files/mods",
-                ) to "vnd.android.document/directory"
-            }
-            runCatching {
-                candidates += androidx.core.content.FileProvider.getUriForFile(
-                    activity,
-                    "$packageName.fileprovider",
-                    directory,
-                ) to "resource/folder"
-            }
-            for ((uri, type) in candidates) {
-                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, type)
-                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (intent.resolveActivity(activity.packageManager) != null
-                    && runCatching { activity.startActivity(intent) }.isSuccess
-                ) return@runOnUiThread
-            }
-
-            // Last resort: an in-app listing, so the button always has a
-            // visible result even when the system has no folder viewer.
             val files = directory.listFiles()
                 ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-                ?.take(40)
+                ?.take(80)
                 ?.joinToString("\n") { file -> if (file.isDirectory) "📁 ${file.name}" else file.name }
                 .orEmpty()
             val message = buildString {
