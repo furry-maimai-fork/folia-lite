@@ -63,10 +63,16 @@ class OverlayBridge(
     fun storageGet(key: String): String = com.folialite.SettingsStore.get(key)
 
     @JavascriptInterface
-    fun storageSet(key: String, value: String) = com.folialite.SettingsStore.set(key, value)
+    fun storageSet(key: String, value: String) {
+        com.folialite.SettingsStore.set(key, value)
+        if (key == "scene_id") OverlayService.refreshVisibility()
+    }
 
     @JavascriptInterface
-    fun storageRemove(key: String) = com.folialite.SettingsStore.remove(key)
+    fun storageRemove(key: String) {
+        com.folialite.SettingsStore.remove(key)
+        if (key == "scene_id") OverlayService.refreshVisibility()
+    }
 
     @JavascriptInterface
     fun storageKeys(): String = com.folialite.SettingsStore.keys()

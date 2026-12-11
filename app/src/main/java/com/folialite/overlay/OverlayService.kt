@@ -445,6 +445,9 @@ class OverlayService : Service() {
                 "matching=${LyricRepo.matching} allApps=${Prefs.overlayAllApps}",
         )
         if (!Prefs.overlayEnabled || !Settings.canDrawOverlays(this) || appForeground) return false
+        // The overlay cannot render the scene system. Kotlin decides this from
+        // the native settings store, never from the WebView.
+        if (com.folialite.SettingsStore.get("scene_id").trim().isNotEmpty()) return false
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (keyguard?.isKeyguardLocked == true) return false
         if (Prefs.overlayOnlyApps) {

@@ -331,10 +331,16 @@ class NativeBridge(private val activity: MainActivity) {
     fun storageGet(key: String): String = SettingsStore.get(key)
 
     @JavascriptInterface
-    fun storageSet(key: String, value: String) = SettingsStore.set(key, value)
+    fun storageSet(key: String, value: String) {
+        SettingsStore.set(key, value)
+        if (key == "scene_id") OverlayService.refreshVisibility()
+    }
 
     @JavascriptInterface
-    fun storageRemove(key: String) = SettingsStore.remove(key)
+    fun storageRemove(key: String) {
+        SettingsStore.remove(key)
+        if (key == "scene_id") OverlayService.refreshVisibility()
+    }
 
     @JavascriptInterface
     fun storageKeys(): String = SettingsStore.keys()
