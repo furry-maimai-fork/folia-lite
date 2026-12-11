@@ -21,6 +21,18 @@ const WANTED = new Set([
     'background', 'backgrounds', 'wallpaper', '歌词动画', '背景', '壁纸', '动画',
 ]);
 
+// Second pass after the existing visualizer/background whitelist. These mods
+// carry visualizer tags but are tools (tuning, auto-switching, anti-aliasing),
+// not lyric animations. Keep this hardcoded so a missing API cannot leak them.
+const HARDCODED_BLACKLIST = new Set([
+    'k3panel',
+    'bpm-style-director',
+    'lyric-style-switcher',
+    'antialias-ssaa-msaa',
+    'random-pool-plus',
+]);
+const BLACKLIST_API = 'https://dl.folia-ce.cn/mods-blacklist.json';
+
 const MARKET_ORIGIN = 'https://folium-compound.cielaniska.top';
 const previewUrl = (mod: MarketMod) => {
     const url = mod.preview?.url ?? '';
@@ -58,6 +70,7 @@ type Props = { onClose: () => void };
 /** 独立模组市场页：目录、详情、安装/卸载。 */
 export default function LiteModMarket({ onClose }: Props) {
     const [mods, setMods] = useState<MarketMod[]>([]);
+    const [apiBlacklist, setApiBlacklist] = useState<Set<string>>(new Set());
     const [installed, setInstalled] = useState<InstalledMod[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -90,12 +103,22 @@ export default function LiteModMarket({ onClose }: Props) {
         }, 0);
     };
 
-    useEffect(() => { void refreshInstalled(); load(); }, []);
+    useEffect(() => {
+        void refreshInstalled();
+        load();
+        fetch(`${BLACKLIST_API}?_=${Date.now()}`, { cache: 'no-store' })
+            .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+            .then((data: { ids?: unknown[] }) => {
+                setApiBlacklist(new Set((Array.isArray(data?.ids) ? data.ids : []).map(String)));
+            })
+            .catch(() => {
+                // The hardcoded second pass still applies.
+            });
+    }, []);
     const visible = useMemo(() => {
         const wanted = mods.filter(isWanted);
-        if (wanted.length > 0) return wanted;
-        return mods.filter(mod => !mod.hasMain);
-    }, [mods]);
+        return wanted.filter(mod => !HARDCODED_BLACKLIST.has(mod.id) && !apiBlacklist.has(mod.id));
+    }, [mods, apiBlacklist]);
     const selectedInstalled = selected ? installed.find(item => item.id === selected.id) : undefined;
     const selectedCanUpdate = Boolean(selected && selectedInstalled && isNewerVersion(selected.version, selectedInstalled.version));
 
