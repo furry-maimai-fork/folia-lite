@@ -586,6 +586,18 @@ class NativeBridge(private val activity: MainActivity) {
     fun openModsFolder() {
         activity.runOnUiThread {
             val directory = ModStore.root(activity)
+            // MT Manager can browse Android/data where system file managers
+            // cannot. Its shortcut action opens a concrete folder without the
+            // folder-selection state.
+            val mtIntent = Intent("bin.mt.plus.ACTION_SHORTCUT").apply {
+                component = android.content.ComponentName("bin.mt.plus", "bin.mt.plus.Main")
+                putExtra("path", directory.absolutePath)
+                putExtra("operation", "goto")
+                putExtra("folderColorIcon", "ic_folder")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { activity.startActivity(mtIntent) }.isSuccess) return@runOnUiThread
+
             val files = directory.listFiles()
                 ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
                 ?.take(80)
