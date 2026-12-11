@@ -180,10 +180,12 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         if (mode !== 'monet' && mode !== 'diorama') return undefined;
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
         let touchStart: { x: number; y: number; time: number } | null = null;
+        let capsuleAtStart = 'none';
+        let panelAtStart = false;
         let lastTapAt = 0;
         let lastDoubleTapAt = 0;
         let singleTapTimer = 0;
-        const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],[data-gesture-ignore],.lite-panel,.lite-panel-sheet';
+        const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],[data-gesture-ignore],[data-ponder="player-bar"],[data-compact-capsule],[data-capsule-action],.lite-panel,.lite-panel-sheet';
         const cleanTarget = (target: EventTarget | null) => (
             target instanceof Element && !target.closest(interactive)
         );
@@ -203,6 +205,15 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                 return;
             }
             if (Math.abs(dx) <= 16 && Math.abs(dy) <= 16 && elapsed <= 420) {
+                // The capsule and panel have their own press behavior. A tap
+                // there closes them; it must not toggle the whole UI.
+                if (panelAtStart) {
+                    setPanelOpen(false);
+                    return;
+                }
+                if (capsuleAtStart === 'expanded' || capsuleAtStart === 'quick') {
+                    return;
+                }
                 // Same double-tap pause as the normal player surface.
                 if (model.state.gestureDoubleTapPause === false) {
                     toggleChrome();
@@ -230,6 +241,8 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                 tapStart = null;
                 return;
             }
+            capsuleAtStart = capsuleAtPress.current;
+            panelAtStart = panelOpenRef.current;
             tapStart = { id: event.pointerId, x: event.clientX, y: event.clientY, time: Date.now() };
         };
         const onUp = (event: PointerEvent) => {
@@ -245,6 +258,8 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             }
             const touch = event.changedTouches[0];
             if (!touch) return;
+            capsuleAtStart = capsuleAtPress.current;
+            panelAtStart = panelOpenRef.current;
             touchStart = { x: touch.clientX, y: touch.clientY, time: Date.now() };
         };
         const onTouchEnd = (event: TouchEvent) => {
