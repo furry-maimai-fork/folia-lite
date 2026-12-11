@@ -180,7 +180,6 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         if (mode !== 'monet' && mode !== 'diorama') return undefined;
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
         let touchStart: { x: number; y: number; time: number } | null = null;
-        let capsuleAtStart = 'none';
         let panelAtStart = false;
         let lastTapAt = 0;
         let lastDoubleTapAt = 0;
@@ -211,9 +210,9 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                     setPanelOpen(false);
                     return;
                 }
-                if (capsuleAtStart === 'expanded' || capsuleAtStart === 'quick') {
-                    return;
-                }
+                // A paused player keeps its capsule expanded. Blank taps must
+                // still hide/show the chrome instead of waiting for a collapse
+                // that never comes.
                 // Same double-tap pause as the normal player surface.
                 if (model.state.gestureDoubleTapPause === false) {
                     toggleChrome();
@@ -241,7 +240,6 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                 tapStart = null;
                 return;
             }
-            capsuleAtStart = capsuleAtPress.current;
             panelAtStart = panelOpenRef.current;
             tapStart = { id: event.pointerId, x: event.clientX, y: event.clientY, time: Date.now() };
         };
@@ -258,7 +256,6 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             }
             const touch = event.changedTouches[0];
             if (!touch) return;
-            capsuleAtStart = capsuleAtPress.current;
             panelAtStart = panelOpenRef.current;
             touchStart = { x: touch.clientX, y: touch.clientY, time: Date.now() };
         };
