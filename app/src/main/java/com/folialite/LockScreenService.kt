@@ -19,13 +19,17 @@ import android.os.IBinder
  */
 class LockScreenService : Service() {
     private var receiver: BroadcastReceiver? = null
+    private lateinit var notificationManager: NotificationManager
+    private lateinit var lockNotification: Notification
+    private lateinit var fullScreenPending: PendingIntent
 
     override fun onCreate() {
         super.onCreate()
-        val channelId = "folia_lite_lock_screen"
+        notificationManager = getSystemService(NotificationManager::class.java)
+        val channelId = "folia_lite_lock_screen_v2"
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channelId, "锁屏可视化", NotificationManager.IMPORTANCE_LOW).apply {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(channelId, "锁屏可视化", NotificationManager.IMPORTANCE_HIGH).apply {
                     setShowBadge(false)
                 },
             )
@@ -36,21 +40,35 @@ class LockScreenService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(this, channelId)
+        fullScreenPending = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, LockScreenActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        lockNotification = Notification.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Folia-Lite 锁屏可视化")
             .setContentText("锁屏时显示可视化界面")
             .setContentIntent(pending)
+            .setFullScreenIntent(fullScreenPending, true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 4402,
-                notification,
+                lockNotification,
                 android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
         } else {
-            startForeground(4402, notification)
+            startForeground(4402, lockNotification)
         }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -72,6 +90,9 @@ class LockScreenService : Service() {
     private fun maybeShow(screenOff: Boolean) {
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (screenOff || keyguard.isKeyguardLocked) {
+            runCatching { notificationManager.cancel(4402) }
+            runCatching { notificationManager.notify(4402, lockNotification) }
+            runCatching { fullScreenPending.send() }
             runCatching {
                 startActivity(
                     Intent(this, LockScreenActivity::class.java).addFlags(

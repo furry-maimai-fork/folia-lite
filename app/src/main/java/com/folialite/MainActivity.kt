@@ -484,6 +484,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.remoteWindowEnabled) {
             runCatching { com.folialite.remote.RemoteWindowService.start(this) }
         }
+        if (Prefs.lockScreenVisualizer) runCatching { LockScreenService.start(this) }
         com.folialite.overlay.AppFilterWatchService.sync(this)
         if (::web.isInitialized) {
             web.onPause()
