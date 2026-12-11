@@ -91,6 +91,29 @@ class LockScreenActivity : AppCompatActivity() {
             .build()
     }
 
+    private fun setExitButtonVisible(visible: Boolean) {
+        val button = exitButton ?: return
+        button.animate().cancel()
+        val offset = 6f * resources.displayMetrics.density
+        if (visible) {
+            button.visibility = View.VISIBLE
+            button.alpha = 0f
+            button.translationY = -offset
+            button.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .start()
+        } else {
+            button.animate()
+                .alpha(0f)
+                .translationY(-offset)
+                .setDuration(180L)
+                .withEndAction { button.visibility = View.GONE }
+                .start()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         com.folialite.lyrics.LyricRepo.start(this)
         super.onCreate(savedInstanceState)
@@ -152,9 +175,7 @@ class LockScreenActivity : AppCompatActivity() {
                     this@LockScreenActivity,
                     { finish() },
                     { visible ->
-                        runOnUiThread {
-                            exitButton?.visibility = if (visible) View.VISIBLE else View.GONE
-                        }
+                        runOnUiThread { setExitButtonVisible(visible) }
                     },
                 ),
                 "FoliaNative",

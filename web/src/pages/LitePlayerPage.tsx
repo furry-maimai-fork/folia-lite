@@ -269,15 +269,16 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${model.state.systemBarsAlwaysVisible ? ' system-bars-visible' : ''}${uiHidden ? ' lite-ui-hidden' : ''}`}
             style={hudActive ? { transform: 'scaleX(-1)' } : undefined}
         >
-            {!uiHidden && !hudActive && (
+            {!hudActive && (
                 <button
                     type="button"
                     aria-label="返回"
+                    tabIndex={uiHidden ? -1 : 0}
                     onClick={event => {
                         event.stopPropagation();
                         onBackToWall();
                     }}
-                    className="lite-ui-zoom absolute left-4 z-50 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white/75 backdrop-blur-md transition-colors active:bg-black/50"
+                    className="lite-ui-zoom lite-chrome-item absolute left-4 z-50 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white/75 backdrop-blur-md transition-colors active:bg-black/50"
                     style={{ top: 'calc(var(--lite-safe-top, 0px) + 12px)' }}
                 >
                     <ChevronLeft size={20} />
@@ -339,29 +340,30 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                 </PlayerBottomBarLayoutContext.Provider>
             </div>
 
-            {!uiHidden && !hudActive && (
+            {!hudActive && (
                 <button
                     type="button"
                     aria-label="HUD 投影"
+                    tabIndex={uiHidden ? -1 : 0}
                     onClick={() => setHudActive(true)}
-                    className="lite-ui-zoom absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/60 backdrop-blur-md transition-colors hover:bg-black/50 hover:text-white active:scale-95"
+                    className="lite-ui-zoom lite-chrome-item absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/60 backdrop-blur-md transition-colors hover:bg-black/50 hover:text-white active:scale-95"
                     style={{ top: 'calc(var(--lite-safe-top, 0px) + 12px)' }}
                 >
                     <Projector size={18} />
                 </button>
             )}
-            {!uiHidden && !hudActive && floating && (
-                <div className="lite-ui-zoom pointer-events-none absolute inset-0">
+            {!hudActive && floating && (
+                <div className="lite-ui-zoom lite-chrome-item pointer-events-none absolute inset-0">
                     <FloatingPlayerControls {...floating} />
                 </div>
             )}
-            {!uiHidden && !hudActive && sleepLabel && (
-                <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+88px)] right-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md">
+            {!hudActive && sleepLabel && (
+                <div className="lite-chrome-item pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+88px)] right-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md">
                     <Timer size={12} />
                     {sleepLabel}
                 </div>
             )}
-            {!uiHidden && !hudActive && (
+            {!hudActive && (
                 <LitePanel
                     model={model}
                     isOpen={panelOpen}
