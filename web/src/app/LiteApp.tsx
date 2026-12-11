@@ -18,6 +18,7 @@ import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteUiScale } from './useLiteUiScale';
 import { useFoliaSync } from './useFoliaSync';
 import { useLiteBeatFx } from './useLiteBeatFx';
+import { installAndroidBack, useAndroidBack } from './androidBack';
 import { setSpectrumLink } from './spectrum';
 import { usePlayerBottomBarPositioningEntry } from '@/hooks/usePlayerBottomBarPositioningEntry';
 import { useLiteAssets } from './useLiteAssets';
@@ -78,6 +79,8 @@ export default function LiteApp() {
         return () => clearLiteModLive(live as never);
     }, []);
     const [page, setPage] = useState<Page>(START_PAGE);
+    installAndroidBack();
+    useAndroidBack(page === 'player', () => setPage('wall'));
     const promptedUpdateRef = useRef('');
     const [updateDialog, setUpdateDialog] = useState<string | null>(null);
 

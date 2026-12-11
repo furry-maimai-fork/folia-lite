@@ -10,6 +10,7 @@ import { usePreviewClock } from '@/components/visualizer/preview/usePreviewClock
 import { drawLyricStyleChoice } from '@/components/visualizer/random/lyricStyleChoices';
 import { VISUALIZER_REGISTRY, getVisualizerModeLabel } from '@/components/visualizer/registry';
 import { useVisualizerBackgroundConfig } from '@/components/visualizer/useVisualizerBackgroundConfig';
+import { useAndroidBack } from '../app/androidBack';
 import { useVisualizerTunings } from '@/components/visualizer/useVisualizerTunings';
 import { selectDisplayPlayerState, usePlaybackStore } from '@/stores/usePlaybackStore';
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
@@ -27,6 +28,7 @@ type Props = {
 };
 
 export default function LiteVisualizerPicker({ theme, onClose }: Props) {
+    useAndroidBack(true, onClose);
     const { t } = useTranslation();
     const reduced = useKitReducedMotion();
     const mode = useVisualizerSettingsStore(state => state.visualizerMode);

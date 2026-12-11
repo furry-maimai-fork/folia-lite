@@ -8,6 +8,7 @@ import {
     fsCopy, fsDelete, fsExtractMod, fsHasAllFilesAccess, fsInspectModZip, fsList,
     fsRequestAllFilesAccess, fsZipMod, modsPath, type FsEntry, type FsListing,
 } from '../bridge';
+import { useAndroidBack } from '../app/androidBack';
 
 type Side = 'left' | 'right';
 
@@ -26,6 +27,7 @@ const formatSize = (size: number): string => {
 };
 
 export default function LiteFileManager({ onClose }: { onClose: () => void }) {
+    useAndroidBack(true, onClose);
     const root = modsPath();
     const [left, setLeft] = useState<FsListing>(emptyListing(root));
     const [right, setRight] = useState<FsListing>(emptyListing(''));
@@ -324,7 +326,7 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                         <div className="border-b border-[var(--st-line)] px-4 py-3">
                             <div className="truncate text-[12px] font-medium">{menu.entry.name}</div>
                             <div className="mt-0.5 truncate font-mono text-[8px] text-[color:var(--st-t3)]">{menu.entry.path}</div>
-                            {!menu.entry.mod && (
+                            {!menu.entry.mod && !menu.entry.zip && (
                                 <div className="mt-1 text-[9px] text-amber-300">不是有效模组结构，复制/移动会被拒绝</div>
                             )}
                             {menu.entry.zip && (
@@ -334,20 +336,24 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
                             )}
                         </div>
                         <div className="grid grid-cols-2 gap-1 p-2">
-                            <button
-                                type="button"
-                                onClick={() => transfer(false)}
-                                className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
-                            >
-                                <Copy size={15} /> 复制到对面
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => transfer(true)}
-                                className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
-                            >
-                                <MoveRight size={15} /> 移动到对面
-                            </button>
+                            {menu.entry.dir && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => transfer(false)}
+                                        className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
+                                    >
+                                        <Copy size={15} /> 复制到对面
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => transfer(true)}
+                                        className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-[11px] hover:bg-[var(--st-fill)]"
+                                    >
+                                        <MoveRight size={15} /> 移动到对面
+                                    </button>
+                                </>
+                            )}
                             {menu.entry.mod && (
                                 <button
                                     type="button"

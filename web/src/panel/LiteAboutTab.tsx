@@ -6,6 +6,7 @@ import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { GroupLine } from '@/components/panelTab/shell/GroupLine';
 import { checkForUpdate, copyText, openDownloadPage, openUrl } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
+import { useAndroidBack } from '../app/androidBack';
 
 // src/panel/LiteAboutTab.tsx
 // 面板的「关于」页：版本、这个版本的仓库地址、QQ 群号。仓库点图标用系统浏览器打开，
@@ -28,6 +29,7 @@ type GroupInfo = {
 };
 
 function GroupJoinModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+    useAndroidBack(open, onClose);
     const [groups, setGroups] = useState<GroupInfo[]>([]);
     const [selectedId, setSelectedId] = useState('');
     const [loading, setLoading] = useState(false);

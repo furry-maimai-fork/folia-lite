@@ -12,6 +12,7 @@ import LiteSettingsTab from './LiteSettingsTab';
 import LiteLyricsTab from './LiteLyricsTab';
 import LiteAboutTab from './LiteAboutTab';
 import LiteAiTab from './LiteAiTab';
+import { useAndroidBack } from '../app/androidBack';
 import LiteModsTab from './LiteModsTab';
 import LiteQueueTab from './LiteQueueTab';
 import LiteErrorBoundary from './LiteErrorBoundary';
@@ -38,6 +39,7 @@ type Props = {
 
 export default function LitePanel({ model, isOpen, onToggle, onOpenSubtitleSettings, onStartHud, onOpenSleepTimer, onClosePanel, hidePanelHandle = false }: Props) {
     const { t } = useTranslation();
+    useAndroidBack(isOpen, onClosePanel);
     const [tab, setTab] = useState<LitePanelTab>('cover');
     const isCover = tab === 'cover';
 

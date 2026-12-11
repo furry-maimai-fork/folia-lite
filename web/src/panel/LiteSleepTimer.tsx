@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import SleepTimerControl from '@/components/command-palette/SleepTimerControl';
 import { selectSleepTimerSnapshot, useSleepTimerStore } from '@/stores/useSleepTimerStore';
 import type { Theme } from '@/types';
+import { useAndroidBack } from '../app/androidBack';
 
 // src/panel/LiteSleepTimer.tsx
 // 胶囊快捷行的「睡眠定时」按钮打开的原版面板：时长输入、开关和倒计时都在原版 SleepTimerControl 里。
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export default function LiteSleepTimer({ theme, onClose }: Props) {
+    useAndroidBack(true, onClose);
     const sleep = useSleepTimerStore(useShallow(selectSleepTimerSnapshot));
 
     return (

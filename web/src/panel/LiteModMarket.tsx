@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Boxes, RefreshCw } from 'lucide-react';
 import { fetchModMarketCatalog, installMarketMod, listMods, removeMod, type InstalledMod } from '../bridge';
 import { loadLiteMods } from '../app/liteMods';
+import { useAndroidBack } from '../app/androidBack';
 
 type MarketMod = {
     id: string;
@@ -71,6 +72,7 @@ type Props = { onClose: () => void };
 
 /** 独立模组市场页：目录、详情、安装/卸载。 */
 export default function LiteModMarket({ onClose }: Props) {
+    useAndroidBack(true, onClose);
     const [mods, setMods] = useState<MarketMod[]>([]);
     const [apiBlacklist, setApiBlacklist] = useState<Set<string>>(new Set());
     const [installed, setInstalled] = useState<InstalledMod[]>([]);

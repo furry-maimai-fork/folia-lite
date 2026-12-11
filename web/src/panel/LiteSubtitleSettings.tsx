@@ -1,11 +1,13 @@
 import { Captions, X } from 'lucide-react';
 import type { Theme } from '@/types';
 import LiteSubtitleSurface from './LiteSubtitleSurface';
+import { useAndroidBack } from '../app/androidBack';
 
 type Props = { theme: Theme; onClose: () => void };
 
 /** 字幕设置面板：外壳与原版一致，内容使用 Lite 解锁行选项后的原版设置页。 */
 export default function LiteSubtitleSettings({ theme, onClose }: Props) {
+    useAndroidBack(true, onClose);
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl" onClick={onClose}>
             <div

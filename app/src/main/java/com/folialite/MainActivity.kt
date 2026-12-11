@@ -562,11 +562,16 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (::web.isInitialized && web.canGoBack()) {
-            web.goBack()
-        } else {
-            moveTaskToBack(true)
+        if (::web.isInitialized) {
+            web.evaluateJavascript(
+                "(function(){try{return !!(window.__foliaHandleBack&&window.__foliaHandleBack())}catch(e){return false}})()",
+            ) { handled ->
+                if (handled == "true") return@evaluateJavascript
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+            }
+            return
         }
+        moveTaskToBack(true)
     }
 
     /** 全量模式只有指回 B 站的历史项才算「页内后退」，别的（例如 Lite 的本地页）一律不回去。 */
