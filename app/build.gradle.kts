@@ -11,6 +11,23 @@ val localSigning = Properties().apply {
     if (file.exists()) file.reader(Charsets.UTF_8).use { load(it) }
 }
 
+val appVersionName = providers.gradleProperty("versionName").orNull ?: "2.0.0"
+
+/**
+ * 版本序列直接由语义版本算出：major * 10000 + minor * 100 + patch。
+ * 2.0.0 -> 20000，1.3.4 -> 10304。
+ * 不再使用 Actions run number 或手写 versionCode。
+ */
+fun versionCodeFromName(name: String): Int {
+    val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""").find(name)
+        ?: error("versionName 必须是 major.minor.patch：$name")
+    val (major, minor, patch) = match.destructured
+    return major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()
+}
+
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+    ?: versionCodeFromName(appVersionName)
+
 android {
     namespace = "com.folialite"
     compileSdk = 36
@@ -20,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // 鏈湴榛樿锛汣I 鐢?-PversionName=... -PversionCode=... 浠?release tag 娉ㄥ叆銆?
-        versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 230
-        versionName = providers.gradleProperty("versionName").orNull ?: "2.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         buildConfigField(
             "String",
             "UPDATE_REPO",

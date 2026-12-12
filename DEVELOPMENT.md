@@ -73,20 +73,38 @@ versionName / versionCode 相同
 
 ### 3.3 版本号
 
-默认版本在 `app/build.gradle.kts` 的 `defaultConfig`：
+`versionName` 使用 `major.minor.patch`。`versionCode` 不再手写，也不再用
+GitHub Actions 的 run number，而是直接从 `versionName` 计算：
+
+```text
+versionCode = major * 10000 + minor * 100 + patch
+```
+
+示例：
+
+```text
+2.0.0 -> 20000
+1.3.4 -> 10304
+1.4.0 -> 10400
+```
+
+`app/build.gradle.kts` 的默认值为：
 
 ```kotlin
-versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 230
 versionName = providers.gradleProperty("versionName").orNull ?: "2.0.0"
+versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+    ?: versionCodeFromName(appVersionName)
 ```
 
-本地构建可以显式传：
+只传 `versionName` 即可，`versionCode` 会自动算出：
 
 ```bash
-./gradlew :app:assembleRelease -PversionName=2.0.0 -PversionCode=230
+./gradlew :app:assembleRelease -PversionName=2.0.0
 ```
 
-小版本发布必须同时递增 `versionName` 和 `versionCode`。
+如果有特殊需要，仍可用 `-PversionCode=...` 覆盖；常规发布不要覆盖。
+
+`versionName` 必须是三段数字；`2.0`、`2.0.0-beta` 这类值不能直接用于发布，先把预发布后缀去掉。
 
 ## 4. 设置与持久化
 
@@ -268,8 +286,8 @@ Folia-Lite-Gecko-<version>-arm64.apk
 ### 8.2 生成发布包
 
 ```bash
-./gradlew :app:assembleRelease -PversionName=<version> -PversionCode=<code>
-./gradlew :app:assembleGeckoRelease -PversionName=<version> -PversionCode=<code>
+./gradlew :app:assembleRelease -PversionName=<major.minor.patch>
+./gradlew :app:assembleGeckoRelease -PversionName=<major.minor.patch>
 ```
 
 复制并命名：

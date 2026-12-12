@@ -19,7 +19,7 @@ app stays on `master`.
 ## Build
 
 ```bash
-./gradlew :app:assembleDebug -PversionName=1.2.3 -PversionCode=212
+./gradlew :app:assembleDebug -PversionName=1.2.3
 ```
 
 Artifacts:

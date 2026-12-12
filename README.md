@@ -55,7 +55,7 @@ npm run build        # 输出到 ../app/src/main/assets/webui
 `.github/workflows/android.yml` 会在 push 到 `master`、推送 `v*` tag 或手动触发时构建 APK：
 - `master` / 手动：生成 APK 并上传 Actions artifact；
 - `v*` tag：构建签名 APK，并用 `softprops/action-gh-release` 发布 GitHub Release；
-- 版本名取 tag（`v1.0.3` → `1.0.3`），versionCode 取 Actions run number，再传给 Gradle。
+- 版本名取 tag（`v2.0.0` → `2.0.0`）；versionCode 直接由版本名计算：`major * 10000 + minor * 100 + patch`，即 `2.0.0 → 20000`。
 
 需要在仓库 Secrets 里配置：
 
