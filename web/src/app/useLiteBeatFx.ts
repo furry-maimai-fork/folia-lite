@@ -283,9 +283,23 @@ export function useLiteBeatFx(model: LiteModel): void {
             frame = requestAnimationFrame(tick);
             const raw = nativeBridge()?.beatPosition?.();
             const positionMs = typeof raw === 'number' ? raw : Number(raw);
+            const seconds = Number.isFinite(positionMs) && positionMs >= 0 ? positionMs / 1000 : null;
+            // The private base used by some builds has no beatFxLive music
+            // signals; keep the same MotionValues fed from the native
+            // envelopes so smart-beat styles still animate.
+            const envelope = getMusicEnvelope(currentKey);
+            const sample = (values?: Float32Array) => {
+                if (!envelope || !values || seconds == null) return 0;
+                const index = Math.min(values.length - 1, Math.max(0, Math.floor(seconds * envelope.fps)));
+                return values[index] ?? 0;
+            };
+            musicVocals.set(sample(envelope?.vocals));
+            musicVoicing.set(sample(envelope?.vocalVoicing));
+            musicBody.set(sample(envelope?.energy));
+            musicSway.set(envelope ? Math.max(0.18, Math.min(1, sample(envelope.energy) * 1.6)) : 1);
             // 暂停时也照常走帧、只是位置传 null：引擎据此把包络衰减到 0、让连续效果休息。
             // 传旧的最后一个位置反而会让它以为还在放。
-            tickBeatFx(null, null, Number.isFinite(positionMs) && positionMs >= 0 ? positionMs / 1000 : null);
+            tickBeatFx(null, null, seconds);
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
