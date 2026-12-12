@@ -1,4 +1,4 @@
-﻿import { existsSync } from 'fs';
+import { existsSync } from 'fs';
 import path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
@@ -136,7 +136,7 @@ export default defineConfig({
             transform(code: string, id: string) {
                 const file = id.replace(/\\/g, '/');
                 if (file.endsWith('utils/lyrics/lyricSources.ts')) {
-                    if (code.includes('__liteLyricSourceCompat')) return null;
+                    if (code.includes('__liteLyricSourceCompat') || code.includes('export const registerLyricSource')) return null;
                     return {
                         code: code
                             + '\n\n// __liteLyricSourceCompat：公开基座缺的注册入口。'
@@ -165,7 +165,7 @@ export default defineConfig({
                     };
                 }
                 if (file.endsWith('services/themeCache.ts')) {
-                    if (code.includes('__liteThemeCacheCompat')) return null;
+                    if (code.includes('__liteThemeCacheCompat') || /export\s+(async\s+)?(?:function|const)\s+getCachedThemeStateForSong/.test(code)) return null;
                     return {
                         code: code
                             // 公开基座把生成结果的缓存搬到了云端，没有「按歌曲读本地缓存」这一层。
@@ -182,6 +182,23 @@ export default defineConfig({
         // 模组拿到的分词和原版不一致，中文还会退化成逐字）。
         icuFoliaDataPlugin(),
         commandPinyinPlugin(),
+        {
+            name: 'folia-lite-motion-compat',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/');
+                if (!file.endsWith('stores/motionSignals.ts')) return null;
+                if (code.includes('export const musicBody')) return null;
+                return {
+                    code: code
+                        + '\n\n// __liteMotionCompat: private base without smart-beat signals.'
+                        + '\nexport const musicVocals = motionValue(0);'
+                        + '\nexport const musicBody = motionValue(0);'
+                        + '\nexport const musicSway = motionValue(0);'
+                        + '\nexport const musicVoicing = motionValue(0);\n',
+                    map: null,
+                };
+            },
+        },
         {
             name: 'folia-lite-random-pool-ui',
             transform(code: string, id: string) {
@@ -332,6 +349,7 @@ export default defineConfig({
         dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
         alias: [
             { find: '@folia/folium-source-kit', replacement: path.join(folia, 'packages/folium-source-kit/src/index.ts') },
+            { find: '@/services/analysis/musicEnvelope', replacement: path.join(__dirname, 'src/lite/musicEnvelope.ts') },
             { find: '@', replacement: path.join(folia, 'src') },
         ],
     },
