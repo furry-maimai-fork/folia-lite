@@ -12,6 +12,7 @@ import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore'
 import { audioBands, audioPower } from '@/stores/motionSignals';
 import { useLiteModel } from './useLiteModel';
 import { useFoliaSync } from './useFoliaSync';
+import { useLiteFx } from './useLiteFx';
 import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
@@ -49,6 +50,9 @@ export default function LiteOverlayApp() {
         setVisualizerMode: setRandomVisualizerMode,
     });
     useFoliaSync(model, 'player');
+    // 悬浮窗同样要跑智能动感搬运、频谱联动与预览时钟——以前只有主界面 LiteApp 接了，
+    // 这里漏接导致悬浮窗歌词读不到包络。统一走 useLiteFx，和主界面完全一致。
+    useLiteFx(model);
 
     const mode = useVisualizerSettingsStore(state => state.visualizerMode);
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);

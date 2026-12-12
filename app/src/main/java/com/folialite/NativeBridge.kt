@@ -74,7 +74,7 @@ class NativeBridge(private val activity: MainActivity) {
 
     /** 诊断：当前曲目的节拍表是否就绪、多少拍、有没有鼓点与包络。 */
     @JavascriptInterface
-    fun beatStatus(): String = com.folialite.media.BeatClock.describe()
+    fun beatStatus(): String = com.folialite.media.BeatBridge.status()
 
     /**
      * 已经合并好的拍点事件表（`{"key":…,"events":[{"t":…,"kind":…}]}`）。
@@ -83,7 +83,7 @@ class NativeBridge(private val activity: MainActivity) {
      * 还没加载好回 null，网页过一会儿再取。
      */
     @JavascriptInterface
-    fun beatEvents(): String? = com.folialite.media.BeatClock.eventsJson()
+    fun beatEvents(): String? = com.folialite.media.BeatBridge.events()
 
     /**
      * 鼓点表（`{"key":…,"times":[秒],"strengths":[…],"kinds":[0|1|2|-1]}`）。
@@ -92,7 +92,7 @@ class NativeBridge(private val activity: MainActivity) {
      * 原生已按秒整理好，网页只把它塞给视觉器的鼓点流，不做任何分类计算。
      */
     @JavascriptInterface
-    fun beatDrums(): String? = com.folialite.media.BeatClock.drumsJson()
+    fun beatDrums(): String? = com.folialite.media.BeatBridge.drums()
 
     /**
      * 十八条音乐包络（`{"fps":10,"until":…,"bass":[…],…}`，数值是 0..1000 的整数）。
@@ -102,7 +102,7 @@ class NativeBridge(private val activity: MainActivity) {
      * 网页用 `ingestMusicEnvelope` 写进原版缓存，那些效果就会各自按人声/鼓/低频动起来。
      */
     @JavascriptInterface
-    fun beatEnvelopes(): String? = com.folialite.media.BeatClock.envelopesJson()
+    fun beatEnvelopes(): String? = com.folialite.media.BeatBridge.envelopes()
 
     /**
      * 此刻播放位置（毫秒，`-1` 表示没在放）。
@@ -113,10 +113,7 @@ class NativeBridge(private val activity: MainActivity) {
      * 每帧过一次桥，所以只回整数毫秒，不做字符串格式化。
      */
     @JavascriptInterface
-    fun beatPosition(): Long {
-        val seconds = com.folialite.media.BeatClock.positionSec()
-        return if (seconds < 0) -1L else (seconds * 1000.0).toLong()
-    }
+    fun beatPosition(): Long = com.folialite.media.BeatBridge.positionMs()
 
     /**
      * Folia 实时频谱的一帧（12 段 + 三个标量，0..1000 整数）。
@@ -126,25 +123,7 @@ class NativeBridge(private val activity: MainActivity) {
      * 没联动或没数据回 null，网页按断开处理。40ms 内多块 WebView 共用同一帧（见 FoliaClient）。
      */
     @JavascriptInterface
-    fun foliaSpectrum(): String? {
-        val frame = com.folialite.media.FoliaClient.realtimeSpectrum(activity) ?: return null
-        fun level(value: Float): Int = (value * 1000f).toInt().coerceIn(0, 1000)
-        val out = StringBuilder(192)
-        out.append("{\"bass\":").append(level(frame.bass))
-        out.append(",\"mid\":").append(level(frame.mid))
-        out.append(",\"treble\":").append(level(frame.treble))
-        out.append(",\"rms\":").append(level(frame.rms))
-        out.append(",\"beatEnvelope\":").append(level(frame.beatEnvelope))
-        out.append(",\"sectionLevel\":").append(level(frame.sectionLevel))
-        out.append(",\"beat\":").append(frame.beat)
-        out.append(",\"playing\":").append(frame.playing)
-        out.append(",\"bands\":[")
-        frame.bands.forEachIndexed { index, value ->
-            if (index > 0) out.append(',')
-            out.append(level(value))
-        }
-        return out.append("]}").toString()
-    }
+    fun foliaSpectrum(): String? = com.folialite.media.BeatBridge.foliaSpectrum(activity)
 
     @JavascriptInterface
     fun setKeepScreenOn(enabled: Boolean) {
