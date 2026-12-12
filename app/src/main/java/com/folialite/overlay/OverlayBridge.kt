@@ -11,7 +11,11 @@ import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import org.json.JSONObject
 
-/** 悬浮窗 WebView 只需要读状态和歌词；不挂 Activity，也不做面板/权限操作。 */
+/**
+ * 悬浮窗 / 锁屏 / 妙控窗 WebView 的桥：读状态、歌词，以及智能动感与实时频谱数据。
+ * 不挂 Activity，也不做面板/权限操作——动感/频谱方法与主界面的 NativeBridge 一样，
+ * 都转发到进程级出口 [com.folialite.media.BeatBridge]，保证每块画面读到同一份数据。
+ */
 class OverlayBridge(
     private val context: Context,
     private val onExitLockScreen: (() -> Unit)? = null,
@@ -24,6 +28,33 @@ class OverlayBridge(
 
     @JavascriptInterface
     fun lyric(): String = LyricRepo.docJson()
+
+    // ── 智能动感 / 实时频谱 ──────────────────────────────────────────────
+    // 和主界面 NativeBridge 完全相同的出口；数据都在进程级单例里，桥只是转发。
+
+    /** 诊断：当前曲目的节拍表是否就绪。 */
+    @JavascriptInterface
+    fun beatStatus(): String = com.folialite.media.BeatBridge.status()
+
+    /** 合并好的拍点事件表；没加载好回 null，网页按节奏重试。 */
+    @JavascriptInterface
+    fun beatEvents(): String? = com.folialite.media.BeatBridge.events()
+
+    /** 分类鼓点表（kick / snare / hat）。 */
+    @JavascriptInterface
+    fun beatDrums(): String? = com.folialite.media.BeatBridge.drums()
+
+    /** 十八条语义包络（0..1000 整数）。 */
+    @JavascriptInterface
+    fun beatEnvelopes(): String? = com.folialite.media.BeatBridge.envelopes()
+
+    /** 此刻播放位置（毫秒，-1 表示没在放）。 */
+    @JavascriptInterface
+    fun beatPosition(): Long = com.folialite.media.BeatBridge.positionMs()
+
+    /** Folia 实时频谱的一帧；没联动或没数据回 null。 */
+    @JavascriptInterface
+    fun foliaSpectrum(): String? = com.folialite.media.BeatBridge.foliaSpectrum(context)
 
     @JavascriptInterface
     fun control(action: String, position: Long) {
