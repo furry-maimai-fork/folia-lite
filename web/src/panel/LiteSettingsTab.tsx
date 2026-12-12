@@ -176,6 +176,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [backgroundParamsOpen, setBackgroundParamsOpen] = useState(false);
     const [keepAwake, setKeepAwake] = useState(model.state.keepScreenOn);
     const [foliaLink, setFoliaLinkState] = useState(Boolean(model.state.folia?.switchOn));
+    useEffect(() => {
+        if (!foliaLink) return;
+        // 动感是联动的一部分，打开联动就自动打开；不额外要求用户再找一个开关。
+        setSmartBeatState(true);
+        setPref('smart_beat', true);
+    }, [foliaLink]);
     // 智能动感：开关与强度都存在原生（节拍时钟也在 Kotlin 里跑），这里只是把值回读出来。
     const [smartBeat, setSmartBeatState] = useState(Boolean(model.state.smartBeatEnabled));
     /*

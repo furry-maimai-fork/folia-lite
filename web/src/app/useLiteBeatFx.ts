@@ -84,7 +84,9 @@ const ensureTrack = (key: string) => {
 };
 
 export function useLiteBeatFx(model: LiteModel): void {
-    const enabled = Boolean(model.state.smartBeatEnabled);
+    // 联动开启时直接启用动感，不再要求用户另开一个开关。原生开关关闭时
+    // 仍然可以手动打开；两者取并集。
+    const enabled = Boolean(model.state.smartBeatEnabled) || Boolean(model.state.folia?.switchOn);
     const songKey = model.song?.id ?? '';
     const mode = useVisualizerSettingsStore(state => state.visualizerMode);
     const background = useVisualizerSettingsStore(state => state.visualizerBackgroundMode);
