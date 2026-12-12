@@ -1,4 +1,4 @@
-﻿import { existsSync } from 'fs';
+import { existsSync } from 'fs';
 import path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
@@ -86,21 +86,28 @@ export default defineConfig({
         react(),
         {
             /**
-             * 鼓点模块的 Lite 适配层（见 `src/lite/drumHitsSink.ts`）。
+             * 分析结果写入口的 Lite 适配层（见 `src/lite/drumHitsSink.ts`、`src/lite/vocalEnvelopeSink.ts`）。
              *
-             * 原版只导出 `getDrumHits`，没有写入口；Lite 的鼓点来自 Folia 原生侧，
-             * 必须能写进去。与其在构建时用正则往上游源码里塞函数，不如把这一个模块
-             * 指到 Lite 自己的文件——上游按原样 import，多出来的只是 Lite 的一个 Map。
+             * 原版这两个模块只导出读口（`getDrumHits` / `getVocalEnvelope`），写入靠它自己的
+             * 分轨流程；Lite 的音频在原生侧，鼓点和人声包络来自 Folia，必须能写进去。
+             * 与其在构建时用正则往上游源码里塞函数，不如把这一个模块指到 Lite 自己的文件
+             * ——上游按原样 import，多出来的只是 Lite 的一个 Map。
              *
              * 认的是「解析前的说明符」，所以 `@/services/...` 和 `../../services/...`
              * 都会命中；带 `?upstream` 的那条（适配层自己引原文件）放行。
              */
-            name: 'lite-drum-hits-adapter',
+            name: 'lite-analysis-sinks',
             enforce: 'pre',
             resolveId(source) {
                 if (source.includes('?upstream')) return null;
-                if (!/(^|\/)services\/analysis\/drumHits$/.test(source)) return null;
-                return path.join(__dirname, 'src/lite/drumHitsSink.ts');
+                const sinks: Array<[RegExp, string]> = [
+                    [/(^|\/)services\/analysis\/drumHits$/, 'drumHitsSink.ts'],
+                    [/(^|\/)services\/analysis\/vocalEnvelope$/, 'vocalEnvelopeSink.ts'],
+                ];
+                for (const [pattern, file] of sinks) {
+                    if (pattern.test(source)) return path.join(__dirname, 'src/lite', file);
+                }
+                return null;
             },
         },
         /**
@@ -136,7 +143,7 @@ export default defineConfig({
             transform(code: string, id: string) {
                 const file = id.replace(/\\/g, '/');
                 if (file.endsWith('utils/lyrics/lyricSources.ts')) {
-                    if (code.includes('__liteLyricSourceCompat')) return null;
+                    if (code.includes('__liteLyricSourceCompat') || code.includes('export const registerLyricSource')) return null;
                     return {
                         code: code
                             + '\n\n// __liteLyricSourceCompat：公开基座缺的注册入口。'
@@ -165,7 +172,7 @@ export default defineConfig({
                     };
                 }
                 if (file.endsWith('services/themeCache.ts')) {
-                    if (code.includes('__liteThemeCacheCompat')) return null;
+                    if (code.includes('__liteThemeCacheCompat') || /export\s+(async\s+)?(?:function|const)\s+getCachedThemeStateForSong/.test(code)) return null;
                     return {
                         code: code
                             // 公开基座把生成结果的缓存搬到了云端，没有「按歌曲读本地缓存」这一层。
@@ -182,6 +189,67 @@ export default defineConfig({
         // 模组拿到的分词和原版不一致，中文还会退化成逐字）。
         icuFoliaDataPlugin(),
         commandPinyinPlugin(),
+        {
+            /**
+             * 把原生播放位置接进原版节拍时钟（上游 `tickBeatFx` 只认 `<audio>` 元素）。
+             *
+             * **必须 `enforce: 'pre'`。** Vite 8 的普通 transform 拿到的是已经剥掉类型标注的
+             * JS（`(audioElement, context) =>` 变成 `(e, t) =>`），这里的两条替换都按带标注的
+             * TS 写，在那一层永远匹配不到；以前匹配不到就 `return null`，构建照常成功，
+             * 补丁静默失效。Lite 的 WebView 里没有 `<audio>`，第三个参数被忽略后
+             * `heardTime` 恒为 `null`：拍点一次都不触发，`beatImpact` / `downbeatImpact`
+             * 永远是 0——表现就是「Folia 的动感数据都拿到了，歌词画面完全不动」。
+             *
+             * `enforce: 'pre'` 让我们看到原始 TS；两条替换任何一条不命中都让构建失败，
+             * 不把问题留到运行时（上游以后内建了 positionSec 时第一条会自然跳过）。
+             */
+            name: 'folia-lite-beat-position-compat',
+            enforce: 'pre',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/');
+                if (!file.endsWith('services/beatFx/beatFxLive.ts')) return null;
+                if (code.includes('positionSec?: number | null')) return null;
+                const signature = 'export const tickBeatFx = (audioElement: HTMLMediaElement | null, context: BaseAudioContext | null | undefined) =>';
+                if (!code.includes(signature)) {
+                    throw new Error(
+                        '[lite-patch] beatFxLive.ts: tickBeatFx 的签名变了，`folia-lite-beat-position-compat` 匹配不到。' +
+                        '更新 web/vite.config.ts 里的签名，否则智能动感拿不到播放位置。',
+                    );
+                }
+                const next = code.replace(
+                    signature,
+                    'export const tickBeatFx = (audioElement: HTMLMediaElement | null, context: BaseAudioContext | null | undefined, positionSec?: number | null) =>',
+                );
+                const patched = next.replace(
+                    /let heardTime: number \| null = null;\s*if \(audioElement && !audioElement\.paused && !audioElement\.ended\) \{/,
+                    'let heardTime: number | null = positionSec != null && Number.isFinite(positionSec) ? positionSec : null;\n    if (heardTime === null && audioElement && !audioElement.paused && !audioElement.ended) {',
+                );
+                if (patched === next) {
+                    throw new Error(
+                        '[lite-patch] beatFxLive.ts: `let heardTime ... audioElement.paused` 这段变了，' +
+                        '播放位置补丁没有落进去。更新 web/vite.config.ts。',
+                    );
+                }
+                return { code: patched, map: null };
+            },
+        },
+        {
+            name: 'folia-lite-motion-compat',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/');
+                if (!file.endsWith('stores/motionSignals.ts')) return null;
+                if (code.includes('export const musicBody')) return null;
+                return {
+                    code: code
+                        + '\n\n// __liteMotionCompat: private base without smart-beat signals.'
+                        + '\nexport const musicVocals = motionValue(0);'
+                        + '\nexport const musicBody = motionValue(0);'
+                        + '\nexport const musicSway = motionValue(0);'
+                        + '\nexport const musicVoicing = motionValue(0);\n',
+                    map: null,
+                };
+            },
+        },
         {
             name: 'folia-lite-random-pool-ui',
             transform(code: string, id: string) {
@@ -332,6 +400,7 @@ export default defineConfig({
         dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
         alias: [
             { find: '@folia/folium-source-kit', replacement: path.join(folia, 'packages/folium-source-kit/src/index.ts') },
+            { find: '@/services/analysis/musicEnvelope', replacement: path.join(__dirname, 'src/lite/musicEnvelope.ts') },
             { find: '@', replacement: path.join(folia, 'src') },
         ],
     },
