@@ -79,7 +79,8 @@ export default function LiteAiTab({ controller, model }: Props) {
                     AI 主题
                 </div>
                 <div className="mt-1 text-[11px] leading-5 text-[color:var(--st-t2)]">
-                    复制提示词给 AI，把返回的 JSON 粘回来即可生成并立即应用；主题按歌曲缓存，悬浮窗共用同一份缓存。
+                    打开主题乐园：亮暗两套配色、名称与描述、关键词色都能直接改；AI 页可以复制提示词、把返回的 JSON 粘回来。
+                    主题按歌曲缓存，悬浮窗共用同一份缓存。
                 </div>
                 <button
                     type="button"
@@ -87,7 +88,7 @@ export default function LiteAiTab({ controller, model }: Props) {
                     className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--st-accent)] text-[13px] font-medium text-[color:var(--st-on-accent)] active:scale-[0.99]"
                 >
                     <Wand2 size={15} />
-                    打开 AI 主题编辑器
+                    打开主题乐园
                 </button>
                 <div className="mt-2 flex gap-2">
                     <button

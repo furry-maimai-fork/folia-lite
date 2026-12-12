@@ -21,6 +21,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -152,6 +153,20 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instance = this
+        /*
+         * 系统返回必须挂在 OnBackPressedDispatcher 上。
+         *
+         * targetSdk 36 在 Android 15+ 默认开启预测性返回，平台只认 OnBackInvokedCallback：
+         * 只重写 onBackPressed() 的话它一次都不会被调用，返回键退化成「结束 Activity」，
+         * 再被系统丢到后台——表现就是「按返回直接最小化」，JS 的 __foliaHandleBack
+         * （面板 / 弹窗 / 播放页 → 电台墙）整条链一次都收不到。
+         * dispatcher 在旧系统上照样走 onBackPressed，所以这里是唯一的入口。
+         */
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleSystemBack()
+            }
+        })
         applyForceLandscape()
         applySystemBars()
         window.statusBarColor = Color.TRANSPARENT
@@ -549,9 +564,15 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** 系统返回：播放页压过历史记录就回电台墙；已经在墙上就退到后台。 */
+    /** 系统返回：先让网页里打开的层（面板/弹窗）消费，再退页；都到头了才退到后台。 */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        // targetSdk 36 + Android 15 起平台走 OnBackPressedDispatcher（见 onCreate），
+        // 这个重写只剩旧系统的兜底和代码里主动调用的路径。
+        handleSystemBack()
+    }
+
+    private fun handleSystemBack() {
         if (fullMode) {
             // 全量模式没有回 Lite 的路：能退就退 Toy 页自己的历史，退到头就退到后台。
             if (fullModeCanGoBack()) {

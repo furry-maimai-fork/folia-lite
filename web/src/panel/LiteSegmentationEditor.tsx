@@ -17,6 +17,7 @@ import {
 } from '@/stores/useLyricSegmentationStore';
 import { setStatusMessage } from '@/stores/useStatusMessageStore';
 import type { LiteModel } from '../app/useLiteModel';
+import { useAndroidBack } from '../app/androidBack';
 
 const SurfaceView = lazy(() => import('@/components/command-palette/surfaces/LyricSegmentationSurfaceView'));
 
@@ -31,6 +32,7 @@ type Props = {
 };
 
 export default function LiteSegmentationEditor({ model, theme, onClose }: Props) {
+    useAndroidBack(true, onClose);
     const { t } = useTranslation();
     const record = useLyricSegmentationStore(state => state.record);
     const [importText, setImportText] = useState('');

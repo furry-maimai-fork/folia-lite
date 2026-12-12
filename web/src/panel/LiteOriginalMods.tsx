@@ -2,6 +2,7 @@ import React, { Component, useEffect, useState, type ReactNode } from 'react';
 import LiteModMarket from './LiteModMarket';
 import { loadLiteMods } from '../app/liteMods';
 import { fetchModMarketCatalog, fetchModMarketReadme, installMarketMod, listMods, modsPath, openModsFolder, removeMod, setModEnabled } from '../bridge';
+import { useAndroidBack } from '../app/androidBack';
 
 /** 用原版 ModsWindow + 一个只覆盖本页生命周期的 electron.mods 桥。 */
 const runtime = (mods: ReturnType<typeof listMods>) => mods.map(mod => ({
@@ -85,6 +86,8 @@ class ModsErrorBoundary extends Component<{ children: ReactNode; fallback: React
 }
 
 export default function LiteOriginalMods({ theme, onClose }: Props) {
+    // 原版模组窗口整页盖住播放页：返回键先关它。
+    useAndroidBack(true, onClose);
     const [ModsWindow, setModsWindow] = useState<React.ComponentType<{ isDaylight: boolean; theme: never; onClose: () => void }> | null>(null);
     const [failed, setFailed] = useState(false);
     const previous = (window as unknown as { electron?: unknown }).electron;

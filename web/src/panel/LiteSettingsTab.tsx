@@ -919,19 +919,27 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             envelope?: boolean;
                             frames?: number;
                             until?: number;
-                            vocals?: number;
-                            body?: number;
-                            sway?: number;
+                            clock?: boolean;
+                            live?: boolean;
+                            liveEnvelope?: number;
+                            pulse?: number;
+                            section?: number;
                         };
+                        // 画面真正读的是拍点包络（pulse）。它是谁给的，决定了「没效果」该往哪查：
+                        // 有 Folia 拍点表 → 数据齐了；只有实时帧 → 这首还没分析、走兜底；
+                        // 两样都没有 → 联动断了或没在放。
+                        const source = data.clock
+                            ? `Folia 拍点表 ${data.frames ?? 0} 帧 / ${Math.round(data.until ?? 0)} 秒`
+                            : data.live
+                                ? `实时包络兜底 · 能量 ${data.liveEnvelope ?? 0}`
+                                : '没有动感数据（Folia 未连接或没在播放）';
+                        const section = data.section !== undefined && data.section >= 0
+                            ? ` · 段落 ${Math.round(data.section * 100)}%`
+                            : '';
                         return (
-                            <PanelRow
-                                label="动感自检"
-                                hint={data.envelope
-                                    ? `曲线 ${data.frames ?? 0} 帧 · 覆盖 ${Math.round(data.until ?? 0)} 秒；三个值会随音乐变化`
-                                    : '原生没有给出包络：这首还没有可用的分析数据'}
-                            >
+                            <PanelRow label="动感自检" hint={`${source}${section}`}>
                                 <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
-                                    {`声 ${data.vocals ?? 0} · 体 ${data.body ?? 0} · 摆 ${data.sway ?? 0}`}
+                                    {`脉冲 ${data.pulse ?? 0}`}
                                 </span>
                             </PanelRow>
                         );

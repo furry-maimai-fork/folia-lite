@@ -4,14 +4,18 @@ import { liveBeatEffectStrength, liveBeatEffects } from '@/components/visualizer
 import { beatEffectPartId, resolveBeatEffectPartStrength, resolveBeatEffectSetting } from '@/services/beatFx/beatEffects';
 import {
     beginBeatFxTrack,
+    isBeatFxReady,
     setBeatFxEvents,
     setBeatFxIntensities,
     setBeatFxLiveEffects,
+    stopBeatFx,
     tickBeatFx,
 } from '@/services/beatFx/beatFxLive';
 import { ingestMusicEnvelope, getMusicEnvelope, MUSIC_ENVELOPE_KINDS, type MusicEnvelopeKind } from '@/services/analysis/musicEnvelope';
-import { musicBody, musicSway, musicVocals, musicVoicing } from '@/stores/motionSignals';
+import { beatImpact, downbeatImpact, musicBody, musicSway, musicVocals, musicVoicing } from '@/stores/motionSignals';
 import { __liteDropDrumHits, __litePutDrumHits } from '@/services/analysis/drumHits';
+import { __liteDropVocalEnvelope, __litePutVocalEnvelope, getVocalEnvelope, vocalEnvelopeFromLevels } from '@/services/analysis/vocalEnvelope';
+import { readLiveBeatFrame } from './liveBeatFrame';
 import type { BeatFxEvent } from '@/services/beatFx/clock';
 import type { LiteModel } from './useLiteModel';
 
@@ -67,6 +71,15 @@ const nativeBridge = (): NativeBeatBridge | undefined =>
  */
 const RETRY_MS = [120, 350, 800, 1600, 2600, 4000];
 
+/**
+ * 段落增益的下限：前奏/尾奏的拍点按 75% 打，副歌按 100%。
+ *
+ * 原版没有「段落亮度」这条信号（`folia-major` 里搜不到 sectionLevel），唯一能被所有
+ * 样式读到的就是拍点包络；所以段落信息只在这里做**轻微**的强弱缩放，不做整体提亮，
+ * 免得和频谱的 rms 抢同一条 `audioPower`。段落没分析出来（-1）时按 1 处理。
+ */
+const SECTION_GAIN_FLOOR = 0.75;
+
 /*
  * 当前已经告诉表现层的曲目键。
  *
@@ -103,6 +116,8 @@ export function useLiteBeatFx(model: LiteModel): void {
     // 已经切过曲的 key：`beatReady` 变化会让 effect 重跑，但那次只是「数据到了」，
     // 不是换曲，不能重置曲目（`beginBeatFxTrack` 会清空刚装上的事件表）。
     const switchedRef = useRef('');
+    /** 当前画面上吃拍点的那个效果的强度；实时帧兜底时也要乘同一份。 */
+    const beatIntensityRef = useRef(0);
 
     // 0) 让原版 store 的「智能动感模式」跟着原生开关走。
     //    视觉器判断「这个效果现在播不播」读的是 smartBeat.mode（off 时 liveBeatEffects 直接为空），
@@ -118,6 +133,7 @@ export function useLiteBeatFx(model: LiteModel): void {
         if (!enabled) {
             setBeatFxLiveEffects({});
             setBeatFxIntensities(0, 0);
+            beatIntensityRef.current = 0;
             return;
         }
         const state = useVisualizerSettingsStore.getState();
@@ -134,6 +150,7 @@ export function useLiteBeatFx(model: LiteModel): void {
         // 连续效果（整个画面随拍呼吸）的强度：与原版一样取当前画面上第一个吃拍点的效果。
         const strength = liveBeatEffectStrength(clock, 'beats');
         setBeatFxIntensities(strength, strength);
+        beatIntensityRef.current = strength;
     }, [enabled, effectKey, mode, background]);
 
     // 2) 换曲：拍点事件表。原生还没加载好就按节奏重试。
@@ -223,13 +240,14 @@ export function useLiteBeatFx(model: LiteModel): void {
         };
     }, [enabled, songKey, model.state.beatReady]);
 
-    // 2c) 每个歌词样式特有的动感：十八条音乐包络。
+    // 2c) 每个歌词样式特有的动感：十八条音乐包络 + 人声包络。
     //     原版靠本机分轨算；Lite 的音频不在 WebView 里，由原生用 Folia 的人声能量 +
     //     分类鼓点合成一份近似曲线，这里只负责写进原版缓存。
     useEffect(() => {
         if (!enabled || !songKey) return undefined;
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
+        let installedVocal: string | null = null;
         const apply = (attempt: number) => {
             if (cancelled) return;
             const raw = nativeBridge()?.beatEnvelopes?.();
@@ -264,11 +282,27 @@ export function useLiteBeatFx(model: LiteModel): void {
              * 那就必须真的覆盖掉旧值。`until` 由上游按 first-write 保留，正好不会被改写。
              */
             ingestMusicEnvelope(key, { fps, fromSec: 0, untilSec: until, ...curves }, { refine: true });
+            /*
+             * 十八条曲线里，这个基座真正有人读的只有两条路：
+             *   · kick/snare/hat → 鼓点流（走 2b，已经是独立的一条）；
+             *   · 人声能量 → 雾笺「疏雨轻车」的雨点（`vocalEnvelope.ts` 的 50fps dB 曲线）。
+             * 其余十六条（harmony/pad/brightness…）在 folia-major 0.8.2 里没有消费者，
+             * 留着等上游接；真正会动的是人声这一条，所以在这里转成原版要的形状。
+             */
+            const vocals = curves.vocals;
+            if (vocals?.length) {
+                const vocalEnvelope = vocalEnvelopeFromLevels(vocals, fps, until);
+                if (vocalEnvelope) {
+                    __litePutVocalEnvelope(key, vocalEnvelope);
+                    installedVocal = key;
+                }
+            }
         };
         apply(0);
         return () => {
             cancelled = true;
             if (timer) clearTimeout(timer);
+            if (installedVocal) __liteDropVocalEnvelope(installedVocal);
         };
     }, [enabled, songKey, model.state.beatReady]);
 
@@ -277,9 +311,31 @@ export function useLiteBeatFx(model: LiteModel): void {
         if (!enabled) {
             currentKey = null;
             beginBeatFxTrack(null);
+            stopBeatFx();
             (window as unknown as { __liteBeatFxDebug?: unknown }).__liteBeatFxDebug = null;
             return undefined;
         }
+        /**
+         * 实时帧那一路：拍包络 + 段落亮度。
+         *
+         * 拍点表（Folia 的离线分析）在的时候以它为准——那是逐拍的真实检测，比实时 DSP
+         * 的包络准。表还没到（这首没分析/没匹配上）时，用实时包络兜底，画面至少跟着
+         * 耳朵听到的声音跳，而不是整块静止。段落亮度只做轻微强弱（见 SECTION_GAIN_FLOOR）。
+         */
+        const applyLiveBeat = () => {
+            const live = readLiveBeatFrame();
+            const section = live.sectionLevel >= 0 ? live.sectionLevel : 1;
+            const gain = SECTION_GAIN_FLOOR + (1 - SECTION_GAIN_FLOOR) * section;
+            if (isBeatFxReady()) {
+                // 时钟这一帧刚写过包络，这里只叠段落增益，不重新起一条。
+                if (gain < 1) beatImpact.set(beatImpact.get() * gain);
+                return;
+            }
+            if (live.at === 0) return; // 没有实时帧（没联动 / 停播）：保持时钟衰减出来的 0。
+            const pulse = Math.max(live.envelope, live.beat ? 1 : 0);
+            beatImpact.set(pulse * gain * beatIntensityRef.current);
+            downbeatImpact.set(0);
+        };
         let frame = 0;
         const tick = () => {
             frame = requestAnimationFrame(tick);
@@ -302,6 +358,7 @@ export function useLiteBeatFx(model: LiteModel): void {
             // 暂停时也照常走帧、只是位置传 null：引擎据此把包络衰减到 0、让连续效果休息。
             // 传旧的最后一个位置反而会让它以为还在放。
             tickBeatFx(null, null, seconds);
+            applyLiveBeat();
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
@@ -313,6 +370,8 @@ export function useLiteBeatFx(model: LiteModel): void {
         if (!enabled) return undefined;
         const timer = setInterval(() => {
             const envelope = getMusicEnvelope(currentKey);
+            const live = readLiveBeatFrame();
+            const vocalEnvelope = getVocalEnvelope(currentKey);
             (window as unknown as { __liteBeatFxDebug?: unknown }).__liteBeatFxDebug = {
                 key: currentKey ?? '',
                 envelope: Boolean(envelope),
@@ -322,6 +381,18 @@ export function useLiteBeatFx(model: LiteModel): void {
                 body: Number(musicBody.get().toFixed(3)),
                 sway: Number(musicSway.get().toFixed(3)),
                 voicing: Number(musicVoicing.get().toFixed(3)),
+                /** 有 Folia 的拍点表（时钟在推）。 */
+                clock: isBeatFxReady(),
+                /** 拍点包络当前值（已乘效果强度）——它才是画面真正读的那一份。 */
+                pulse: Number(beatImpact.get().toFixed(3)),
+                /** 实时帧的拍包络/段落亮度（-1 = 没做段落分析）。 */
+                live: live.at > 0,
+                liveEnvelope: Number(live.envelope.toFixed(3)),
+                section: Number(live.sectionLevel.toFixed(3)),
+                /** 人声包络在不在：雾笺「疏雨轻车」的雨点靠它。 */
+                vocal: Boolean(vocalEnvelope),
+                vocalTop: Number((vocalEnvelope?.top ?? 0).toFixed(1)),
+                vocalOnsets: vocalEnvelope?.onsets.length ?? 0,
             };
         }, 1000);
         return () => clearInterval(timer);

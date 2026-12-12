@@ -5,6 +5,7 @@ import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore'
 import type { Theme } from '@/types';
 import { clearNativeFont, pickNativeFont } from '../bridge';
 import { applyNativeFont, removeNativeFont } from '../app/nativeFont';
+import { useAndroidBack } from '../app/androidBack';
 
 type Props = {
     onClose: () => void;
@@ -18,6 +19,7 @@ const STYLES: { value: Theme['fontStyle']; label: string }[] = [
 
 // 原版歌词字体的精简入口：内置字体样式 + 上传自定义字体文件。
 export default function LiteFontSettings({ onClose }: Props) {
+    useAndroidBack(true, onClose);
     const fontStyle = useTypographySettingsStore(state => state.lyricsFontStyle);
     const customFont = useTypographySettingsStore(state => state.lyricsCustomFont);
     const setFontStyle = useTypographySettingsStore(state => state.handleSetLyricsFontStyle);

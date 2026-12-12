@@ -6,6 +6,7 @@ import {
     useSpectrumSettings,
     type SpectrumSource,
 } from '../app/spectrum';
+import { useAndroidBack } from '../app/androidBack';
 
 // src/panel/LiteSpectrumSettings.tsx
 // 频谱设置：开关 + 四种来源（音频文件 / 麦克风 / 系统音频 / 内置模拟）。
@@ -18,6 +19,7 @@ const SOURCES: Array<{ value: SpectrumSource; label: string; icon: typeof Activi
 ];
 
 export default function LiteSpectrumSettings({ onClose }: { onClose: () => void }) {
+    useAndroidBack(true, onClose);
     const { settings, state, message, linked } = useSpectrumSettings();
 
     const choose = (source: SpectrumSource) => {

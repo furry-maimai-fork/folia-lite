@@ -42,13 +42,16 @@ object BeatBridge {
     fun foliaSpectrum(context: Context): String? {
         val frame = FoliaClient.realtimeSpectrum(context) ?: return null
         fun level(value: Float): Int = (value * 1000f).toInt().coerceIn(0, 1000)
+        // 段落亮度用 -1 表示「这首还没做段落分析」。不能走 level()：它会把 -1 夹成 0，
+        // 网页就分不清「还没分析」和「这一段最暗」了。
+        fun section(value: Float): Int = if (value < 0f) -1 else (value * 1000f).toInt().coerceIn(0, 1000)
         val out = StringBuilder(192)
         out.append("{\"bass\":").append(level(frame.bass))
         out.append(",\"mid\":").append(level(frame.mid))
         out.append(",\"treble\":").append(level(frame.treble))
         out.append(",\"rms\":").append(level(frame.rms))
         out.append(",\"beatEnvelope\":").append(level(frame.beatEnvelope))
-        out.append(",\"sectionLevel\":").append(level(frame.sectionLevel))
+        out.append(",\"sectionLevel\":").append(section(frame.sectionLevel))
         out.append(",\"beat\":").append(frame.beat)
         out.append(",\"playing\":").append(frame.playing)
         out.append(",\"bands\":[")

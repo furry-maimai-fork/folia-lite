@@ -27,7 +27,7 @@ import LitePermissionGate from './LitePermissionGate';
 import LiteStatusToast from './LiteStatusToast';
 import LiteUpdateDialog from './LiteUpdateDialog';
 import LiteRemotePage from '../pages/LiteRemotePage';
-import ThemeQuickEditorHost from '@/components/panelTab/ThemeQuickEditor';
+import LiteThemeEditorHost from '../panel/LiteThemeEditorHost';
 import LiteWallPage from '../pages/LiteWallPage';
 import LitePlayerPage from '../pages/LitePlayerPage';
 import LiteLyricMatch from '../panel/LiteLyricMatch';
@@ -290,7 +290,7 @@ export default function LiteApp() {
                     onIgnore={ignoreCurrentUpdate}
                 />
             )}
-            <ThemeQuickEditorHost
+            <LiteThemeEditorHost
                 onSaveAiTheme={model.themeController.saveAiTheme}
                 onSaveCustomTheme={model.themeController.saveCustomTheme}
             />

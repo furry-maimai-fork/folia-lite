@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import builtinSpectrumUrl from '../assets/builtinSpectrum.bin?url';
 import { audioBands, audioPower } from '@/stores/motionSignals';
+import { clearLiveBeatFrame, putLiveBeatFrame } from './liveBeatFrame';
 import {
     getSpectrumSettings as bridgeGetSpectrumSettings,
     pickSpectrumAudio as bridgePickSpectrumAudio,
@@ -141,15 +142,32 @@ const clearFolia = () => {
     if (foliaTimer !== undefined) window.clearInterval(foliaTimer);
     foliaTimer = undefined;
     foliaMisses = 0;
+    // 断连/停播后别让智能动感继续拿最后一帧跳舞。
+    clearLiveBeatFrame();
 };
 
 const applyFoliaFrame = (raw: string) => {
     const frame = JSON.parse(raw) as {
         bass?: number; mid?: number; treble?: number; rms?: number;
         bands?: number[];
+        beatEnvelope?: number; sectionLevel?: number; beat?: boolean;
     };
     const bands = Array.isArray(frame.bands) ? frame.bands : [];
     if (bands.length === 0 && frame.rms === undefined) return;
+    /*
+     * 动感那两路也在这里落地。
+     *
+     * Folia 的 DSP 旁路除了 12 段频谱还给了「这一拍走到哪了」（0..1 的连续包络）和
+     * 「这一段多满」（段落亮度，-1 = 还没做段落分析）。原版没有对应信号，频谱模块以前
+     * 只取 bands/rms，把这两样直接丢了——而那才是跟着耳朵听到的声音走的动感数据。
+     * 写进 liveBeatFrame，歌曲没有 Folia 拍点表时由智能动感兜底。
+     */
+    putLiveBeatFrame({
+        envelope: (frame.beatEnvelope ?? 0) / 1000,
+        // 原生用 -1 表示「这首还没做段落分析」，别当成「最暗」。
+        sectionLevel: frame.sectionLevel === undefined || frame.sectionLevel < 0 ? -1 : frame.sectionLevel / 1000,
+        beat: Boolean(frame.beat),
+    });
     const n = (value: number | undefined) => Math.min(255, Math.max(0,
         Math.round((value ?? 0) / 1000 * 255 * Math.min(3, Math.max(0.5, settings.gain || 1))),
     ));

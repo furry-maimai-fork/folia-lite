@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { getAppFilter, listInstalledApps, setAppFilter } from '../bridge';
+import { useAndroidBack } from '../app/androidBack';
 
 type Props = {
     kind: 'overlay' | 'remote';
@@ -10,6 +11,8 @@ type Props = {
 
 /** 悬浮窗/妙控窗的“仅在指定应用显示”应用选择器。 */
 export default function LiteAppFilter({ kind, title, onClose }: Props) {
+    // 盖住整页的选择器：返回键先关它，不要落到原生那边退页/退后台。
+    useAndroidBack(true, onClose);
     const [apps, setApps] = useState<Array<{ package: string; label: string }>>([]);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [query, setQuery] = useState('');

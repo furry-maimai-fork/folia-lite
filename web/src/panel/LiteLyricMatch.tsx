@@ -6,6 +6,7 @@ import type { LyricMatchSearch, LyricMatchSongInfo } from '@/components/modal/ly
 import { registerLyricSource, registerLyricSourceAccess } from '@/utils/lyrics/lyricSources';
 import { toFoliaLyric, type LiteModel } from '../app/useLiteModel';
 import { applyLyric, fetchLyricPreview, startSearch, pollSearch, type LyricData as NativeLyricData, type SearchItem } from '../bridge';
+import { useAndroidBack } from '../app/androidBack';
 
 // src/panel/LiteLyricMatch.tsx
 // 手动匹配歌词：窗口用原版的 LyricMatchWindow（搜索框、来源页签、结果列表、右侧预览、保存/取消都在），
@@ -68,6 +69,8 @@ type Props = {
 };
 
 export default function LiteLyricMatch({ model, onClose }: Props) {
+    // 原版匹配窗口是整页弹窗：返回键先关它，别让原生直接退页。
+    useAndroidBack(true, onClose);
     const { t } = useTranslation();
     const songInfo = useMemo<LyricMatchSongInfo>(() => ({
         title: model.title,
