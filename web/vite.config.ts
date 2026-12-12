@@ -183,6 +183,24 @@ export default defineConfig({
         icuFoliaDataPlugin(),
         commandPinyinPlugin(),
         {
+            name: 'folia-lite-beat-position-compat',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/');
+                if (!file.endsWith('services/beatFx/beatFxLive.ts')) return null;
+                if (code.includes('positionSec?: number | null')) return null;
+                if (!code.includes('export const tickBeatFx = (audioElement: HTMLMediaElement | null, context: BaseAudioContext | null | undefined) =>')) return null;
+                let next = code.replace(
+                    'export const tickBeatFx = (audioElement: HTMLMediaElement | null, context: BaseAudioContext | null | undefined) =>',
+                    'export const tickBeatFx = (audioElement: HTMLMediaElement | null, context: BaseAudioContext | null | undefined, positionSec?: number | null) =>',
+                );
+                next = next.replace(
+                    /let heardTime: number \| null = null;\s*if \(audioElement && !audioElement\.paused && !audioElement\.ended\) \{/,
+                    'let heardTime: number | null = positionSec != null && Number.isFinite(positionSec) ? positionSec : null;\n    if (heardTime === null && audioElement && !audioElement.paused && !audioElement.ended) {',
+                );
+                return { code: next, map: null };
+            },
+        },
+        {
             name: 'folia-lite-motion-compat',
             transform(code: string, id: string) {
                 const file = id.replace(/\\/g, '/');
