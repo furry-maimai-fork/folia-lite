@@ -103,10 +103,18 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="1.0.7"
+            VERSION_NAME="2.0.0"
           fi
-          # 单调递增，release / debug 都从这里取；本地构建仍用 gradle 里的默认值。
-          VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))
+          # 版本序列由语义版本算出：major * 10000 + minor * 100 + patch。
+          # 2.0.0 -> 20000，1.3.4 -> 10304；不再使用 run number。
+          if [[ ! "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Invalid version name: $VERSION_NAME (expected major.minor.patch)" >&2
+            exit 1
+          fi
+          MAJOR=$((10#${BASH_REMATCH[1]}))
+          MINOR=$((10#${BASH_REMATCH[2]}))
+          PATCH=$((10#${BASH_REMATCH[3]}))
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
@@ -116,8 +124,8 @@ jobs:
           ./gradlew :app:assembleRelease \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
-          cp app/build/outputs/apk/release/app-release.apk \
-             "Folia-Lite-${{ steps.version.outputs.name }}.apk"
+          APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          cp "$APK" "Folia-Lite-${{ steps.version.outputs.name }}.apk"
 
       - name: Build debug APK (no signing secrets)
         if: steps.signing.outputs.signed != 'true'
