@@ -116,8 +116,8 @@ jobs:
           ./gradlew :app:assembleRelease \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
-          cp app/build/outputs/apk/release/app-release.apk \
-             "Folia-Lite-${{ steps.version.outputs.name }}.apk"
+          APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          cp "$APK" "Folia-Lite-${{ steps.version.outputs.name }}.apk"
 
       - name: Build debug APK (no signing secrets)
         if: steps.signing.outputs.signed != 'true'
