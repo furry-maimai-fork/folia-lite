@@ -46,6 +46,12 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setLanguage(language: String) {
+        Prefs.uiLanguageCode = language
+        com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+    }
+
+    @JavascriptInterface
     fun setPref(key: String, value: String) {
         when (key) {
             "offset" -> Prefs.lyricOffsetMs = value.toIntOrNull() ?: Prefs.lyricOffsetMs

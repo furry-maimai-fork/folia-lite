@@ -70,6 +70,11 @@ class GeckoNativeBridge(private val context: Context) {
                     }
                     ""
                 }
+                "setLanguage" -> {
+                    Prefs.uiLanguageCode = args.optString(0)
+                    com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+                    ""
+                }
                 "setKeepScreenOn" -> {
                     setKeepScreenOn(args.optBoolean(0))
                     ""

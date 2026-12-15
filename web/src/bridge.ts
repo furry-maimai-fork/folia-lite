@@ -208,6 +208,8 @@ type NativeBridge = {
     foliaSpectrum?: () => string | null;
     getQueue?: () => string;
     setPref?: (key: string, value: string) => void;
+    /** 把当前实际使用的界面语言同步给原生，用于推送出去的占位歌词等原生文案。 */
+    setLanguage?: (language: string) => void;
     /** 全局帧率上限：主界面把值广播给悬浮窗/妙控窗/锁屏的 WebView。 */
     setFrameRate?: (frameRate: string) => void;
     /** 设置改了：让其它 WebView 重读配置（目前是模组设置）。 */
@@ -526,6 +528,14 @@ export function readFoliaSpectrum(): string | null {
 
 export function setPref(key: string, value: string | number | boolean) {
     if (bridge?.setPref) bridge.setPref(key, String(value));
+}
+
+export function setLanguage(language: string) {
+    try {
+        bridge?.setLanguage?.(language);
+    } catch (_) {
+        // 旧版本原生没有这个接口时保持静默。
+    }
 }
 
 export function setFrameRate(frameRate: string) {

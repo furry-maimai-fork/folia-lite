@@ -6,6 +6,7 @@ import android.os.Looper
 import com.folialite.Prefs
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricRepo
+import com.folialite.lyrics.LyricTexts
 import com.folialite.media.MediaRepo
 import com.folialite.media.Track
 import io.github.proify.lyricon.lyric.model.LyricWord
@@ -23,7 +24,6 @@ import io.github.proify.lyricon.provider.service.addConnectionListener
  * 逐字/翻译内容。
  */
 object LyriconLink {
-    private const val PLACEHOLDER = "正在匹配歌词…"
     private const val POSITION_INTERVAL_MS = 100L
 
     private val main = Handler(Looper.getMainLooper())
@@ -109,7 +109,7 @@ object LyriconLink {
         val stateKey = when {
             track == null -> "no-track"
             doc != null -> "doc:${LyricRepo.revision}"
-            placeholder -> "placeholder"
+            placeholder -> "placeholder:${Prefs.uiLanguageCode}"
             else -> "no-lyrics"
         }
         val trackKey = track?.key ?: ""
@@ -143,6 +143,13 @@ object LyriconLink {
         lastLyricState = ""
         lastPlaying = null
         syncFromState()
+    }
+
+    /** 语言变了：如果正停在占位歌词，立即用新语言重发一份。 */
+    fun refreshPlaceholder() {
+        main.post {
+            if (running) syncFromState()
+        }
     }
 
     private fun syncPosition() {
@@ -190,7 +197,7 @@ object LyriconLink {
             }
             placeholder -> {
                 val duration = track.durationMs.coerceAtLeast(1)
-                listOf(RichLyricLine(begin = 0, end = duration, text = PLACEHOLDER))
+                listOf(RichLyricLine(begin = 0, end = duration, text = LyricTexts.matchingPlaceholder()))
             }
             else -> emptyList()
         }

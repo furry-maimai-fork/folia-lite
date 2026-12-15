@@ -29,6 +29,29 @@ object Prefs {
         get() = sp.getInt("lyric_offset", 0)
         set(value) = sp.edit().putInt("lyric_offset", value.coerceIn(-15000, 15000)).apply()
 
+    /** 界面实际使用的语言；由网页在切换语言时同步，供推送出去的占位歌词等原生文案使用。 */
+    var uiLanguageCode: String
+        get() = normalizeUiLanguage(
+            sp.getString("ui_language", null) ?: java.util.Locale.getDefault().toLanguageTag(),
+        )
+        set(value) = sp.edit().putString("ui_language", normalizeUiLanguage(value)).apply()
+
+    private fun normalizeUiLanguage(value: String?): String {
+        val raw = value?.trim().orEmpty()
+        val lower = raw.lowercase()
+        return when {
+            lower == "miao" -> "miao"
+            lower.startsWith("zh") ->
+                if (lower.contains("hant") || lower.contains("-tw") ||
+                    lower.contains("-hk") || lower.contains("-mo")
+                ) "zh-TW" else "zh-CN"
+            lower.startsWith("vi") -> "vi"
+            lower.startsWith("in") || lower.startsWith("id") -> "in"
+            lower.startsWith("en") -> "en"
+            else -> "en"
+        }
+    }
+
     /**
      * 智能动感总开关。
      *

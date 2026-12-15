@@ -3,6 +3,7 @@
 // 支持宿主五种语言（en / zh-CN / zh-TW / in / vi），外加 Lite 自己的 miao（简体喵文）。
 
 import i18n from 'i18next';
+import { setLanguage } from '../bridge';
 import { LITE_LANGUAGES, type LiteLanguage } from './liteLocales';
 
 export type LiteLanguagePreference = 'system' | LiteLanguage;
@@ -37,6 +38,7 @@ export const applyLiteLanguage = (preference: LiteLanguagePreference): LiteLangu
     const language = preference === 'system' ? detectLiteSystemLanguage() : preference;
     if (i18n.language !== language) void i18n.changeLanguage(language);
     if (typeof document !== 'undefined') document.documentElement.lang = language === 'miao' ? 'zh-CN' : language;
+    setLanguage(language);
     return language;
 };
 

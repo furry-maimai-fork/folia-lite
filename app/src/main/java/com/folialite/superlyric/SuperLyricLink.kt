@@ -10,6 +10,7 @@ import com.folialite.Prefs
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricLine
 import com.folialite.lyrics.LyricRepo
+import com.folialite.lyrics.LyricTexts
 import com.folialite.lyrics.LyricWord
 import com.folialite.media.MediaRepo
 import com.folialite.media.Track
@@ -38,7 +39,6 @@ import kotlin.math.abs
  */
 object SuperLyricLink {
     private const val TAG = "SuperLyricLink"
-    private const val PLACEHOLDER = "正在匹配歌词…"
     private const val RECEIVER_RETRY_MS = 10_000L
     private const val PUBLISH_TICK_MS = 100L
     private const val PUBLISH_RETRY_MS = 5_000L
@@ -342,7 +342,7 @@ object SuperLyricLink {
         val duration = track.durationMs.coerceAtLeast(0L)
         val lines = when {
             doc != null -> doc.lines
-            placeholder -> listOf(LyricLine(PLACEHOLDER, 0L, duration))
+            placeholder -> listOf(LyricLine(LyricTexts.matchingPlaceholder(), 0L, duration))
             else -> emptyList()
         }
         if (lines.isEmpty()) {
@@ -356,7 +356,7 @@ object SuperLyricLink {
         }
         val index = currentLineIndex(lines, position)
         val signature = when {
-            placeholder -> "p:${track.key}"
+            placeholder -> "p:${track.key}:${Prefs.uiLanguageCode}"
             else -> "d:${track.key}:${LyricRepo.revision}"
         }
 
