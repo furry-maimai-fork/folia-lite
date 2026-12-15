@@ -3,6 +3,7 @@ package com.folialite.lyricon
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.folialite.Prefs
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
@@ -12,6 +13,7 @@ import io.github.proify.lyricon.lyric.model.RichLyricLine
 import io.github.proify.lyricon.lyric.model.Song
 import io.github.proify.lyricon.provider.LyriconFactory
 import io.github.proify.lyricon.provider.LyriconProvider
+import io.github.proify.lyricon.provider.service.addConnectionListener
 
 /**
  * 把 Folia-Lite 当前播放的歌曲和歌词提供给 Lyricon（状态栏歌词）。
@@ -22,7 +24,7 @@ import io.github.proify.lyricon.provider.LyriconProvider
  */
 object LyriconLink {
     private const val PLACEHOLDER = "正在匹配歌词…"
-    private const val POSITION_INTERVAL_MS = 500L
+    private const val POSITION_INTERVAL_MS = 100L
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -63,9 +65,14 @@ object LyriconLink {
         provider = created
         running = true
         runCatching { created.autoSync = true }
-        runCatching { created.player.setPositionUpdateInterval(POSITION_INTERVAL_MS.toInt()) }
         runCatching { created.player.setDisplayTranslation(true) }
         runCatching { created.player.setDisplayRoma(true) }
+        runCatching {
+            created.service.addConnectionListener {
+                onConnected { main.post { resendCurrent() } }
+                onReconnected { main.post { resendCurrent() } }
+            }
+        }
         runCatching { created.register() }
         MediaRepo.addListener(mediaListener)
         LyricRepo.addListener(lyricListener)
@@ -120,15 +127,29 @@ object LyriconLink {
             lastPlaying = MediaRepo.playing
         }
         if (track != null) {
-            runCatching { p.player.setPosition(MediaRepo.livePositionMs().coerceAtLeast(0)) }
+            runCatching { p.player.setPosition(lyricPositionMs(track)) }
         }
+    }
+
+    private fun lyricPositionMs(track: Track): Long {
+        val shifted = MediaRepo.livePositionMs() + Prefs.lyricOffsetMs.toLong()
+        val duration = track.durationMs.coerceAtLeast(0L)
+        return if (duration > 0L) shifted.coerceIn(0L, duration) else shifted.coerceAtLeast(0L)
+    }
+
+    private fun resendCurrent() {
+        if (!running) return
+        lastTrackKey = ""
+        lastLyricState = ""
+        lastPlaying = null
+        syncFromState()
     }
 
     private fun syncPosition() {
         if (!running) return
         val p = provider ?: return
-        if (MediaRepo.current == null) return
-        runCatching { p.player.setPosition(MediaRepo.livePositionMs().coerceAtLeast(0)) }
+        val track = MediaRepo.current ?: return
+        runCatching { p.player.setPosition(lyricPositionMs(track)) }
     }
 
     private fun isMatching(): Boolean = LyricRepo.matching ||

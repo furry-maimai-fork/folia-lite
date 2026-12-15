@@ -3,8 +3,10 @@ package com.folialite.superlyric
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.folialite.LyricApi
+import com.folialite.Prefs
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricLine
 import com.folialite.lyrics.LyricRepo
@@ -13,28 +15,33 @@ import com.folialite.media.MediaRepo
 import com.folialite.media.Track
 import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
-import com.hchen.superlyricapi.Publisher
 import com.hchen.superlyricapi.Receiver
 import com.hchen.superlyricapi.SuperLyric
-import com.hchen.superlyricapi.model.Line
+import com.hchen.superlyricapi.SuperLyricData
+import com.hchen.superlyricapi.SuperLyricLine
+import com.hchen.superlyricapi.SuperLyricWord
 import com.hchen.superlyricapi.model.Lyric
 import com.hchen.superlyricapi.model.Stop
-import com.hchen.superlyricapi.model.Word
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
  * 与 SuperLyric API 的桥接。
  *
  * 同一时间只会由 LyricApiLink 启动一种方向：发布（Folia-Lite → SuperLyric）或接收
- * （SuperLyric → Folia-Lite）。接收端拿到的是完整歌词，播放进度仍由 Folia-Lite 自己的
- * MediaRepo 推进；发布端只推歌词文档，进度由 SuperLyric 服务从系统 MediaSession 读取。
+ * （SuperLyric → Folia-Lite）。
+ *
+ * 发布端不能只走 4.0 的全量 `publish()`：Folia-Lite 自己不拥有 MediaSession，SuperLyric
+ * 服务端没有可用的播放会话，客户端会停在原地或一顿一顿。这里按 Halcyon 的思路改走仍被
+ * 服务端保留的 3.x 通道：曲目开始时发全量歌词，播放期间持续发当前行 + position 的增量帧。
  */
 object SuperLyricLink {
     private const val TAG = "SuperLyricLink"
     private const val PLACEHOLDER = "正在匹配歌词…"
     private const val RECEIVER_RETRY_MS = 10_000L
-    private const val PUBLISH_RETRY_MS = 10_000L
+    private const val PUBLISH_TICK_MS = 100L
+    private const val PUBLISH_RETRY_MS = 5_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { runnable ->
@@ -49,6 +56,8 @@ object SuperLyricLink {
     private var receiverListener: LyricListener? = null
     @Volatile private var lastReceiverSignature = ""
     @Volatile private var lastReceiverId: String? = null
+    private var receiverAccumulatorKey = ""
+    private val receiverAccumulator = LinkedHashMap<Long, LyricLine>()
     private val retryReceiver = object : Runnable {
         override fun run() {
             if (!receiverWanted) return
@@ -60,21 +69,20 @@ object SuperLyricLink {
     }
 
     @Volatile private var publisherWanted = false
-    private var lastPublishSignature = ""
-    private var publishRetryScheduled = false
-    private val publishRetry = object : Runnable {
+    private val publishBusy = AtomicBoolean(false)
+    @Volatile private var lastFullSignature = ""
+    @Volatile private var publisherSessionActive = false
+    @Volatile private var nextPublishAttemptAt = 0L
+    private var lastStopData: SuperLyricData? = null
+    private val publisherTick = object : Runnable {
         override fun run() {
-            publishRetryScheduled = false
             if (!publisherWanted) return
-            worker.execute { publishFromState(force = true) }
+            requestPublish()
+            main.postDelayed(this, PUBLISH_TICK_MS)
         }
     }
-    private val mediaListener: () -> Unit = {
-        if (publisherWanted) worker.execute { publishFromState() }
-    }
-    private val lyricListener: () -> Unit = {
-        if (publisherWanted) worker.execute { publishFromState() }
-    }
+    private val mediaListener: () -> Unit = { requestPublish() }
+    private val lyricListener: () -> Unit = { requestPublish() }
 
     fun startPublisher(ctx: Context) {
         val app = ctx.applicationContext
@@ -98,21 +106,43 @@ object SuperLyricLink {
         if (publisherWanted) return
         context = ctx
         publisherWanted = true
-        lastPublishSignature = ""
+        lastFullSignature = ""
+        publisherSessionActive = false
+        nextPublishAttemptAt = 0L
+        lastStopData = null
         MediaRepo.addListener(mediaListener)
         LyricRepo.addListener(lyricListener)
-        worker.execute { publishFromState(force = true) }
+        main.removeCallbacks(publisherTick)
+        main.post(publisherTick)
     }
 
     private fun stopPublisherInternal() {
         if (!publisherWanted) return
         publisherWanted = false
-        main.removeCallbacks(publishRetry)
-        publishRetryScheduled = false
-        lastPublishSignature = ""
+        main.removeCallbacks(publisherTick)
         runCatching { MediaRepo.removeListener(mediaListener) }
         runCatching { LyricRepo.removeListener(lyricListener) }
-        worker.execute { runCatching { SuperLyric.publisher().clear() } }
+        worker.execute {
+            if (publisherSessionActive) {
+                runCatching { LegacySuperLyric.sendStop(lastStopData ?: SuperLyricData()) }
+            }
+            runCatching { LegacySuperLyric.unregister() }
+            publisherSessionActive = false
+            lastFullSignature = ""
+            lastStopData = null
+        }
+    }
+
+    private fun requestPublish() {
+        if (!publisherWanted) return
+        if (!publishBusy.compareAndSet(false, true)) return
+        worker.execute {
+            try {
+                publishTick()
+            } finally {
+                publishBusy.set(false)
+            }
+        }
     }
 
     private fun startReceiverInternal(ctx: Context) {
@@ -123,6 +153,8 @@ object SuperLyricLink {
         receiverRegistered = false
         lastReceiverSignature = ""
         lastReceiverId = null
+        receiverAccumulatorKey = ""
+        receiverAccumulator.clear()
         val listener = object : LyricListener {
             override fun onLyric(view: LyricView) {
                 handleLyric(view)
@@ -149,6 +181,8 @@ object SuperLyricLink {
         receiverListener = null
         lastReceiverSignature = ""
         lastReceiverId = null
+        receiverAccumulatorKey = ""
+        receiverAccumulator.clear()
         if (listener != null) {
             worker.execute { runCatching { SuperLyric.receiver().unregister(listener) } }
         }
@@ -178,7 +212,7 @@ object SuperLyricLink {
             val track = MediaRepo.current ?: return@execute
             if (!matchesTrack(track, lyric)) return@execute
             val ctx = context ?: return@execute
-            val doc = toLyricDoc(lyric)
+            val doc = toReceiverDoc(track, lyric)
             val applied = LyricRepo.applyExternal(ctx, track.key, doc, LyricApi.SOURCE_SUPERLYRIC)
             if (applied) {
                 lastReceiverSignature = signature
@@ -208,10 +242,24 @@ object SuperLyricLink {
         append(lyric.duration)
         append('\u0000')
         append(lyric.lineCount)
+        val first = lyric.lines.firstOrNull()
+        val last = lyric.lines.lastOrNull()
         append('\u0000')
-        append(lyric.lines.firstOrNull()?.text)
+        append(first?.start)
+        append(':')
+        append(first?.end)
+        append(':')
+        append(first?.text)
+        append(':')
+        append(first?.translation)
         append('\u0000')
-        append(lyric.lines.lastOrNull()?.text)
+        append(last?.start)
+        append(':')
+        append(last?.end)
+        append(':')
+        append(last?.text)
+        append(':')
+        append(last?.translation)
     }
 
     private fun matchesTrack(track: Track, lyric: Lyric): Boolean {
@@ -226,6 +274,28 @@ object SuperLyricLink {
             return false
         }
         return true
+    }
+
+    /**
+     * 有些发布端（如 Halcyon）走的是 3.x 的「每次只发当前行」模式。到这里就是一份单行
+     * 文档；直接替换会让 Folia-Lite 的完整歌词页只剩当前行，表现为一顿一顿。这里把同一首
+     * 歌陆续送来的单行按时间并入，完整文档（多行）则直接采用。
+     */
+    private fun toReceiverDoc(track: Track, lyric: Lyric): LyricDoc {
+        val full = toLyricDoc(lyric)
+        val key = "${track.key}|${lyric.title}|${lyric.artist}|${lyric.duration}"
+        if (lyric.lineCount > 1) {
+            receiverAccumulatorKey = key
+            receiverAccumulator.clear()
+            return full
+        }
+        if (key != receiverAccumulatorKey) {
+            receiverAccumulatorKey = key
+            receiverAccumulator.clear()
+        }
+        val line = full.lines.firstOrNull() ?: return full
+        receiverAccumulator[line.startMs] = line
+        return full.copy(lines = receiverAccumulator.values.sortedBy { it.startMs })
     }
 
     private fun toLyricDoc(lyric: Lyric): LyricDoc {
@@ -257,66 +327,82 @@ object SuperLyricLink {
         )
     }
 
-    private fun publishFromState(force: Boolean = false) {
+    private fun publishTick() {
         if (!publisherWanted) return
+        if (SystemClock.elapsedRealtime() < nextPublishAttemptAt) return
+
         val track = MediaRepo.current
         val doc = currentLyrics(track)
         val placeholder = track != null && doc == null && isMatching()
-        val stateKey = when {
-            track == null -> "no-track"
-            doc != null -> "doc:${LyricRepo.revision}"
-            placeholder -> "placeholder"
-            else -> "no-lyrics"
-        }
-        val trackKey = track?.key ?: ""
-        val signature = "$trackKey|$stateKey"
-        if (!force && signature == lastPublishSignature) return
-
-        if (track == null || (doc == null && !placeholder)) {
-            runCatching { SuperLyric.publisher().clear() }
-            lastPublishSignature = signature
-            main.post { removePublishRetry() }
+        if (!MediaRepo.playing || track == null || (doc == null && !placeholder)) {
+            stopPublisherSession()
             return
         }
 
-        val lyric = toSuperLyric(track, doc, placeholder)
-        if (lyric == null) {
-            runCatching { SuperLyric.publisher().clear() }
-            lastPublishSignature = signature
-            main.post { removePublishRetry() }
+        val duration = track.durationMs.coerceAtLeast(0L)
+        val lines = when {
+            doc != null -> doc.lines
+            placeholder -> listOf(LyricLine(PLACEHOLDER, 0L, duration))
+            else -> emptyList()
+        }
+        if (lines.isEmpty()) {
+            stopPublisherSession()
             return
         }
-        val result = runCatching { SuperLyric.publisher().publish(lyric) }.getOrNull()
-        when (result) {
-            Publisher.PublishResult.OK -> {
-                lastPublishSignature = signature
-                main.post { removePublishRetry() }
+
+        val rawPosition = MediaRepo.livePositionMs().coerceAtLeast(0L)
+        val position = (rawPosition + Prefs.lyricOffsetMs.toLong()).let { value ->
+            if (duration > 0L) value.coerceIn(0L, duration) else value.coerceAtLeast(0L)
+        }
+        val index = currentLineIndex(lines, position)
+        val signature = when {
+            placeholder -> "p:${track.key}"
+            else -> "d:${track.key}:${LyricRepo.revision}"
+        }
+
+        if (!publisherSessionActive || signature != lastFullSignature) {
+            val data = buildFullData(track, lines, index, position)
+            if (LegacySuperLyric.send(data)) {
+                publisherSessionActive = true
+                lastFullSignature = signature
+                lastStopData = metadataData(track)
+                nextPublishAttemptAt = 0L
+            } else {
+                publishFailed()
             }
-            Publisher.PublishResult.SERVICE_UNAVAILABLE -> {
-                Log.w(TAG, "publish unavailable; retrying")
-                lastPublishSignature = ""
-                schedulePublishRetry()
-            }
-            else -> {
-                // 画幅过大、被拒绝、曲目校验失败等不是靠重试能解决的。
-                Log.w(TAG, "publish failed: $result")
-                lastPublishSignature = signature
-                main.post { removePublishRetry() }
-            }
+            return
+        }
+
+        // 占位歌词没有行推进；真实歌词按 100ms 的节奏持续发当前行 + position。
+        if (placeholder) return
+        val data = buildProgressData(track, lines, index, position)
+        if (LegacySuperLyric.send(data)) {
+            nextPublishAttemptAt = 0L
+        } else {
+            publishFailed()
         }
     }
 
-    private fun schedulePublishRetry() {
-        main.post {
-            if (!publisherWanted || publishRetryScheduled) return@post
-            publishRetryScheduled = true
-            main.postDelayed(publishRetry, PUBLISH_RETRY_MS)
-        }
+    private fun stopPublisherSession() {
+        if (!publisherSessionActive) return
+        runCatching { LegacySuperLyric.sendStop(lastStopData ?: SuperLyricData()) }
+        publisherSessionActive = false
+        lastFullSignature = ""
+        lastStopData = null
     }
 
-    private fun removePublishRetry() {
-        publishRetryScheduled = false
-        main.removeCallbacks(publishRetry)
+    private fun publishFailed() {
+        publisherSessionActive = false
+        lastFullSignature = ""
+        nextPublishAttemptAt = SystemClock.elapsedRealtime() + PUBLISH_RETRY_MS
+    }
+
+    private fun currentLineIndex(lines: List<LyricLine>, position: Long): Int {
+        var index = -1
+        for (i in lines.indices) {
+            if (lines[i].startMs <= position) index = i else break
+        }
+        return index
     }
 
     private fun currentLyrics(track: Track?): LyricDoc? {
@@ -330,56 +416,86 @@ object SuperLyricLink {
         LyricRepo.status.startsWith("AI ") ||
         LyricRepo.status.startsWith("等待")
 
-    private fun toSuperLyric(track: Track, doc: LyricDoc?, placeholder: Boolean): Lyric? {
-        val lines = when {
-            doc != null -> doc.lines.mapIndexedNotNull { index, line ->
-                val start = line.startMs.coerceAtLeast(0L)
-                val nextStart = doc.lines.getOrNull(index + 1)?.startMs
-                val end = line.endMs.takeIf { it >= start }
-                    ?: (nextStart ?: track.durationMs).coerceAtLeast(start)
-                val words = line.words.takeIf { it.isNotEmpty() }?.map { word ->
-                    val wordStart = word.startMs.coerceAtLeast(0L)
-                    Word(
-                        text = word.text,
-                        start = wordStart,
-                        end = word.endMs.coerceAtLeast(wordStart),
-                    )
-                }?.sortedBy { it.start }
-                try {
-                    Line(
-                        text = line.text,
-                        start = start,
-                        end = end,
-                        words = words,
-                        translation = line.translation?.takeIf { it.isNotBlank() },
-                        phonetic = line.romanization?.takeIf { it.isNotBlank() },
-                    )
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-            }
-            placeholder -> {
-                val duration = track.durationMs.coerceAtLeast(0L)
-                listOf(Line(PLACEHOLDER, 0L, duration))
-            }
-            else -> emptyList()
-        }
-        if (lines.isEmpty()) return null
-        val id = track.key.ifBlank {
-            "${track.packageName}|${track.lookupTitle.ifBlank { track.title }}|${track.durationMs}"
-        }
+    private fun metadataData(track: Track): SuperLyricData {
         val title = track.lookupTitle.ifBlank { track.title }.ifBlank { "未知歌曲" }
-        return try {
-            Lyric(
-                id = id,
-                title = title,
-                artist = track.displayArtist,
-                album = track.album,
-                duration = track.durationMs.coerceAtLeast(0L),
-                lines = lines.sortedBy { it.start },
-            )
-        } catch (_: IllegalArgumentException) {
-            null
+        val id = track.key.ifBlank {
+            "${track.packageName}|$title|${track.durationMs}"
         }
+        return SuperLyricData()
+            .setTitle(title)
+            .setArtist(track.displayArtist)
+            .setAlbum(track.album)
+            .setDuration(track.durationMs.coerceAtLeast(0L))
+            .setLyricId(id)
+    }
+
+    private fun buildFullData(
+        track: Track,
+        lines: List<LyricLine>,
+        index: Int,
+        position: Long,
+    ): SuperLyricData {
+        val built = lines.mapIndexed { i, line ->
+            toSuperLyricLine(line, lines.getOrNull(i + 1)?.startMs, track.durationMs)
+        }
+        val data = metadataData(track)
+            .setAllLyrics(built)
+            .setCurrentLyricIndex(index)
+            .setPosition(position)
+        val current = built.getOrNull(index) ?: return data
+        data.setLyric(current)
+        val source = lines.getOrNull(index)
+        if (source != null) {
+            source.translation?.takeIf { it.isNotBlank() }?.let {
+                data.setTranslation(SuperLyricLine(it, current.startTime, current.endTime))
+            }
+            source.romanization?.takeIf { it.isNotBlank() }?.let {
+                data.setSecondary(SuperLyricLine(it, current.startTime, current.endTime))
+            }
+        }
+        return data
+    }
+
+    private fun buildProgressData(
+        track: Track,
+        lines: List<LyricLine>,
+        index: Int,
+        position: Long,
+    ): SuperLyricData {
+        val data = metadataData(track)
+            .setCurrentLyricIndex(index)
+            .setPosition(position)
+        val source = lines.getOrNull(index) ?: return data
+        val current = toSuperLyricLine(source, lines.getOrNull(index + 1)?.startMs, track.durationMs)
+        data.setLyric(current)
+        source.translation?.takeIf { it.isNotBlank() }?.let {
+            data.setTranslation(SuperLyricLine(it, current.startTime, current.endTime))
+        }
+        source.romanization?.takeIf { it.isNotBlank() }?.let {
+            data.setSecondary(SuperLyricLine(it, current.startTime, current.endTime))
+        }
+        return data
+    }
+
+    private fun toSuperLyricLine(line: LyricLine, nextStart: Long?, durationMs: Long): SuperLyricLine {
+        val start = line.startMs.coerceAtLeast(0L)
+        val end = line.endMs.takeIf { it >= start }
+            ?: (nextStart ?: durationMs).coerceAtLeast(start)
+        val words = line.words.takeIf { it.isNotEmpty() }?.map { word ->
+            val wordStart = word.startMs.coerceAtLeast(0L)
+            SuperLyricWord(
+                word.text,
+                wordStart,
+                word.endMs.coerceAtLeast(wordStart),
+            )
+        }?.sortedBy { it.startTime }?.toTypedArray()
+        return SuperLyricLine(
+            line.text,
+            words,
+            line.translation?.takeIf { it.isNotBlank() },
+            line.romanization?.takeIf { it.isNotBlank() },
+            start,
+            end,
+        )
     }
 }
