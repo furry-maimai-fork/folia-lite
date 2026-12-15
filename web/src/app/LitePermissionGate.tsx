@@ -16,6 +16,7 @@ type Props = {
     theme: Theme;
     onRecheck: () => void;
     packageName?: string;
+    notificationAccess: boolean;
 };
 
 const STEPS = [
@@ -24,7 +25,7 @@ const STEPS = [
     lt("auto.57b832f80e", "切回来会自动继续，不用重开 App"),
 ];
 
-export default function LitePermissionGate({ theme, onRecheck, packageName }: Props) {
+export default function LitePermissionGate({ theme, onRecheck, packageName, notificationAccess }: Props) {
     const reduced = useKitReducedMotion();
     const [opened, setOpened] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -36,13 +37,30 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1600);
     };
+    const requestNotificationPermission = () => {
+        setOpened(true);
+        openPermission('notification');
+    };
+    const showRootRequiredToast = () => {
+        // 没有通知权限时，给非 root 用户一个直接回到通知授权的入口。
+        const canUseNotification = !notificationAccess;
+        setStatusMessage({
+            type: 'error',
+            text: lt('root.required', '需要 root 权限才能打开歌词 API'),
+            subtitle: canUseNotification
+                ? lt('permission.noRootHint', '没有 root？授权通知权限也可以')
+                : undefined,
+            actionLabel: canUseNotification
+                ? lt('permission.authorizeNotification', '授权通知权限')
+                : undefined,
+            onAction: canUseNotification ? requestNotificationPermission : undefined,
+            durationMs: canUseNotification ? 6000 : 3000,
+        });
+    };
     const openApiPicker = () => {
         // 面板只对 root 用户开放；非 root 用原版状态浮层提示，右上角仍可打叉关闭。
         if (!hasRoot()) {
-            setStatusMessage({
-                type: 'error',
-                text: lt('root.required', '需要 root 权限才能打开歌词 API'),
-            });
+            showRootRequiredToast();
             return;
         }
         setApiPickerOpen(true);
@@ -55,10 +73,7 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
         const enabledOk = modeOk && setLyricApiEnabled(true);
         if (!modeOk || !enabledOk) {
             setApiNotice('');
-            setStatusMessage({
-                type: 'error',
-                text: lt('root.required', '需要 root 权限才能打开歌词 API'),
-            });
+            showRootRequiredToast();
             window.setTimeout(onRecheck, 150);
             return;
         }
@@ -122,17 +137,6 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
 
                 <h1 id="lite-permission-title" className="mt-5 text-[19px] font-bold leading-6">{lt("auto.7d412a3e65", "需要通知使用权")}</h1>
                 <p className="mt-2 text-[13px] leading-6 text-[color:var(--st-t2)]">{lt("auto.d6d128742a", "Folia-Lite 需要通知使用权，才能认出歌曲、显示歌词和控制播放")}</p>
-                {apiNotice && (
-                    <p className="mt-2 text-[11px] leading-5 text-amber-300">{apiNotice}</p>
-                )}
-
-                <button
-                    type="button"
-                    onClick={openApiPicker}
-                    className="st-t-fast mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[var(--st-fill)] text-[13px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-white/10 active:opacity-90"
-                >
-                    {lt('permission.openApi', '打开歌词 API 接收')}
-                </button>
 
                 <ol className="mt-4 space-y-2.5">
                     {STEPS.map((step, index) => (
@@ -147,10 +151,7 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
 
                 <button
                     type="button"
-                    onClick={() => {
-                        setOpened(true);
-                        openPermission('notification');
-                    }}
+                    onClick={requestNotificationPermission}
                     className="st-t-fast mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--st-accent)] text-[14px] font-semibold text-[color:var(--st-on-accent)] transition-opacity active:opacity-90"
                 >
                     <ExternalLink size={16} />{lt("auto.f89bc54aef", "去系统授权页")}</button>
@@ -193,6 +194,31 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
                         ? lt("auto.de9be2de1c", "系统页面已打开，授完权回来就行")
                         : lt("auto.5f70f80d43", "没授权前会一直停在这一页")}
                 </p>
+
+                <div className="mt-4 border-t border-white/10 pt-3">
+                    {apiNotice && (
+                        <p className="mb-2 text-center text-[11px] leading-5 text-amber-300">{apiNotice}</p>
+                    )}
+                    <button
+                        type="button"
+                        onClick={openApiPicker}
+                        className="st-t-fast flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[var(--st-fill)] text-[13px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-white/10 active:opacity-90"
+                    >
+                        {lt('permission.openApi', '打开歌词 API 接收')}
+                    </button>
+                    <p className="mt-2 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">
+                        {lt('permission.noRootHint', '没有 root？授权通知权限也可以')}
+                    </p>
+                    {!notificationAccess && (
+                        <button
+                            type="button"
+                            onClick={requestNotificationPermission}
+                            className="st-t-fast mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-transparent text-[12px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)] active:opacity-90"
+                        >
+                            {lt('permission.authorizeNotification', '授权通知权限')}
+                        </button>
+                    )}
+                </div>
             </div>
 
             {apiPickerOpen && (

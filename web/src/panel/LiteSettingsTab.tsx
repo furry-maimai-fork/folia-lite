@@ -602,9 +602,18 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
     const requireRootForLyricApi = (): boolean => {
         if (hasRoot()) return true;
+        const canUseNotification = !model.state.notificationAccess;
         setStatusMessage({
             type: 'error',
             text: lt('root.required', '需要 root 权限才能打开歌词 API'),
+            subtitle: canUseNotification
+                ? lt('permission.noRootHint', '没有 root？授权通知权限也可以')
+                : undefined,
+            actionLabel: canUseNotification
+                ? lt('permission.authorizeNotification', '授权通知权限')
+                : undefined,
+            onAction: canUseNotification ? () => openPermission('notification') : undefined,
+            durationMs: canUseNotification ? 6000 : 3000,
         });
         return false;
     };

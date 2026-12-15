@@ -273,6 +273,7 @@ export default function LiteApp() {
                     theme={model.theme}
                     onRecheck={model.refresh}
                     packageName={model.state.packageName}
+                    notificationAccess={Boolean(model.state.notificationAccess)}
                 />
             ) : (
                 // 电台墙 ↔ 播放页也走淡入淡出：以前两个页面直接互换，点开播放页像闪一下。
