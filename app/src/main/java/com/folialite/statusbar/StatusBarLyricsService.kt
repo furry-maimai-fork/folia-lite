@@ -189,6 +189,7 @@ class StatusBarLyricsService : Service() {
             detachFromOverlay()
         }
         ensureOwnWindow(widthPx, heightPx, xPx, yPx, floating, !portrait, locked)
+        recoverIfOffscreen()
     }
 
     private fun ensureOwnWindow(
@@ -251,6 +252,7 @@ class StatusBarLyricsService : Service() {
                 nudgeIntoTop(view)
                 nudgeIntoTop(view, 120L)
             }
+            view.postDelayed({ recoverIfOffscreen() }, 300L)
             view.wake()
             return
         }
@@ -380,6 +382,43 @@ class StatusBarLyricsService : Service() {
             }
         }
         if (delayMs > 0L) view.postDelayed(task, delayMs) else view.post(task)
+    }
+
+    /**
+     * 兜底：切模式/重挂窗口后，如果 nudge 或旧位置把窗口整块挪出了屏幕，就拉回可见范围。
+     * 只在完全看不见时动作，避免重新引入状态栏上下抽搐。
+     */
+    private fun recoverIfOffscreen() {
+        if (!ownAdded || hostedInOverlay) return
+        val view = windowView ?: return
+        val params = ownParams ?: return
+        if (!view.isAttachedToWindow) return
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        val metrics = resources.displayMetrics
+        val width = if (view.width > 0) view.width else params.width
+        val height = if (view.height > 0) view.height else params.height
+        val fullyOffscreen = location[0] + width <= 0 || location[0] >= metrics.widthPixels ||
+            location[1] + height <= 0 || location[1] >= metrics.heightPixels
+        if (!fullyOffscreen) return
+        android.util.Log.w(
+            "StatusBarLyrics",
+            "window offscreen at ${location[0]},${location[1]} (${width}x$height); resetting",
+        )
+        if (Prefs.statusBarLyricsMode == "floating") {
+            val maxX = (metrics.widthPixels - params.width).coerceAtLeast(0)
+            val minY = statusBarHeightPx()
+            val maxY = (metrics.heightPixels - params.height).coerceAtLeast(minY)
+            params.x = params.x.coerceIn(0, maxX)
+            params.y = params.y.coerceIn(minY, maxY)
+            floatingX = params.x
+            floatingY = params.y
+        } else {
+            params.x = 0
+            params.y = 0
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
+        view.wake()
     }
 
     private fun maxObscuringOpacity(): Float {
