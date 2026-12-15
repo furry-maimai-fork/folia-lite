@@ -94,4 +94,4 @@ docs/screenshots/   文档预览截图用的截图
 ##  开源协议与致谢
 
 - **原项目**：界面组件源自 [Folia](https://github.com/chthollyphile/folia-major)，版权归原项目作者所有。
-- **开源协议**：本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](/License)。分发修改版本或通过网络提供服务时，须遵循 AGPL-3.0 协议提供完整对应源码。
+- **开源协议**：本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](/LICENSE)。分发修改版本或通过网络提供服务时，须遵循 AGPL-3.0 协议提供完整对应源码。
