@@ -179,6 +179,8 @@ export type StateData = {
     statusBarLyricsAvoidWidth?: number;
     statusBarLyricsAvoidOffsetX?: number;
     statusBarLyricsFontSize?: number;
+    statusBarLyricsMode?: 'statusbar' | 'floating';
+    statusBarLyricsLocked?: boolean;
     overlayRunning?: boolean;
     overlayPermission?: boolean;
     overlayUsageAccess?: boolean;
@@ -474,6 +476,8 @@ const demoState: StateData = {
     statusBarLyricsAvoidWidth: 0.12,
     statusBarLyricsAvoidOffsetX: 0.5,
     statusBarLyricsFontSize: 14,
+    statusBarLyricsMode: 'statusbar',
+    statusBarLyricsLocked: false,
     overlayRunning: false,
     overlayPermission: false,
     overlayUsageAccess: false,
@@ -1336,6 +1340,8 @@ export function setStatusBarLyricsOptions(options: {
     avoidWidth: number;
     avoidOffsetX: number;
     fontSize: number;
+    mode: 'statusbar' | 'floating';
+    locked: boolean;
 }) {
     try {
         bridge?.setStatusBarLyricsOptions?.(JSON.stringify(options));

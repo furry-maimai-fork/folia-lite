@@ -573,14 +573,15 @@ class OverlayService : Service() {
 
         /**
          * 状态栏歌词在横屏且舞台正显示时，把它的自绘 View 并进舞台窗口；
-         * 这样不需要多开一个 app overlay，触摸穿透仍由舞台这个全屏窗口负责。
+         * 悬浮模式锁定后也并进舞台，这样不需要多开一个 app overlay，触摸穿透仍由舞台负责。
          */
-        fun attachStatusBarLyrics(view: android.view.View, width: Int, height: Int, x: Int): Boolean {
+        fun attachStatusBarLyrics(view: android.view.View, width: Int, height: Int, x: Int, y: Int = 0): Boolean {
             val root = instance?.rootView ?: return false
             if (!isVisibleNow()) return false
             val params = FrameLayout.LayoutParams(width, height).apply {
                 gravity = Gravity.TOP or Gravity.START
                 leftMargin = x
+                topMargin = y
             }
             if (view.parent === root) {
                 view.layoutParams = params

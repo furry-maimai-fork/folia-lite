@@ -780,6 +780,8 @@ class NativeBridge(private val activity: MainActivity) {
             if (value.has("avoidWidth")) Prefs.statusBarLyricsAvoidWidth = value.optDouble("avoidWidth", 0.12).toFloat()
             if (value.has("avoidOffsetX")) Prefs.statusBarLyricsAvoidOffsetX = value.optDouble("avoidOffsetX", 0.5).toFloat()
             if (value.has("fontSize")) Prefs.statusBarLyricsFontSize = value.optDouble("fontSize", 14.0).toFloat()
+            if (value.has("mode")) Prefs.statusBarLyricsMode = value.optString("mode", "statusbar")
+            if (value.has("locked")) Prefs.statusBarLyricsLocked = value.optBoolean("locked", false)
         }
         com.folialite.statusbar.StatusBarLyricsService.refresh(activity)
     }

@@ -204,6 +204,8 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.statusBarLyricsAvoidWidth === b.statusBarLyricsAvoidWidth
         && a.statusBarLyricsAvoidOffsetX === b.statusBarLyricsAvoidOffsetX
         && a.statusBarLyricsFontSize === b.statusBarLyricsFontSize
+        && a.statusBarLyricsMode === b.statusBarLyricsMode
+        && a.statusBarLyricsLocked === b.statusBarLyricsLocked
         && a.aiLyricMatchEnabled === b.aiLyricMatchEnabled
         && a.aiLyricPackages === b.aiLyricPackages
         && a.remoteWindowEnabled === b.remoteWindowEnabled

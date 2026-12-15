@@ -109,6 +109,8 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'overlay-opacity', labelKey: 'auto.ee57a11285', label: '悬浮窗透明度', path: OVERLAY, kind: 'slider', gate: '悬浮窗', gateKey: 'auto.1727a144e2' },
     { id: 'status-bar-lyrics', labelKey: 'lite.settings.statusBarLyrics', label: '状态栏歌词', path: OVERLAY, kind: 'toggle' },
     { id: 'status-bar-lyrics-opacity', labelKey: 'lite.settings.statusBarLyricsBackgroundOpacity', label: '底色不透明度', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
+    { id: 'status-bar-lyrics-mode', labelKey: 'lite.settings.statusBarLyricsMode', label: '模式', path: OVERLAY, kind: 'choice', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
+    { id: 'status-bar-lyrics-lock', labelKey: 'lite.settings.statusBarLyricsLocked', label: '锁定位置', path: OVERLAY, kind: 'toggle', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
     { id: 'status-bar-lyrics-fill', labelKey: 'lite.settings.statusBarLyricsFill', label: '占满整条', path: OVERLAY, kind: 'toggle', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
     { id: 'status-bar-lyrics-width', labelKey: 'lite.settings.statusBarLyricsWidth', label: '宽度', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
     { id: 'status-bar-lyrics-offset', labelKey: 'lite.settings.statusBarLyricsOffsetX', label: '左右位置', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },

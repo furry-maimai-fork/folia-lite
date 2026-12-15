@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import com.folialite.MainActivity
@@ -24,15 +25,20 @@ import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import com.folialite.overlay.OverlayService
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * 「状态栏歌词」：把当前歌词放到状态栏那一条上的小窗。
+ * 「状态栏歌词」：把当前歌词放到状态栏那一条，或自己拖动的悬浮条上的小窗。
  *
- * 这是从 Sonnet 的精简悬浮歌词里只搬过来的状态栏模式：
+ * 状态栏模式：
  * - 竖屏时是独立小窗，窗口设成 FLAG_NOT_TOUCHABLE，系统状态栏在上面负责触摸；
  * - 横屏时系统状态栏可能隐藏，继续开第二个 app overlay 会撞 Android 12 的
  *   穿透限制。此时把小窗并进已显示的悬浮窗舞台（同一个窗口），触摸穿透由舞台负责。
  * - 没有可合并的舞台时仍用独立小窗，横屏会压低窗口不透明度以满足穿透限制。
+ *
+ * 自由悬浮模式：
+ * - 显示在状态栏下方，可自由拖动，位置会记住；
+ * - 锁定后变成触摸穿透；有舞台显示时并进舞台，否则压低窗口不透明度满足穿透限制。
  */
 class StatusBarLyricsService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -41,7 +47,15 @@ class StatusBarLyricsService : Service() {
     private var ownParams: WindowManager.LayoutParams? = null
     private var ownAdded = false
     private var ownLandscape: Boolean? = null
+    private var ownTouchable: Boolean? = null
     private var hostedInOverlay = false
+    private var floatingX: Int? = null
+    private var floatingY: Int? = null
+    private var dragging = false
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var dragStartRawX = 0f
+    private var dragStartRawY = 0f
 
     private val tick = object : Runnable {
         override fun run() {
@@ -61,7 +75,11 @@ class StatusBarLyricsService : Service() {
         instance = this
         runCatching { createChannel() }
         runCatching { startForegroundCompat() }
-        windowView = StatusBarLyricsView(this)
+        floatingX = Prefs.statusBarLyricsFloatingX.takeUnless { it == Int.MIN_VALUE }
+        floatingY = Prefs.statusBarLyricsFloatingY.takeUnless { it == Int.MIN_VALUE }
+        windowView = StatusBarLyricsView(this).also { view ->
+            view.setOnTouchListener { _, event -> handleTouch(event) }
+        }
         handler.post(tick)
     }
 
@@ -116,7 +134,10 @@ class StatusBarLyricsService : Service() {
             Configuration.ORIENTATION_PORTRAIT -> true
             else -> metrics.heightPixels >= metrics.widthPixels
         }
-        val fill = Prefs.statusBarLyricsFill && portrait
+        val floating = Prefs.statusBarLyricsMode == "floating"
+        val locked = floating && Prefs.statusBarLyricsLocked
+        val fill = !floating && Prefs.statusBarLyricsFill && portrait
+        val heightPx = statusBarHeightPx()
         val widthPx = if (fill) {
             metrics.widthPixels
         } else {
@@ -124,18 +145,35 @@ class StatusBarLyricsService : Service() {
                 .toInt()
                 .coerceIn((132f * density).toInt(), metrics.widthPixels)
         }
-        val xPx = if (fill) {
-            0
+        val xPx: Int
+        val yPx: Int
+        if (floating) {
+            val maxX = (metrics.widthPixels - widthPx).coerceAtLeast(0)
+            val minY = heightPx
+            val maxY = (metrics.heightPixels - heightPx).coerceAtLeast(minY)
+            val seedX = floatingX ?: ((metrics.widthPixels - widthPx) / 2)
+            val seedY = floatingY ?: (minY + (16f * density).roundToInt())
+            xPx = seedX.coerceIn(0, maxX)
+            yPx = seedY.coerceIn(minY, maxY)
+            if (floatingX != xPx || floatingY != yPx) {
+                floatingX = xPx
+                floatingY = yPx
+                Prefs.statusBarLyricsFloatingX = xPx
+                Prefs.statusBarLyricsFloatingY = yPx
+            }
         } else {
-            ((metrics.widthPixels - widthPx) * Prefs.statusBarLyricsOffsetX).toInt()
+            xPx = if (fill) 0 else ((metrics.widthPixels - widthPx) * Prefs.statusBarLyricsOffsetX).toInt()
+            yPx = 0
         }
-        val heightPx = statusBarHeightPx()
 
-        val hostAvailable = !portrait && OverlayService.isVisibleNow()
+        // 状态栏模式：横屏且舞台显示时并进舞台。
+        // 悬浮模式：只有锁定后才并进舞台（任意方向），解锁时可拖动，必须用自己的窗口。
+        val hostAvailable = OverlayService.isVisibleNow() &&
+            ((floating && locked) || (!floating && !portrait))
         if (hostAvailable) {
             removeOwnWindow()
             val attached = runCatching {
-                OverlayService.attachStatusBarLyrics(view, widthPx, heightPx, xPx)
+                OverlayService.attachStatusBarLyrics(view, widthPx, heightPx, xPx, yPx)
             }.getOrDefault(false)
             if (attached) {
                 hostedInOverlay = true
@@ -147,7 +185,7 @@ class StatusBarLyricsService : Service() {
         if (hostedInOverlay) {
             detachFromOverlay()
         }
-        ensureOwnWindow(view, widthPx, heightPx, xPx, landscape = !portrait)
+        ensureOwnWindow(view, widthPx, heightPx, xPx, yPx, floating, !portrait, locked)
     }
 
     private fun ensureOwnWindow(
@@ -155,23 +193,31 @@ class StatusBarLyricsService : Service() {
         widthPx: Int,
         heightPx: Int,
         xPx: Int,
+        yPx: Int,
+        floating: Boolean,
         landscape: Boolean,
+        locked: Boolean,
     ) {
         // 刚从悬浮窗舞台拆出来时还挂在那里，先摘下再挂回自己的窗口。
         (view.parent as? ViewGroup)?.removeView(view)
-        val touchLimit = if (landscape) maxObscuringOpacity() else 1f
+        val touchable = floating && !locked
+        if (ownAdded && ownTouchable != touchable) {
+            // FLAG_NOT_TOUCHABLE 切换时整个窗口重建一次，避免某些 ROM 不刷新触摸标志。
+            removeOwnWindow()
+        }
+        val targetAlpha = if (!touchable && (floating || landscape)) min(1f, maxObscuringOpacity()) else 1f
         if (!ownAdded) {
             val params = WindowManager.LayoutParams(
                 widthPx,
                 heightPx,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                windowFlags(),
+                windowFlags(touchable),
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = xPx
-                y = 0
-                alpha = min(1f, touchLimit)
+                y = yPx
+                alpha = targetAlpha
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -186,36 +232,101 @@ class StatusBarLyricsService : Service() {
             ownParams = params
             ownAdded = true
             ownLandscape = landscape
-            nudgeIntoTop(view)
-            nudgeIntoTop(view, 120L)
-        } else {
-            val params = ownParams ?: return
-            val targetAlpha = min(1f, touchLimit)
-            val heightChanged = params.height != heightPx
-            val orientationChanged = ownLandscape != null && ownLandscape != landscape
-            val changed = heightChanged || orientationChanged || params.width != widthPx ||
-                params.x != xPx || params.alpha != targetAlpha
-            if (changed) {
-                params.width = widthPx
-                params.height = heightPx
-                params.x = xPx
-                params.alpha = targetAlpha
-                // 不要再把 y 归零：nudge 量出来的顶部修正要保留，否则每轮轮询都会
-                // 在“被系统夹到状态栏下面”和“再顶回去”之间来回跳。
-                if (heightChanged || orientationChanged) params.y = 0
-                runCatching { windowManager.updateViewLayout(view, params) }
-                ownLandscape = landscape
+            ownTouchable = touchable
+            if (!floating) {
                 nudgeIntoTop(view)
                 nudgeIntoTop(view, 120L)
             }
+        } else {
+            val params = ownParams ?: return
+            val heightChanged = params.height != heightPx
+            val orientationChanged = ownLandscape != null && ownLandscape != landscape
+            if (floating) {
+                val changed = heightChanged || orientationChanged || params.width != widthPx ||
+                    params.x != xPx || params.y != yPx || params.alpha != targetAlpha
+                if (changed) {
+                    params.width = widthPx
+                    params.height = heightPx
+                    params.x = xPx
+                    params.y = yPx
+                    params.alpha = targetAlpha
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                    ownLandscape = landscape
+                }
+            } else {
+                val changed = heightChanged || orientationChanged || params.width != widthPx ||
+                    params.x != xPx || params.alpha != targetAlpha
+                if (changed) {
+                    params.width = widthPx
+                    params.height = heightPx
+                    params.x = xPx
+                    params.alpha = targetAlpha
+                    // 不要再把 y 归零：nudge 量出来的顶部修正要保留，否则每轮轮询都会
+                    // 在“被系统夹到状态栏下面”和“再顶回去”之间来回跳。
+                    if (heightChanged || orientationChanged) params.y = 0
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                    ownLandscape = landscape
+                    nudgeIntoTop(view)
+                    nudgeIntoTop(view, 120L)
+                }
+            }
         }
         view.wake()
+    }
+
+    private fun handleTouch(event: MotionEvent): Boolean {
+        val view = windowView ?: return false
+        if (Prefs.statusBarLyricsMode != "floating" ||
+            Prefs.statusBarLyricsLocked ||
+            hostedInOverlay ||
+            !ownAdded
+        ) {
+            return false
+        }
+        val params = ownParams ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragging = true
+                dragStartX = params.x
+                dragStartY = params.y
+                dragStartRawX = event.rawX
+                dragStartRawY = event.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return true
+                val metrics = resources.displayMetrics
+                val maxX = (metrics.widthPixels - params.width).coerceAtLeast(0)
+                val minY = statusBarHeightPx()
+                val maxY = (metrics.heightPixels - params.height).coerceAtLeast(minY)
+                val x = (dragStartX + event.rawX - dragStartRawX).roundToInt().coerceIn(0, maxX)
+                val y = (dragStartY + event.rawY - dragStartRawY).roundToInt().coerceIn(minY, maxY)
+                if (params.x != x || params.y != y) {
+                    params.x = x
+                    params.y = y
+                    floatingX = x
+                    floatingY = y
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging = false
+                    floatingX = params.x
+                    floatingY = params.y
+                    Prefs.statusBarLyricsFloatingX = params.x
+                    Prefs.statusBarLyricsFloatingY = params.y
+                }
+            }
+        }
+        return true
     }
 
     private fun removeOwnWindow() {
         if (!ownAdded) return
         ownAdded = false
         ownLandscape = null
+        ownTouchable = null
+        dragging = false
         windowView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
@@ -228,11 +339,11 @@ class StatusBarLyricsService : Service() {
         windowView?.let { view -> OverlayService.detachStatusBarLyrics(view) }
     }
 
-    private fun windowFlags(): Int =
+    private fun windowFlags(touchable: Boolean): Int =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
 
     private fun statusBarHeightPx(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -243,7 +354,7 @@ class StatusBarLyricsService : Service() {
     /** 某些 ROM 会把窗口往下顶一截；量到实际顶边后补回去。 */
     private fun nudgeIntoTop(view: StatusBarLyricsView, delayMs: Long = 0L) {
         val task = Runnable {
-            if (!ownAdded) return@Runnable
+            if (!ownAdded || Prefs.statusBarLyricsMode != "statusbar") return@Runnable
             val params = ownParams ?: return@Runnable
             val location = IntArray(2)
             view.getLocationOnScreen(location)
@@ -284,7 +395,7 @@ class StatusBarLyricsService : Service() {
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Folia-Lite 状态栏歌词")
-            .setContentText("当前歌词显示在状态栏上")
+            .setContentText("当前歌词正在显示")
             .setContentIntent(pending)
             .setOngoing(true)
             .build()

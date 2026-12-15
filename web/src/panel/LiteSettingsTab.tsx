@@ -483,6 +483,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [statusBarLyricsAvoidWidth, setStatusBarLyricsAvoidWidthState] = useState(Number(model.state.statusBarLyricsAvoidWidth ?? 0.12));
     const [statusBarLyricsAvoidOffsetX, setStatusBarLyricsAvoidOffsetXState] = useState(Number(model.state.statusBarLyricsAvoidOffsetX ?? 0.5));
     const [statusBarLyricsFontSize, setStatusBarLyricsFontSizeState] = useState(Number(model.state.statusBarLyricsFontSize ?? 14));
+    const [statusBarLyricsMode, setStatusBarLyricsModeState] = useState<'statusbar' | 'floating'>(
+        model.state.statusBarLyricsMode === 'floating' ? 'floating' : 'statusbar',
+    );
+    const [statusBarLyricsLocked, setStatusBarLyricsLockedState] = useState(Boolean(model.state.statusBarLyricsLocked));
     const [lyricApiEnabled, setLyricApiEnabledState] = useState(Boolean(model.state.lyricApiEnabled));
     const [lyricApiMode, setLyricApiModeState] = useState(String(model.state.lyricApiMode || 'send_lyricon'));
     const batteryIgnored = model.state.batteryOptimizationIgnored !== false;
@@ -616,6 +620,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setStatusBarLyricsAvoidWidthState(Number(model.state.statusBarLyricsAvoidWidth ?? 0.12));
         setStatusBarLyricsAvoidOffsetXState(Number(model.state.statusBarLyricsAvoidOffsetX ?? 0.5));
         setStatusBarLyricsFontSizeState(Number(model.state.statusBarLyricsFontSize ?? 14));
+        setStatusBarLyricsModeState(model.state.statusBarLyricsMode === 'floating' ? 'floating' : 'statusbar');
+        setStatusBarLyricsLockedState(Boolean(model.state.statusBarLyricsLocked));
     }, [
         model.state.statusBarLyricsBackgroundOpacity,
         model.state.statusBarLyricsWidth,
@@ -624,6 +630,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         model.state.statusBarLyricsAvoidWidth,
         model.state.statusBarLyricsAvoidOffsetX,
         model.state.statusBarLyricsFontSize,
+        model.state.statusBarLyricsMode,
+        model.state.statusBarLyricsLocked,
     ]);
     useEffect(() => {
         setLyricApiEnabledState(Boolean(model.state.lyricApiEnabled));
@@ -666,6 +674,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         avoidWidth: number;
         avoidOffsetX: number;
         fontSize: number;
+        mode: 'statusbar' | 'floating';
+        locked: boolean;
     }> = {}) => {
         const next = {
             backgroundOpacity: statusBarLyricsOpacity,
@@ -675,6 +685,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             avoidWidth: statusBarLyricsAvoidWidth,
             avoidOffsetX: statusBarLyricsAvoidOffsetX,
             fontSize: statusBarLyricsFontSize,
+            mode: statusBarLyricsMode,
+            locked: statusBarLyricsLocked,
             ...patch,
         };
         setStatusBarLyricsOpacityState(next.backgroundOpacity);
@@ -684,6 +696,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setStatusBarLyricsAvoidWidthState(next.avoidWidth);
         setStatusBarLyricsAvoidOffsetXState(next.avoidOffsetX);
         setStatusBarLyricsFontSizeState(next.fontSize);
+        setStatusBarLyricsModeState(next.mode);
+        setStatusBarLyricsLockedState(next.locked);
         setStatusBarLyricsOptions(next);
     };
 
@@ -2025,8 +2039,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 <PanelRow
                     label={lt('settings.statusBarLyrics', '状态栏歌词')}
                     hint={statusBarLyricsEnabled
-                        ? lt('settings.statusBarLyricsOnHint', '当前歌词已贴在状态栏上')
-                        : lt('settings.statusBarLyricsHint', '把当前歌词贴在状态栏上，需要悬浮窗权限')}
+                        ? (statusBarLyricsMode === 'floating'
+                            ? lt('settings.statusBarLyricsFloatingOnHint', '当前歌词显示在自由悬浮窗')
+                            : lt('settings.statusBarLyricsOnHint', '当前歌词已贴在状态栏上'))
+                        : lt('settings.statusBarLyricsHint', '在状态栏或自由悬浮窗显示当前歌词，需要悬浮窗权限')}
                 >
                     <Toggle
                         checked={statusBarLyricsEnabled}
@@ -2046,6 +2062,29 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             </div>
                         )}
                         <PanelRow
+                            label={lt('settings.statusBarLyricsMode', '模式')}
+                            hint={statusBarLyricsMode === 'floating'
+                                ? lt('settings.statusBarLyricsModeFloating', '自由悬浮')
+                                : lt('settings.statusBarLyricsModeStatusBar', '状态栏')}
+                        >
+                            <Segmented
+                                value={statusBarLyricsMode}
+                                options={[
+                                    {
+                                        value: 'statusbar',
+                                        label: lt('settings.statusBarLyricsModeStatusBar', '状态栏'),
+                                    },
+                                    {
+                                        value: 'floating',
+                                        label: lt('settings.statusBarLyricsModeFloating', '自由悬浮'),
+                                    },
+                                ]}
+                                onChange={value => applyStatusBarLyricsOptions({
+                                    mode: value === 'floating' ? 'floating' : 'statusbar',
+                                })}
+                            />
+                        </PanelRow>
+                        <PanelRow
                             label={lt('settings.statusBarLyricsBackgroundOpacity', '底色不透明度')}
                             hint={`${Math.round(statusBarLyricsOpacity * 100)}%`}
                         >
@@ -2060,50 +2099,17 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 />
                             </div>
                         </PanelRow>
-                        <PanelRow
-                            label={lt('settings.statusBarLyricsFill', '占满整条')}
-                            hint={lt('settings.statusBarLyricsFillHint', '横屏时自动退回宽度设置')}
-                        >
-                            <Toggle
-                                checked={statusBarLyricsFill}
-                                onChange={value => applyStatusBarLyricsOptions({ fill: value })}
-                            />
-                        </PanelRow>
-                        {statusBarLyricsFill ? (
+                        {statusBarLyricsMode === 'floating' ? (
                             <>
                                 <PanelRow
-                                    label={lt('settings.statusBarLyricsAvoidWidth', '避开区域宽度')}
-                                    hint={`${Math.round(statusBarLyricsAvoidWidth * 100)}%`}
+                                    label={lt('settings.statusBarLyricsLocked', '锁定位置')}
+                                    hint={lt('settings.statusBarLyricsLockedHint', '锁定后不能拖动，触摸会穿透')}
                                 >
-                                    <div className="w-[150px]">
-                                        <Slider
-                                            value={statusBarLyricsAvoidWidth}
-                                            min={0}
-                                            max={0.5}
-                                            step={0.01}
-                                            onChange={value => applyStatusBarLyricsOptions({ avoidWidth: value })}
-                                            format={value => `${Math.round(value * 100)}%`}
-                                        />
-                                    </div>
+                                    <Toggle
+                                        checked={statusBarLyricsLocked}
+                                        onChange={value => applyStatusBarLyricsOptions({ locked: value })}
+                                    />
                                 </PanelRow>
-                                <PanelRow
-                                    label={lt('settings.statusBarLyricsAvoidOffsetX', '避开区域位置')}
-                                    hint={`${Math.round(statusBarLyricsAvoidOffsetX * 100)}%`}
-                                >
-                                    <div className="w-[150px]">
-                                        <Slider
-                                            value={statusBarLyricsAvoidOffsetX}
-                                            min={0}
-                                            max={1}
-                                            step={0.01}
-                                            onChange={value => applyStatusBarLyricsOptions({ avoidOffsetX: value })}
-                                            format={value => `${Math.round(value * 100)}%`}
-                                        />
-                                    </div>
-                                </PanelRow>
-                            </>
-                        ) : (
-                            <>
                                 <PanelRow
                                     label={lt('settings.statusBarLyricsWidth', '宽度')}
                                     hint={`${Math.round(statusBarLyricsWidth * 100)}%`}
@@ -2119,21 +2125,85 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                         />
                                     </div>
                                 </PanelRow>
+                            </>
+                        ) : (
+                            <>
                                 <PanelRow
-                                    label={lt('settings.statusBarLyricsOffsetX', '左右位置')}
-                                    hint={`${Math.round(statusBarLyricsOffsetX * 100)}%`}
+                                    label={lt('settings.statusBarLyricsFill', '占满整条')}
+                                    hint={lt('settings.statusBarLyricsFillHint', '横屏时自动退回宽度设置')}
                                 >
-                                    <div className="w-[150px]">
-                                        <Slider
-                                            value={statusBarLyricsOffsetX}
-                                            min={0}
-                                            max={1}
-                                            step={0.01}
-                                            onChange={value => applyStatusBarLyricsOptions({ offsetX: value })}
-                                            format={value => `${Math.round(value * 100)}%`}
-                                        />
-                                    </div>
+                                    <Toggle
+                                        checked={statusBarLyricsFill}
+                                        onChange={value => applyStatusBarLyricsOptions({ fill: value })}
+                                    />
                                 </PanelRow>
+                                {statusBarLyricsFill ? (
+                                    <>
+                                        <PanelRow
+                                            label={lt('settings.statusBarLyricsAvoidWidth', '避开区域宽度')}
+                                            hint={`${Math.round(statusBarLyricsAvoidWidth * 100)}%`}
+                                        >
+                                            <div className="w-[150px]">
+                                                <Slider
+                                                    value={statusBarLyricsAvoidWidth}
+                                                    min={0}
+                                                    max={0.5}
+                                                    step={0.01}
+                                                    onChange={value => applyStatusBarLyricsOptions({ avoidWidth: value })}
+                                                    format={value => `${Math.round(value * 100)}%`}
+                                                />
+                                            </div>
+                                        </PanelRow>
+                                        <PanelRow
+                                            label={lt('settings.statusBarLyricsAvoidOffsetX', '避开区域位置')}
+                                            hint={`${Math.round(statusBarLyricsAvoidOffsetX * 100)}%`}
+                                        >
+                                            <div className="w-[150px]">
+                                                <Slider
+                                                    value={statusBarLyricsAvoidOffsetX}
+                                                    min={0}
+                                                    max={1}
+                                                    step={0.01}
+                                                    onChange={value => applyStatusBarLyricsOptions({ avoidOffsetX: value })}
+                                                    format={value => `${Math.round(value * 100)}%`}
+                                                />
+                                            </div>
+                                        </PanelRow>
+                                    </>
+                                ) : (
+                                    <>
+                                        <PanelRow
+                                            label={lt('settings.statusBarLyricsWidth', '宽度')}
+                                            hint={`${Math.round(statusBarLyricsWidth * 100)}%`}
+                                        >
+                                            <div className="w-[150px]">
+                                                <Slider
+                                                    value={statusBarLyricsWidth}
+                                                    min={0.5}
+                                                    max={1}
+                                                    step={0.01}
+                                                    onChange={value => applyStatusBarLyricsOptions({ width: value })}
+                                                    format={value => `${Math.round(value * 100)}%`}
+                                                />
+                                            </div>
+                                        </PanelRow>
+                                        <PanelRow
+                                            label={lt('settings.statusBarLyricsOffsetX', '左右位置')}
+                                            hint={`${Math.round(statusBarLyricsOffsetX * 100)}%`}
+                                        >
+                                            <div className="w-[150px]">
+                                                <Slider
+                                                    value={statusBarLyricsOffsetX}
+                                                    min={0}
+                                                    max={1}
+                                                    step={0.01}
+                                                    onChange={value => applyStatusBarLyricsOptions({ offsetX: value })}
+                                                    format={value => `${Math.round(value * 100)}%`}
+                                                />
+                                            </div>
+                                        </PanelRow>
+                                    </>
+                                )}
                             </>
                         )}
                         <PanelRow

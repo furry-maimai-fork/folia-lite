@@ -189,6 +189,25 @@ object Prefs {
         get() = sp.getFloat("status_bar_lyrics_font_size", 14f)
         set(value) = sp.edit().putFloat("status_bar_lyrics_font_size", value.coerceIn(10f, 32f)).apply()
 
+    /** 状态栏歌词显示模式：statusbar 贴状态栏，floating 为可自由拖动的悬浮窗。 */
+    var statusBarLyricsMode: String
+        get() = if (sp.getString("status_bar_lyrics_mode", "statusbar") == "floating") "floating" else "statusbar"
+        set(value) = sp.edit().putString("status_bar_lyrics_mode", if (value == "floating") "floating" else "statusbar").apply()
+
+    /** 悬浮模式下是否锁定位置；锁定后触摸穿透。 */
+    var statusBarLyricsLocked: Boolean
+        get() = sp.getBoolean("status_bar_lyrics_locked", false)
+        set(value) = sp.edit().putBoolean("status_bar_lyrics_locked", value).apply()
+
+    /** 悬浮模式记住上次位置；Int.MIN_VALUE 表示还没拖过。 */
+    var statusBarLyricsFloatingX: Int
+        get() = sp.getInt("status_bar_lyrics_floating_x", Int.MIN_VALUE)
+        set(value) = sp.edit().putInt("status_bar_lyrics_floating_x", value).apply()
+
+    var statusBarLyricsFloatingY: Int
+        get() = sp.getInt("status_bar_lyrics_floating_y", Int.MIN_VALUE)
+        set(value) = sp.edit().putInt("status_bar_lyrics_floating_y", value).apply()
+
     /** 「此版本不再提示」：只忽略这一个版本，下一个版本还会提示。 */
     var ignoredUpdateVersion: String?
         get() = sp.getString("ignored_update_version", null)

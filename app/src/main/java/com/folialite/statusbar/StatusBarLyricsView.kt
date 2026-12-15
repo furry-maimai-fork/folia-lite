@@ -23,8 +23,9 @@ import kotlin.math.min
 /**
  * 状态栏歌词的绘制层：单行当前歌词 + 逐词/整句扫光。
  *
- * 行为对应 Sonnet「精简」悬浮歌词的状态栏模式：只占状态栏那一条，不画控件，
- * 宽度/左右/避开区域/字号/底色透明度都来自设置。字体和配色优先读取当前应用主题。
+ * 行为对应 Sonnet「精简」悬浮歌词：状态栏模式只占状态栏那一条，自由悬浮模式则是一个
+ * 可拖动的小条。两种模式都不画控件，宽度/左右/避开区域/字号/底色透明度都来自设置；
+ * 字体和配色优先读取当前应用主题。
  */
 class StatusBarLyricsView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -136,7 +137,7 @@ class StatusBarLyricsView(context: Context) : View(context) {
             Configuration.ORIENTATION_PORTRAIT -> true
             else -> resources.displayMetrics.heightPixels >= resources.displayMetrics.widthPixels
         }
-        val fill = Prefs.statusBarLyricsFill && portrait
+        val fill = Prefs.statusBarLyricsMode != "floating" && Prefs.statusBarLyricsFill && portrait
         val padX = 10f * density
         val holeW = if (fill) (Prefs.statusBarLyricsAvoidWidth * width).coerceAtMost(width * 0.9f) else 0f
         val holeLeft = if (holeW > 1f) Prefs.statusBarLyricsAvoidOffsetX * (width - holeW) else 0f

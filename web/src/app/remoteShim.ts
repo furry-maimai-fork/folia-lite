@@ -1,5 +1,6 @@
 import { PlayerState } from '@/types';
-import { control, closeRemoteWindow, readLyric, readState } from '../bridge';
+import { control, closeRemoteWindow, readLyric, readState, retryLyric } from '../bridge';
+import type { LyricData, StateData } from '../bridge';
 
 /**
  * The upstream remote window expects an Electron bridge. This shim feeds it the same snapshot the
@@ -18,10 +19,54 @@ const listeners = new Set<(snapshot: Snapshot) => void>();
 let current: Snapshot | null = null;
 let timer: number | undefined;
 
+// 妙控窗的歌词只跟原生的 lyricRev 走；没有有效歌词时再向原生补拉，最多 10 次。
+// 次数用完就停，等切歌、原生歌词版本变化或窗口重新显示再重置。
+const LYRIC_POLL_LIMIT = 10;
+let lyricCache: LyricData | null = null;
+let lyricCacheRev = Number.NaN;
+let lyricPollKey = '';
+let lyricPollAttempts = 0;
+let lyricRematchKey = '';
+
+const lyricUsable = (lyric: LyricData, trackKey: string | null): boolean => {
+    if ((lyric.lines?.length ?? 0) === 0) return false;
+    return !lyric.trackKey || !trackKey || lyric.trackKey === trackKey;
+};
+
+const lyricFor = (state: StateData, trackKey: string | null): LyricData | null => {
+    const rev = Number(state.lyricRev ?? 0);
+    const pollKey = `${trackKey ?? ''}|${rev}`;
+    if (pollKey !== lyricPollKey) {
+        lyricPollKey = pollKey;
+        lyricCacheRev = Number.NaN;
+        lyricPollAttempts = 0;
+        lyricRematchKey = '';
+    }
+    const revisionChanged = lyricCache == null || lyricCacheRev !== rev;
+    const usable = lyricCache != null && lyricUsable(lyricCache, trackKey);
+    const canPollMissing = trackKey != null && !usable && lyricPollAttempts < LYRIC_POLL_LIMIT;
+    if (revisionChanged || canPollMissing) {
+        if (trackKey != null && !usable) lyricPollAttempts += 1;
+        const next = readLyric();
+        lyricCache = next;
+        lyricCacheRev = rev;
+        if (lyricUsable(next, trackKey)) {
+            lyricPollAttempts = 0;
+        } else if (trackKey != null && next.trackKey && next.trackKey !== trackKey && lyricRematchKey !== pollKey) {
+            // 原生还拿着上一首的文档：让它重新匹配当前曲目。
+            lyricRematchKey = pollKey;
+            retryLyric();
+        }
+    }
+    return lyricCache;
+};
+
 const buildSnapshot = (): Snapshot => {
     const state = readState();
-    const lyric = readLyric();
     const track = state.track;
+    const trackKey = track?.key ?? null;
+    const lyric = lyricFor(state, trackKey);
+    const lyricLines = lyric && lyricUsable(lyric, trackKey) ? lyric.lines : [];
     const rows = (() => {
         try {
             const parsed = JSON.parse(state.remoteLyricRows ?? '[]');
@@ -33,8 +78,8 @@ const buildSnapshot = (): Snapshot => {
         }
     })();
     const remoteLyrics = {
-        ...lyric,
-        lines: lyric.lines.map(line => ({
+        ...(lyric ?? {}),
+        lines: lyricLines.map(line => ({
             startTime: line.s / 1000,
             endTime: line.e / 1000,
             fullText: line.t,
@@ -106,6 +151,14 @@ const buildSnapshot = (): Snapshot => {
     };
 };
 
+const resetLyricPolling = () => {
+    lyricCache = null;
+    lyricCacheRev = Number.NaN;
+    lyricPollKey = '';
+    lyricPollAttempts = 0;
+    lyricRematchKey = '';
+};
+
 const emit = () => {
     current = buildSnapshot();
     listeners.forEach(listener => listener(current as Snapshot));
@@ -120,6 +173,12 @@ const stopTimer = () => {
     if (timer == null) return;
     window.clearInterval(timer);
     timer = undefined;
+};
+
+export const refreshRemoteSnapshot = () => {
+    resetLyricPolling();
+    if (timer == null && listeners.size > 0) timer = window.setInterval(emit, 700);
+    emit();
 };
 
 const pointerListeners = new Set<(inside: boolean) => void>();
@@ -213,4 +272,7 @@ export const installRemoteShim = () => {
         getRemoteControlPointerInside: async () => false,
     };
     target.electron = { ...(target.electron ?? {}), ...bridge };
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refreshRemoteSnapshot();
+    });
 };

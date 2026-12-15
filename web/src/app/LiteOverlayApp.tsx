@@ -74,6 +74,18 @@ export default function LiteOverlayApp() {
     const effectiveBackground = modBackground
         ? { ...background, mode: undefined, transparent: true }
         : LOCK_SCREEN_MODE ? background : { ...background, transparent: true };
+    // 花火自己画一整层夜空，background.transparent 管不到它；悬浮窗里临时把天空调到 0，
+    // 保存的调谐值不变，锁屏仍保留夜空。
+    const effectiveVisualizerTunings = useMemo(() => {
+        if (LOCK_SCREEN_MODE || mode !== 'hanabi') return visualizerTunings;
+        const bundle = visualizerTunings as Record<string, unknown>;
+        const tuning = bundle.hanabi;
+        if (!tuning || typeof tuning !== 'object') return visualizerTunings;
+        return {
+            ...visualizerTunings,
+            hanabi: { ...(tuning as Record<string, unknown>), sky: 0 },
+        } as typeof visualizerTunings;
+    }, [mode, visualizerTunings]);
     const typography = useTypographySettingsStore(useShallow(state => ({
         lyricsFontScale: state.lyricsFontScale,
         subtitleFontScale: state.subtitleFontScale,
@@ -214,7 +226,7 @@ export default function LiteOverlayApp() {
             <VisualizerRenderer
                 mode={mode}
                 animateStyleSwitch
-                visualizerTunings={visualizerTunings}
+                visualizerTunings={effectiveVisualizerTunings}
                 background={effectiveBackground}
                 currentTime={currentTime}
                 duration={model.duration}

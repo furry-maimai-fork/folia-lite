@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import RemoteControlApp from '@/components/remote/RemoteControlApp';
 import '../app/remoteShim';
-import { installRemoteShim } from '../app/remoteShim';
+import { installRemoteShim, refreshRemoteSnapshot } from '../app/remoteShim';
 import { readNativeThemeCache, setRemoteDragBlocked } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
 
@@ -50,6 +50,7 @@ export default function LiteRemotePage({ model }: Props) {
     useEffect(() => {
         // 原生把妙控窗拉起来时会调它：后台 WebView 可能被冻结，先主动重读一次状态。
         (window as unknown as { __foliaRemoteRefresh?: () => void }).__foliaRemoteRefresh = () => {
+            refreshRemoteSnapshot();
             model.refresh();
             setRemoteRev(value => value + 1);
         };
