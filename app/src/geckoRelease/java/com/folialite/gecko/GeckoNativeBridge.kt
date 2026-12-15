@@ -19,6 +19,8 @@ import com.folialite.LockScreenService
 import com.folialite.ModMarketClient
 import com.folialite.ModStore
 import com.folialite.Prefs
+import com.folialite.Root
+import com.folialite.RootKeepAlive
 import com.folialite.RandomVisualizerStore
 import com.folialite.SpectrumStore
 import com.folialite.StateJson
@@ -55,6 +57,11 @@ class GeckoNativeBridge(private val context: Context) {
             when (method) {
                 "state" -> StateJson.build(context)
                 "lyric" -> LyricRepo.docJson()
+                "hasRoot" -> {
+                    val rooted = Root.isRooted(force = true)
+                    if (rooted) RootKeepAlive.sync(context)
+                    if (rooted) "__FOLIA_TRUE__" else "__FOLIA_FALSE__"
+                }
                 "control" -> {
                     MediaRepo.control(args.optString(0), args.optLong(1, -1))
                     ""
@@ -73,6 +80,7 @@ class GeckoNativeBridge(private val context: Context) {
                 "setLanguage" -> {
                     Prefs.uiLanguageCode = args.optString(0)
                     com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+                    com.folialite.lyricon.LyriconReceiveLink.refreshPlaceholder()
                     com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
                     com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
                     ""
@@ -138,7 +146,9 @@ class GeckoNativeBridge(private val context: Context) {
                 "setLyricApiEnabled" -> {
                     val enabled = args.optBoolean(0)
                     val mode = com.folialite.LyricApi.currentMode()
-                    if (enabled && com.folialite.LyricApi.requiresBattery(mode) &&
+                    if (enabled && !Root.isRooted()) {
+                        "__FOLIA_FALSE__"
+                    } else if (enabled && com.folialite.LyricApi.requiresBattery(mode) &&
                         !BatteryOptimization.isIgnoring(context)
                     ) {
                         (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
@@ -146,12 +156,15 @@ class GeckoNativeBridge(private val context: Context) {
                     } else {
                         Prefs.lyricApiEnabled = enabled
                         com.folialite.lyricapi.LyricApiLink.refresh(context)
+                        if (enabled) RootKeepAlive.sync(context)
                         "__FOLIA_TRUE__"
                     }
                 }
                 "setLyricApiMode" -> {
                     val normalized = com.folialite.LyricApi.normalizeMode(args.optString(0))
-                    if (Prefs.lyricApiEnabled && com.folialite.LyricApi.requiresBattery(normalized) &&
+                    if (!Root.isRooted()) {
+                        "__FOLIA_FALSE__"
+                    } else if (Prefs.lyricApiEnabled && com.folialite.LyricApi.requiresBattery(normalized) &&
                         !BatteryOptimization.isIgnoring(context)
                     ) {
                         (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
@@ -159,6 +172,7 @@ class GeckoNativeBridge(private val context: Context) {
                     } else {
                         Prefs.lyricApiMode = normalized
                         com.folialite.lyricapi.LyricApiLink.refresh(context)
+                        RootKeepAlive.sync(context)
                         "__FOLIA_TRUE__"
                     }
                 }

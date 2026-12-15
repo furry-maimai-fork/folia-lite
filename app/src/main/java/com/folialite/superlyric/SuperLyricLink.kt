@@ -55,6 +55,7 @@ object SuperLyricLink {
     @Volatile private var receiverRegistered = false
     @Volatile private var receiverGeneration = 0
     private var receiverListener: LyricListener? = null
+    private var receiverMediaListener: (() -> Unit)? = null
     @Volatile private var lastReceiverSignature = ""
     @Volatile private var lastReceiverId: String? = null
     private var receiverAccumulatorKey = ""
@@ -158,16 +159,16 @@ object SuperLyricLink {
         receiverAccumulatorKey = ""
         receiverAccumulator.clear()
         lastReceivedPlaceholder = null
-        // SuperLyric 的 view 自带曲名/歌手/时长/播放位置，接收模式不再依赖通知使用权。
-        MediaRepo.setExternalActive(true, MediaRepo.ExternalSource.SUPERLYRIC)
-        MediaRepo.applyExternal(
-            null,
-            false,
-            0L,
-            0L,
-            1f,
-            MediaRepo.ExternalSource.SUPERLYRIC,
-        )
+        // 用户中途临时授权通知使用权时，马上把 API 播放权交还给系统会话，
+        // 这样即使 API 此时没再送新帧，LyricRepo 也能退回正常匹配。
+        val mediaWatch: () -> Unit = {
+            val ctx = context
+            if (receiverWanted && ctx != null && MediaRepo.hasNotificationAccess(ctx)) {
+                MediaRepo.setExternalActive(false, MediaRepo.ExternalSource.SUPERLYRIC)
+            }
+        }
+        receiverMediaListener = mediaWatch
+        MediaRepo.addListener(mediaWatch)
         val listener = object : LyricListener {
             override fun onLyric(view: LyricView) {
                 handleLyric(view)
@@ -192,6 +193,11 @@ object SuperLyricLink {
         main.removeCallbacks(retryReceiver)
         val listener = receiverListener
         receiverListener = null
+        val mediaWatch = receiverMediaListener
+        receiverMediaListener = null
+        if (mediaWatch != null) {
+            runCatching { MediaRepo.removeListener(mediaWatch) }
+        }
         lastReceiverSignature = ""
         lastReceiverId = null
         receiverAccumulatorKey = ""
@@ -267,10 +273,18 @@ object SuperLyricLink {
 
     /** SuperLyric 的接收句柄本身就能给出曲目和播放进度，接收模式不必再读系统通知/MediaSession。 */
     private fun updateApiPlayback(view: LyricView) {
+        val ctx = context ?: return
+        if (MediaRepo.hasNotificationAccess(ctx)) {
+            // 有系统媒体权限时让 MediaRepo 继续用系统会话，API 只负责歌词；
+            // 这样 API 没送来歌词时还能退回正常匹配，也不会把系统会话锁死。
+            MediaRepo.setExternalActive(false, MediaRepo.ExternalSource.SUPERLYRIC)
+            return
+        }
         val lyric = view.lyric
         val publisher = view.publisher.orEmpty()
-        val title = lyric.title.ifBlank { "未知歌曲" }
-        val id = lyric.id.ifBlank { "$title|${lyric.artist}|${lyric.duration}" }
+        val title = lyric.title.ifBlank { LyricTexts.unknownSong() }
+        val artist = lyric.artist.ifBlank { LyricTexts.unknownArtist() }
+        val id = lyric.id.ifBlank { "$title|$artist|${lyric.duration}" }
         val key = "sl:${publisher.ifBlank { "superlyric" }}|id:$id"
         val isNewTrack = MediaRepo.current?.key != key
         val cover = if (isNewTrack) {
@@ -285,7 +299,7 @@ object SuperLyricLink {
         val track = Track(
             key = key,
             title = title,
-            artist = lyric.artist,
+            artist = artist,
             album = lyric.album,
             durationMs = lyric.duration.coerceAtLeast(0L),
             coverUrl = cover,

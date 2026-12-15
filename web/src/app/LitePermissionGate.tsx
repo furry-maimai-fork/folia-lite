@@ -3,9 +3,10 @@ import { BellRing, Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { useKitReducedMotion, kitMotionTokens } from '@/components/modal/settings/kit/motion';
 import { settingsTokens } from '@/components/modal/settings/kit/kitTheme';
 import type { Theme } from '@/types';
-import { copyText, openPermission, setLyricApiEnabled, setLyricApiMode } from '../bridge';
+import { copyText, hasRoot, openPermission, setLyricApiEnabled, setLyricApiMode } from '../bridge';
 
 import { lt } from '../i18n/liteT';
+import { setStatusMessage } from '@/stores/useStatusMessageStore';
 // src/app/LitePermissionGate.tsx
 // 没有「通知使用权」时挡在最前面的网页提示：内容全部是网页 UI（原版 kit 的配色和字体），
 // 没有关闭按钮，也不能从底下的界面绕过去。授权后下一次轮询（或 onResume 的 __foliaResume）
@@ -27,19 +28,62 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
     const reduced = useKitReducedMotion();
     const [opened, setOpened] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [apiPickerOpen, setApiPickerOpen] = useState(false);
+    const [apiNotice, setApiNotice] = useState('');
     const adbCommand = `adb shell cmd notification allow_listener ${packageName || 'folia.maimai.cn'}/com.folialite.media.MediaNotificationListener`;
     const copyAdbCommand = () => {
         copyText(adbCommand);
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1600);
     };
-    const useSuperLyric = () => {
+    const openApiPicker = () => {
+        // 面板只对 root 用户开放；非 root 用原版状态浮层提示，右上角仍可打叉关闭。
+        if (!hasRoot()) {
+            setStatusMessage({
+                type: 'error',
+                text: lt('root.required', '需要 root 权限才能打开歌词 API'),
+            });
+            return;
+        }
+        setApiPickerOpen(true);
+    };
+    const selectReceiveApi = (mode: string) => {
         // 接收模式不要求电池白名单；先关掉再切，避免旧模式是发送模式时被拦截。
         setLyricApiEnabled(false);
-        setLyricApiMode('recv_superlyric');
-        setLyricApiEnabled(true);
+        setApiPickerOpen(false);
+        const modeOk = setLyricApiMode(mode);
+        const enabledOk = modeOk && setLyricApiEnabled(true);
+        if (!modeOk || !enabledOk) {
+            setApiNotice('');
+            setStatusMessage({
+                type: 'error',
+                text: lt('root.required', '需要 root 权限才能打开歌词 API'),
+            });
+            window.setTimeout(onRecheck, 150);
+            return;
+        }
+        setApiNotice(mode === 'recv_lyricinfo'
+            ? lt('permission.lyricInfoNeedsNotification', '已选择接收 LyricInfo；它仍需要通知使用权。')
+            : '');
         window.setTimeout(onRecheck, 150);
     };
+    const apiOptions = [
+        {
+            mode: 'recv_superlyric',
+            label: lt('settings.lyricApiRecvSuperLyric', '接收SuperLyric'),
+            hint: lt('permission.pickerSuperLyricHint', '不需要通知使用权，直接接收 SuperLyric 歌词。'),
+        },
+        {
+            mode: 'recv_lyricon',
+            label: lt('settings.lyricApiRecvLyricon', '接收 Lyricon'),
+            hint: lt('permission.pickerLyriconHint', '需要已激活的 Lyricon 核心服务；不需要通知使用权。'),
+        },
+        {
+            mode: 'recv_lyricinfo',
+            label: lt('settings.lyricApiRecvLyricInfo', '接收LyricInfo'),
+            hint: lt('permission.pickerLyricInfoHint', '仍需要通知使用权，才能读取系统的 LyricInfo 数据。'),
+        },
+    ];
 
     const style = useMemo(() => ({
         ...settingsTokens(false, theme),
@@ -78,6 +122,17 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
 
                 <h1 id="lite-permission-title" className="mt-5 text-[19px] font-bold leading-6">{lt("auto.7d412a3e65", "需要通知使用权")}</h1>
                 <p className="mt-2 text-[13px] leading-6 text-[color:var(--st-t2)]">{lt("auto.d6d128742a", "Folia-Lite 需要通知使用权，才能认出歌曲、显示歌词和控制播放")}</p>
+                {apiNotice && (
+                    <p className="mt-2 text-[11px] leading-5 text-amber-300">{apiNotice}</p>
+                )}
+
+                <button
+                    type="button"
+                    onClick={openApiPicker}
+                    className="st-t-fast mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[var(--st-fill)] text-[13px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-white/10 active:opacity-90"
+                >
+                    {lt('permission.openApi', '打开歌词 API 接收')}
+                </button>
 
                 <ol className="mt-4 space-y-2.5">
                     {STEPS.map((step, index) => (
@@ -133,20 +188,54 @@ export default function LitePermissionGate({ theme, onRecheck, packageName }: Pr
                         <RefreshCw size={13} />{lt("auto.4bbaac3770", "已授权，点此重查")}</button>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={useSuperLyric}
-                    className="st-t-fast mt-2 block w-full rounded-lg px-3 py-2 text-center text-[11px] leading-5 text-[color:var(--st-t3)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t2)]"
-                >
-                    {lt('permission.useSuperLyric', '改用 SuperLyric 接收（不需要通知权限）')}
-                </button>
-
                 <p className="mt-3 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">
                     {opened
                         ? lt("auto.de9be2de1c", "系统页面已打开，授完权回来就行")
                         : lt("auto.5f70f80d43", "没授权前会一直停在这一页")}
                 </p>
             </div>
+
+            {apiPickerOpen && (
+                <div
+                    className="fixed inset-0 z-[550] flex items-end justify-center bg-black/55 px-4 pb-5 pt-10 backdrop-blur-sm"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="lite-api-picker-title"
+                >
+                    <div className="w-full max-w-[350px] rounded-3xl border border-white/10 bg-[var(--st-win,#1a1a1d)] p-4 shadow-2xl">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h2 id="lite-api-picker-title" className="text-[15px] font-bold text-[color:var(--st-t1)]">
+                                    {lt('permission.pickerTitle', '选择接收歌词的 API')}
+                                </h2>
+                                <p className="mt-1 text-[11px] leading-5 text-[color:var(--st-t3)]">
+                                    {lt('permission.pickerHint', '拿不到歌曲或封面时会用占位。')}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setApiPickerOpen(false)}
+                                className="st-t-fast shrink-0 rounded-lg px-2 py-1 text-[12px] text-[color:var(--st-t2)] hover:bg-[var(--st-fill)]"
+                            >
+                                {lt('permission.pickerCancel', '取消')}
+                            </button>
+                        </div>
+                        <div className="mt-3 space-y-2">
+                            {apiOptions.map(option => (
+                                <button
+                                    key={option.mode}
+                                    type="button"
+                                    onClick={() => selectReceiveApi(option.mode)}
+                                    className="st-t-fast block w-full rounded-2xl border border-white/10 bg-[var(--st-fill)] px-3 py-2.5 text-left transition-colors hover:border-white/20 active:opacity-90"
+                                >
+                                    <span className="block text-[13px] font-medium text-[color:var(--st-t1)]">{option.label}</span>
+                                    <span className="mt-0.5 block text-[11px] leading-5 text-[color:var(--st-t3)]">{option.hint}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

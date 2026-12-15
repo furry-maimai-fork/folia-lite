@@ -55,8 +55,14 @@ export default function LiteLyricsTab({ model }: Props) {
     const manual = model.nativeLyric.manual;
     const matching = model.nativeLyric.matching;
     const lyricApiMode = model.state.lyricApiMode || '';
-    const receiving = Boolean(model.state.lyricApiEnabled)
-        && (lyricApiMode === 'recv_superlyric' || lyricApiMode === 'recv_lyricinfo');
+    const receivingMode = Boolean(model.state.lyricApiEnabled)
+        && (lyricApiMode === 'recv_lyricon' || lyricApiMode === 'recv_superlyric' || lyricApiMode === 'recv_lyricinfo');
+    const receiving = receivingMode && !model.nativeLyric.apiFallback;
+    const receiveModeLabel = lyricApiMode === 'recv_superlyric'
+        ? 'lite.settings.lyricApiRecvSuperLyric'
+        : lyricApiMode === 'recv_lyricon'
+            ? 'lite.settings.lyricApiRecvLyricon'
+            : 'lite.settings.lyricApiRecvLyricInfo';
 
     return (
         <div>
@@ -88,7 +94,7 @@ export default function LiteLyricsTab({ model }: Props) {
                 <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">
                     {matching ? lt('lyricApi.receiveWait', '等待 API 发送歌词…') : sourceLabel}
                     <br />
-                    {t('lite.settings.lyricApiMode')} · {t(lyricApiMode === 'recv_superlyric' ? 'lite.settings.lyricApiRecvSuperLyric' : 'lite.settings.lyricApiRecvLyricInfo')}
+                    {t('lite.settings.lyricApiMode')} · {t(receiveModeLabel)}
                 </div>
             ) : (
                 <>

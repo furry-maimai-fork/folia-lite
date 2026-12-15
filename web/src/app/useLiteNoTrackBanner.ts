@@ -7,7 +7,7 @@ import {
     type StatusMessage,
 } from '@/stores/useStatusMessageStore';
 import { lt } from '../i18n/liteT';
-import { bringToFront, resumeSystemPlayback } from '../bridge';
+import { bringToFront, openPermission, resumeSystemPlayback } from '../bridge';
 
 // src/app/useLiteNoTrackBanner.ts
 // 没接上系统媒体会话时，用原版那张「当前不能播放」的提示卡：标题 + 倒计时 + 「取消」「唤起操作」
@@ -35,7 +35,7 @@ const TEXT = {
     manual: () => lt('noTrack.manual', '请手动唤起'),
 };
 
-export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, autoWakeOnStart = false, notificationAccess = true): void {
+export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, autoWakeOnStart = false, notificationAccess = true, apiReceiveMode = false): void {
     const autoTimerRef = useRef(0);
     const wakeTimerRef = useRef(0);
     const loadingRef = useRef<StatusMessage | null>(null);
@@ -127,17 +127,43 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
 
     wakeRef.current = () => wake(TEXT.waking());
 
-    // 通知使用权没给：把唤醒/提示全部收掉；授权回来后再按正常流程重新开始。
+    // 通知使用权没给：普通模式把唤醒/提示收掉；API 接收模式且还没接到歌时，
+    // 上面留一张授权卡，点一下直接去系统开权限。授权回来后再走 10 秒自动唤起。
     useEffect(() => {
         if (notificationAccess) return undefined;
         clearTimers();
         wakingRef.current = false;
         loadingRef.current = null;
-        cardRef.current = null;
-        setStatusMessage(current => (current?.channel === CHANNEL ? null : current));
-        return undefined;
+        if (!apiReceiveMode || hasTrack) {
+            cardRef.current = null;
+            setStatusMessage(current => (current?.channel === CHANNEL ? null : current));
+            return undefined;
+        }
+        const card: StatusMessage = {
+            type: 'info',
+            text: lt('noTrack.apiNoAccess', '还没等到歌词 API；授权通知使用权后，会自动识别播放器并唤起播放'),
+            persistent: true,
+            channel: CHANNEL,
+            nonce: Date.now(),
+            actionLabel: lt('noTrack.authorize', '去授权'),
+            cancelLabel: TEXT.cancel(),
+            onAction: () => openPermission('notification'),
+            onCancel: () => {
+                if (cardRef.current !== card) return;
+                cardRef.current = null;
+                setStatusMessage(current => (current === card ? null : current));
+            },
+        };
+        cardRef.current = card;
+        setStatusMessage(card);
+        return () => {
+            if (cardRef.current === card) {
+                cardRef.current = null;
+                setStatusMessage(current => (current === card ? null : current));
+            }
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [notificationAccess]);
+    }, [notificationAccess, apiReceiveMode, hasTrack]);
 
     // 没歌、也没在唤起：挂倒计时卡；开了「进入后自动拉起播放」就直接进入加载并尝试唤起。
     useEffect(() => {

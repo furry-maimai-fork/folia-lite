@@ -93,7 +93,7 @@ object MediaRepo {
      * 这样歌词匹配、悬浮窗、妙控窗、队列页都不用知道数据是从 Wi-Fi 来的。
      */
     /** 外部播放来源。目前有电脑联动和 SuperLyric 接收两种，各自只管自己的数据。 */
-    enum class ExternalSource { LAN, SUPERLYRIC }
+    enum class ExternalSource { LAN, SUPERLYRIC, LYRICON }
 
     @Volatile private var externalActive = false
     @Volatile private var externalSource: ExternalSource? = null
@@ -803,7 +803,7 @@ object MediaRepo {
 
     fun control(action: String, seekMs: Long = -1) {
         if (externalActive) {
-            if (externalSource == ExternalSource.SUPERLYRIC) {
+            if (externalSource == ExternalSource.SUPERLYRIC || externalSource == ExternalSource.LYRICON) {
                 dispatchMediaKey(action)
             } else {
                 com.folialite.lan.LanLink.control(action, seekMs)

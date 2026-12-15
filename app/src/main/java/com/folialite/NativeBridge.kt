@@ -40,6 +40,14 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun lyric(): String = LyricRepo.docJson()
 
+    /** 歌词 API 的 root 前置检查；给网页按钮在打开接收方式面板前调用。 */
+    @JavascriptInterface
+    fun hasRoot(): Boolean {
+        val rooted = Root.isRooted(force = true)
+        if (rooted) RootKeepAlive.sync(activity)
+        return rooted
+    }
+
     @JavascriptInterface
     fun control(action: String, position: Long) {
         MediaRepo.control(action, position)
@@ -49,6 +57,7 @@ class NativeBridge(private val activity: MainActivity) {
     fun setLanguage(language: String) {
         Prefs.uiLanguageCode = language
         com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+        com.folialite.lyricon.LyriconReceiveLink.refreshPlaceholder()
         com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
         com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
     }
@@ -730,33 +739,37 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     /**
-     * 歌词 API 总开关。发送模式（Lyricon / SuperLyric）要求后台电池优化白名单；
-     * 接收模式不强制。没授权时拉起系统授权页并返回 false，页面不要把开关留在打开。
+     * 歌词 API 总开关。必须已拿到 root 身份；发送模式（Lyricon / SuperLyric）还要求后台
+     * 电池优化白名单。没授权时返回 false，页面不要把开关留在打开。
      */
     @JavascriptInterface
     fun setLyricApiEnabled(enabled: Boolean): Boolean {
         val mode = LyricApi.currentMode()
+        if (enabled && !Root.isRooted()) return false
         if (enabled && LyricApi.requiresBattery(mode) && !BatteryOptimization.isIgnoring(activity)) {
             activity.runOnUiThread { BatteryOptimization.openRequest(activity) }
             return false
         }
         Prefs.lyricApiEnabled = enabled
         com.folialite.lyricapi.LyricApiLink.refresh(activity)
+        if (enabled) RootKeepAlive.sync(activity)
         return true
     }
 
     /**
-     * 四选一的歌词 API 模式。切换到发送模式时也要求白名单；不允许时保留旧模式。
+     * 五选一的歌词 API 模式。需要 root；切换到发送模式时也要求白名单；不允许时保留旧模式。
      */
     @JavascriptInterface
     fun setLyricApiMode(mode: String): Boolean {
         val normalized = LyricApi.normalizeMode(mode)
+        if (!Root.isRooted()) return false
         if (Prefs.lyricApiEnabled && LyricApi.requiresBattery(normalized) && !BatteryOptimization.isIgnoring(activity)) {
             activity.runOnUiThread { BatteryOptimization.openRequest(activity) }
             return false
         }
         Prefs.lyricApiMode = normalized
         com.folialite.lyricapi.LyricApiLink.refresh(activity)
+        RootKeepAlive.sync(activity)
         return true
     }
 

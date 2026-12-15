@@ -199,14 +199,19 @@ export default function LiteApp() {
     // 没有接到任何正在播放的音乐时，顶部挂原版那张倒计时卡：10 秒不取消就自动唤起系统播放器。
     // 通知使用权还没给的时候读不到媒体会话，提示和自动唤起都要等授权成功之后再开始。
     const hasTrack = Boolean(model.song);
-    // SuperLyric 接收模式自己带曲目和播放进度，不再需要通知使用权去读 MediaSession。
-    const apiProvidesSongInfo = Boolean(model.state.lyricApiEnabled)
-        && model.state.lyricApiMode === 'recv_superlyric';
+    // SuperLyric / Lyricon 接收模式自己带曲目和播放进度，不再需要通知使用权去读 MediaSession。
+    const apiReceiveMode = Boolean(model.state.lyricApiEnabled)
+        && (model.state.lyricApiMode === 'recv_superlyric'
+            || model.state.lyricApiMode === 'recv_lyricon'
+            || model.state.lyricApiMode === 'recv_lyricinfo');
+    const apiProvidesSongInfo = apiReceiveMode
+        && (model.state.lyricApiMode === 'recv_superlyric' || model.state.lyricApiMode === 'recv_lyricon');
     useLiteNoTrackBanner(
         hasTrack,
         model.playerState === 'PLAYING',
         Boolean(model.state.autoWakeOnStart),
         Boolean(model.state.notificationAccess),
+        apiReceiveMode,
     );
     // 歌词过滤规则推给原生：所有界面共用原生过滤后的那一份。
     useLiteLyricFilterSync();

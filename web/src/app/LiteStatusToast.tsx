@@ -22,7 +22,7 @@ export default function LiteStatusToast() {
 
     if (!message) {
         return createPortal(
-            <div className="pointer-events-none fixed inset-x-0 top-[30px] z-[210] grid justify-items-center px-4">
+            <div className="pointer-events-none fixed inset-x-0 top-[30px] z-[600] grid justify-items-center px-4">
                 <AnimatePresence />
             </div>,
             document.body,
@@ -34,7 +34,7 @@ export default function LiteStatusToast() {
         : `${message.type}:${message.text}:${message.nonce ?? 0}`;
 
     return createPortal(
-        <div className="pointer-events-none fixed inset-x-0 top-[30px] z-[210] grid justify-items-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 top-[30px] z-[600] grid justify-items-center px-4">
             <AnimatePresence>
                 <StatusToast
                     key={toastKey}

@@ -90,7 +90,7 @@ object LyricRepo {
                 val previous = currentTrack
                 currentTrack = track
                 // 换歌就原生查一次精确云缓存；接收模式只等 API，不主动查在线服务。
-                if (!LyricApi.isReceiving()) {
+                if (!LyricApi.isReceiving() || isApiFallbackActive()) {
                     Thread {
                         runCatching { com.folialite.AiCloudCache.prefetchExact(track.title, track.artist) }
                     }.start()
@@ -109,6 +109,9 @@ object LyricRepo {
                         status = LyricTexts.waitingForSource(LyricApi.receiveSource())
                         revision++
                         notifyListeners()
+                        if (isApiFallbackActive()) {
+                            matchAuto(track)
+                        }
                     } else {
                         val sameApp = previous?.packageName == track.packageName
                         val closeDuration = previous == null || previous.durationMs <= 0 || track.durationMs <= 0 ||
@@ -220,7 +223,10 @@ object LyricRepo {
         return applied && doc?.source == source
     }
 
-    /** 外部接收源停止：清掉它的歌词并继续等，不切回本地在线匹配。 */
+    /**
+     * 外部接收源停止：清掉它的歌词。没有通知使用权时继续等 API；
+     * 有通知使用权且当前有播放歌曲时退回正常匹配，但仍保留接收端继续监听。
+     */
     fun onExternalStopped(source: String) {
         if (LyricApi.receiveSource() != source) return
         val current = doc
@@ -235,6 +241,9 @@ object LyricRepo {
         matchedKey = track?.key ?: ""
         revision++
         notifyListeners()
+        if (isApiFallbackActive()) {
+            MediaRepo.current?.let { matchAuto(it) }
+        }
     }
 
     /** 进入接收模式：清掉本地文档，只等选中的 API。 */
@@ -252,6 +261,9 @@ object LyricRepo {
         remoteKey = ""
         revision++
         notifyListeners()
+        if (isApiFallbackActive() && track != null) {
+            matchAuto(track)
+        }
     }
 
     /** 离开接收模式：恢复 Folia-Lite 自己的歌词匹配。 */
@@ -264,6 +276,21 @@ object LyricRepo {
         pendingTrack = track
         matchedKey = ""
         matchAuto(track)
+    }
+
+    /**
+     * 接收模式下的常规匹配兜底：
+     * - API 已经送来当前这首的歌词时以 API 为准；
+     * - 有通知使用权、能读到正在播放的歌曲，但 API 暂时没有送来歌词时，
+     *   允许退回 Folia-Lite 自己的匹配，同时接收端仍继续监听 API，数据一到就接管。
+     */
+    fun isApiFallbackActive(): Boolean {
+        if (!LyricApi.isReceiving()) return false
+        val source = LyricApi.receiveSource() ?: return false
+        val ctx = appContext ?: return false
+        if (MediaRepo.current == null) return false
+        if (!MediaRepo.hasNotificationAccess(ctx)) return false
+        return doc?.source != source
     }
 
     /** 标题 + 歌手（都去过空白/大小写）一致就当作同一首，用于宽掉模组 key 的差异。 */
@@ -287,7 +314,7 @@ object LyricRepo {
     }
 
     private fun matchAuto(track: Track) {
-        if (LyricApi.isReceiving()) {
+        if (LyricApi.isReceiving() && !isApiFallbackActive()) {
             // 收到外部模式时即使有重试/手动触发，也不去请求任何在线平台。
             pendingTrack = track
             matchedKey = track.key
@@ -834,12 +861,13 @@ object LyricRepo {
             return false
         }
         val externalSource = LyricApi.receiveSource()
-        val knownExternal = result.source == LyricApi.SOURCE_SUPERLYRIC ||
+        val knownExternal = result.source == LyricApi.SOURCE_LYRICON ||
+            result.source == LyricApi.SOURCE_SUPERLYRIC ||
             result.source == LyricApi.SOURCE_LYRICINFO
         val fromActiveExternal = externalSource != null && result.source == externalSource
 
-        // 外部接收模式不接受任何本地匹配结果（含残留的在线结果和手动匹配）。
-        if (externalSource != null && !fromActiveExternal) return false
+        // 接收模式优先用 API；但 API 缺席且有通知使用权时允许正常匹配兜底。
+        if (externalSource != null && !fromActiveExternal && !isApiFallbackActive()) return false
         // 已经切走的外部源迟到的结果一律丢弃。
         if (knownExternal && !fromActiveExternal) return false
 
@@ -903,8 +931,8 @@ object LyricRepo {
     // ---------- 手动匹配 ----------
 
     fun search(context: Context, query: String): List<LyricCandidate> {
-        // 接收模式只等 API 送歌词，不搜索任何在线平台。
-        if (LyricApi.isReceiving()) return emptyList()
+        // 接收模式只等 API 送歌词；有通知使用权且 API 缺席时退回正常匹配。
+        if (LyricApi.isReceiving() && !isApiFallbackActive()) return emptyList()
         val ctx = context.applicationContext
         val results = ArrayList<LyricCandidate>()
         val track = MediaRepo.current
@@ -945,7 +973,7 @@ object LyricRepo {
      */
     fun startPreview(candidateId: String): Int {
         val token = previewSeq.getAndIncrement()
-        if (LyricApi.isReceiving()) {
+        if (LyricApi.isReceiving() && !isApiFallbackActive()) {
             previewResults[token] = ""
             return token
         }
@@ -980,7 +1008,7 @@ object LyricRepo {
     }.toString()
 
     fun applyCandidate(context: Context, candidateId: String): Boolean {
-        if (LyricApi.isReceiving()) return false
+        if (LyricApi.isReceiving() && !isApiFallbackActive()) return false
         val ctx = context.applicationContext
         val cached = synchronized(candidateCache) { candidateCache[candidateId] }
         val candidate = cached ?: when {
@@ -1271,6 +1299,7 @@ object LyricRepo {
             put("rev", revision)
             put("source", status)
             put("manual", manual)
+            put("apiFallback", isApiFallbackActive())
             put("cacheSize", cacheSizeBytes())
             put("cacheCount", cacheFileCount())
             put("matching", matching)

@@ -98,6 +98,8 @@ class OverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         startForegroundCompat()
+        // root 可用且悬浮窗歌词开着时，顺手加一层进程保活。
+        com.folialite.RootKeepAlive.sync(this)
         createWebView()
         ContextCompat.registerReceiver(
             this,
@@ -231,6 +233,7 @@ class OverlayService : Service() {
         webView = null
         running = false
         instance = null
+        com.folialite.RootKeepAlive.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

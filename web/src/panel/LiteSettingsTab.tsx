@@ -44,7 +44,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -66,6 +66,7 @@ import { openSetting, searchSettings, type LiteSettingEntry } from './liteSettin
 import { useLiteOverlayClose } from './useLiteOverlayClose';
 
 import { lt, ltp } from '../i18n/liteT';
+import { setStatusMessage } from '@/stores/useStatusMessageStore';
 // src/panel/LiteSettingsTab.tsx
 // 面板的「设置」页：字幕设置、HUD 投影、歌词样式、动画参数、背景与背景参数、帧率限制、常亮和歌词字号。
 // 原「控制」页里的东西全搬到这里；帧率限制是这次新加的（原版 VISUALIZER_FRAME_RATE_OPTIONS）。
@@ -599,12 +600,23 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlay(enabled, allApps, opacity);
     };
 
+    const requireRootForLyricApi = (): boolean => {
+        if (hasRoot()) return true;
+        setStatusMessage({
+            type: 'error',
+            text: lt('root.required', '需要 root 权限才能打开歌词 API'),
+        });
+        return false;
+    };
+
     const applyLyricApi = (enabled: boolean) => {
+        if (enabled && !requireRootForLyricApi()) return;
         const ok = setLyricApiEnabled(enabled);
         setLyricApiEnabledState(ok ? enabled : Boolean(model.state.lyricApiEnabled));
     };
 
     const applyLyricApiMode = (mode: string) => {
+        if (!requireRootForLyricApi()) return;
         const ok = setLyricApiMode(mode);
         setLyricApiModeState(ok ? mode : String(model.state.lyricApiMode || 'send_lyricon'));
     };
@@ -1949,6 +1961,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         options={[
                             { value: 'send_lyricon', label: t('lite.settings.lyricApiSendLyricon') },
                             { value: 'send_superlyric', label: t('lite.settings.lyricApiSendSuperLyric') },
+                            { value: 'recv_lyricon', label: t('lite.settings.lyricApiRecvLyricon') },
                             { value: 'recv_superlyric', label: t('lite.settings.lyricApiRecvSuperLyric') },
                             { value: 'recv_lyricinfo', label: t('lite.settings.lyricApiRecvLyricInfo') },
                         ]}

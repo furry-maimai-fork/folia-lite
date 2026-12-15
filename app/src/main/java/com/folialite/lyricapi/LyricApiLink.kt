@@ -7,11 +7,12 @@ import com.folialite.LyricApi
 import com.folialite.Prefs
 import com.folialite.lyricinfo.LyricInfoLink
 import com.folialite.lyricon.LyriconLink
+import com.folialite.lyricon.LyriconReceiveLink
 import com.folialite.lyrics.LyricRepo
 import com.folialite.superlyric.SuperLyricLink
 
 /**
- * 歌词 API 的总调度：设置页四选一，只启动当前模式对应的那一条通道。
+ * 歌词 API 的总调度：设置页五选一，只启动当前模式对应的那一条通道。
  *
  * 从接收模式切走或关掉开关时，会通知 LyricRepo 结束等待外部歌词并恢复本地匹配；
  * 进入接收模式时则清掉本地文档并只等待 API。
@@ -58,6 +59,7 @@ object LyricApiLink {
         when (mode) {
             LyricApi.MODE_SEND_LYRICON -> LyriconLink.start(ctx)
             LyricApi.MODE_SEND_SUPERLYRIC -> SuperLyricLink.startPublisher(ctx)
+            LyricApi.MODE_RECV_LYRICON -> LyriconReceiveLink.start(ctx)
             LyricApi.MODE_RECV_SUPERLYRIC -> SuperLyricLink.startReceiver(ctx)
             LyricApi.MODE_RECV_LYRICINFO -> LyricInfoLink.start(ctx)
         }
@@ -69,6 +71,7 @@ object LyricApiLink {
         when (activeMode) {
             LyricApi.MODE_SEND_LYRICON -> LyriconLink.stop()
             LyricApi.MODE_SEND_SUPERLYRIC -> SuperLyricLink.stopPublisher()
+            LyricApi.MODE_RECV_LYRICON -> LyriconReceiveLink.stop()
             LyricApi.MODE_RECV_SUPERLYRIC -> SuperLyricLink.stopReceiver()
             LyricApi.MODE_RECV_LYRICINFO -> LyricInfoLink.stop()
         }

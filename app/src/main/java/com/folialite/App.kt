@@ -15,7 +15,19 @@ class App : Application() {
         MediaRepo.start(this)
         LyricRepo.start(this)
         // 歌词 API（Lyricon / SuperLyric / LyricInfo）：按设置里的唯一模式启动对应通道。
-        if (Prefs.lyricApiEnabled) com.folialite.lyricapi.LyricApiLink.refresh(this)
+        // API 现在要求真实 root；之前版本留下的启用状态如果已经失去 root，启动时清掉，
+        // 避免非 root 用户绕过授权页继续使用。检查放后台，不卡启动。
+        if (Prefs.lyricApiEnabled) {
+            Thread {
+                if (Root.isRooted()) {
+                    com.folialite.lyricapi.LyricApiLink.refresh(this)
+                    RootKeepAlive.sync(this)
+                } else {
+                    Prefs.lyricApiEnabled = false
+                    com.folialite.lyricapi.LyricApiLink.refresh(this)
+                }
+            }.apply { isDaemon = true }.start()
+        }
         // 智能动感的数据源：跟着系统媒体会话换曲，向同一台手机上的 Folia 反查拍点/鼓点/
         // 人声能量，并给出连续播放位置。网页那侧只负责把这些交给原版表现层
         // （见 media/BeatClock.kt 的头注释）。

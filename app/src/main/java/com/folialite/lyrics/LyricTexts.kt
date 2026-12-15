@@ -36,6 +36,24 @@ object LyricTexts {
         else -> "正在匹配歌词…"
     }
 
+    fun unknownSong(): String = when (Prefs.uiLanguageCode) {
+        "miao" -> "不认识的歌喵"
+        "zh-TW" -> "未知歌曲"
+        "en" -> "Unknown song"
+        "in" -> "Lagu tidak diketahui"
+        "vi" -> "Bài hát không rõ"
+        else -> "未知歌曲"
+    }
+
+    fun unknownArtist(): String = when (Prefs.uiLanguageCode) {
+        "miao" -> "不认识唱歌的喵"
+        "zh-TW" -> "未知歌手"
+        "en" -> "Unknown artist"
+        "in" -> "Artis tidak diketahui"
+        "vi" -> "Nghệ sĩ không rõ"
+        else -> "未知歌手"
+    }
+
     fun waitingForSource(source: String?): String {
         val name = source?.takeIf { it.isNotBlank() } ?: "API"
         return when (Prefs.uiLanguageCode) {

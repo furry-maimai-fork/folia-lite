@@ -191,6 +191,8 @@ export type LyricData = {
     source: string;
     manual: boolean;
     matching: boolean;
+    /** API 接收模式下没等到数据，正在走正常匹配兜底。 */
+    apiFallback?: boolean;
     offset: number;
     wordLevel: boolean;
     lines: LineData[];
@@ -293,6 +295,8 @@ type NativeBridge = {
     clearVideoAsset?: () => void;
     setOverlay?: (enabled: boolean, allApps: boolean, opacity: number) => boolean;
     setOverlayOpacity?: (opacity: number) => void;
+    /** 实时验证 uid=0；歌词 API 和悬浮窗 root 保活的前置检查。 */
+    hasRoot?: () => boolean;
     setLyricApiEnabled?: (enabled: boolean) => boolean;
     setLyricApiMode?: (mode: string) => boolean;
     requestIgnoreBatteryOptimization?: () => void;
@@ -1289,7 +1293,16 @@ export function setOverlayOpacity(opacity: number) {
     }
 }
 
-/** 歌词 API 总开关。返回 false 表示发送模式还需要先加入后台电池优化白名单。 */
+/** 是否为真实的 root 身份（uid=0）；没有 root 时返回 false。 */
+export function hasRoot(): boolean {
+    try {
+        return Boolean(bridge?.hasRoot?.());
+    } catch (_) {
+        return false;
+    }
+}
+
+/** 歌词 API 总开关。返回 false 表示没有 root 或发送模式还需要先加入后台电池优化白名单。 */
 export function setLyricApiEnabled(enabled: boolean): boolean {
     try {
         return Boolean(bridge?.setLyricApiEnabled?.(enabled));
@@ -1298,7 +1311,7 @@ export function setLyricApiEnabled(enabled: boolean): boolean {
     }
 }
 
-/** 四选一的歌词 API 模式；切到发送模式且缺白名单时返回 false 并拉起授权页。 */
+/** 五选一的歌词 API 模式；没有 root 或切到发送模式且缺白名单时返回 false。 */
 export function setLyricApiMode(mode: string): boolean {
     try {
         return Boolean(bridge?.setLyricApiMode?.(mode));
