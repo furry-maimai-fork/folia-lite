@@ -121,6 +121,9 @@ class RemoteWindowService : Service() {
         val view = webView ?: return
         val target = if (show) 1f else 0f
         if (show) {
+            // 妙控窗现在是「外层 FrameLayout 窗口 + 内层 WebView」；只藏 WebView 时，
+            // 外层透明窗口仍在 WindowManager 里，会继续算进 overlay 遮挡/触摸组合。
+            rootView?.visibility = android.view.View.VISIBLE
             view.visibility = android.view.View.VISIBLE
             // 后台 WebView 可能被冻结：拉起窗口时恢复渲染并让页面重新拉一次状态。
             runCatching {
@@ -139,7 +142,11 @@ class RemoteWindowService : Service() {
             addUpdateListener { view.alpha = it.animatedValue as Float }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (!show) view.visibility = android.view.View.GONE
+                    if (!show) {
+                        view.visibility = android.view.View.GONE
+                        // 隐藏小窗时连外层窗口一起 GONE；否则透明窗口还会挡住触摸。
+                        rootView?.visibility = android.view.View.GONE
+                    }
                 }
             })
             start()
@@ -356,6 +363,8 @@ class RemoteWindowService : Service() {
             visibilityAnimator?.cancel()
             view.animate().cancel()
             view.visibility = android.view.View.GONE
+            // 合并后整扇独立窗口必须一起 GONE（GONE 的窗口不参与遮挡和触摸组合）。
+            rootView?.visibility = android.view.View.GONE
         } else {
             updateFilterVisibility(force = true)
         }
