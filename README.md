@@ -23,7 +23,7 @@ Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易
 - **桌面悬浮窗**：支持纯歌词舞台与媒体卡片两种悬浮样式，默认触摸穿透；可自定义透明度、生效范围（全局 / 仅桌面）及应用黑白名单。
 - **锁屏可视化**：支持在锁屏界面独立渲染歌词舞台（可在设置中按需启闭）。
 - **歌词匹配与过滤**：内置手动搜索与逐字/翻译歌词预览，支持时间轴偏移调整、内置歌词过滤规则及前奏留白控制。
-- **Folia 多端联动**：支持连接同设备或同局域网内的 PC 端 Folia（依赖对应版本的 `folia-link` 模组），实现跨端状态同步与远程样式控制。
+- **Folia 多端联动**：支持连接同局域网内的 PC 端 Folia（依赖对应版本的 `folia-link` 模组），实现跨端状态同步与远程样式控制。
 - **自定义与多语言**：支持横竖屏自适应布局、HUD 镜像投影、睡眠定时及全量模式切换；内置简/繁中文、English、Bahasa Indonesia、Tiếng Việt。
 
 <p align="center">
@@ -32,27 +32,15 @@ Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易
 </p>
 
 ## 权限说明
-
 - **通知使用权（必需）**：用于读取当前正在播放的音乐信息、匹配歌词以及控制播放进度，未授权时无法进入主界面。
 - **悬浮窗权限（可选）**：用于在其他应用或桌面顶层显示歌词舞台。
 - **使用情况访问（可选）**：仅在悬浮窗设置为“仅桌面显示”时用于识别当前前台应用。
-
-## 权限说明
-
-- **通知使用权（必需）**：用于读取当前正在播放的音乐信息、匹配歌词以及控制播放进度，未授权时无法进入主界面。
-- **悬浮窗权限（可选）**：用于在其他应用或桌面顶层显示歌词舞台。
-- **使用情况访问（可选）**：仅在悬浮窗设置为“仅桌面显示”时用于识别当前前台应用。
-
 ## 本地构建
-
 ### 环境要求
-
 - JDK 17
 - Android SDK（`compileSdk 36`）
 - Node.js 与 npm
-
-#### 构建 Android 安装包：
-
+#### 构建 Android 安装包
 如需发布签名，在项目根目录创建 local.properties（勿提交至版本库）并配置签名信息：
 
 ```bash Properties
@@ -98,12 +86,12 @@ docs/screenshots/   文档预览截图用的截图
 ```
 ## 参与贡献
 
-欢迎通过 Issue 提交问题反馈，或通过 Pull Request 参与代码与文案改进：
+欢迎通过 Issue 提交问题反馈，或通过 Pull Request 参与代码贡献：
 
 1. Fork 本仓库并新建特性分支（`git checkout -b feature/your-feature`）
 2. 提交变更（`git commit -m "feat: describe your change"`）
 3. 推送分支并创建 Pull Request
 ##  开源协议与致谢
 
-- **原项目**：界面组件源自 [Folia](https://github.com/furry-maimai-fork/folia-major)，版权归原项目作者所有。
-- **开源协议**：本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](https://www.google.com/search?q=LICENSE)。分发修改版本或通过网络提供服务时，须遵循 AGPL-3.0 协议提供完整对应源码。
+- **原项目**：界面组件源自 [Folia](https://github.com/chthollyphile/folia-major)，版权归原项目作者所有。
+- **开源协议**：本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](/License)。分发修改版本或通过网络提供服务时，须遵循 AGPL-3.0 协议提供完整对应源码。
