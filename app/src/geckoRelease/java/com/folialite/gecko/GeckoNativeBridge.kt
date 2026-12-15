@@ -143,6 +143,31 @@ class GeckoNativeBridge(private val context: Context) {
                     OverlayService.refreshOpacity()
                     ""
                 }
+                "setStatusBarLyricsEnabled" -> {
+                    val enabled = args.optBoolean(0)
+                    if (enabled && !Settings.canDrawOverlays(context)) {
+                        (context as? Activity)?.runOnUiThread { openPermission("overlay") }
+                        "__FOLIA_FALSE__"
+                    } else {
+                        Prefs.statusBarLyricsEnabled = enabled
+                        com.folialite.statusbar.StatusBarLyricsService.sync(context)
+                        "__FOLIA_TRUE__"
+                    }
+                }
+                "setStatusBarLyricsOptions" -> {
+                    runCatching {
+                        val value = JSONObject(args.optString(0))
+                        if (value.has("backgroundOpacity")) Prefs.statusBarLyricsBackgroundOpacity = value.optDouble("backgroundOpacity", 0.62).toFloat()
+                        if (value.has("width")) Prefs.statusBarLyricsWidth = value.optDouble("width", 0.8).toFloat()
+                        if (value.has("offsetX")) Prefs.statusBarLyricsOffsetX = value.optDouble("offsetX", 0.5).toFloat()
+                        if (value.has("fill")) Prefs.statusBarLyricsFill = value.optBoolean("fill", false)
+                        if (value.has("avoidWidth")) Prefs.statusBarLyricsAvoidWidth = value.optDouble("avoidWidth", 0.12).toFloat()
+                        if (value.has("avoidOffsetX")) Prefs.statusBarLyricsAvoidOffsetX = value.optDouble("avoidOffsetX", 0.5).toFloat()
+                        if (value.has("fontSize")) Prefs.statusBarLyricsFontSize = value.optDouble("fontSize", 14.0).toFloat()
+                    }
+                    com.folialite.statusbar.StatusBarLyricsService.refresh(context)
+                    ""
+                }
                 "setLyricApiEnabled" -> {
                     val enabled = args.optBoolean(0)
                     val mode = com.folialite.LyricApi.currentMode()
@@ -227,10 +252,12 @@ class GeckoNativeBridge(private val context: Context) {
                     val main = args.optBoolean(1)
                     val overlay = args.optBoolean(2)
                     val lock = args.optBoolean(3)
+                    val remote = args.optBoolean(4)
                     Prefs.forceLandscape = enabled
                     Prefs.forceLandscapeMain = main
                     Prefs.forceLandscapeOverlay = overlay
                     Prefs.forceLandscapeLock = lock
+                    Prefs.forceLandscapeRemote = remote
                     val activity = context as? Activity
                     activity?.runOnUiThread {
                         activity.requestedOrientation = if (enabled && main) {
@@ -239,6 +266,8 @@ class GeckoNativeBridge(private val context: Context) {
                             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                         }
                     }
+                    com.folialite.overlay.OverlayService.refreshOrientation(context)
+                    com.folialite.remote.RemoteWindowService.refreshOrientation(context)
                     ""
                 }
                 "setAiLyricMatch" -> {
@@ -459,7 +488,24 @@ class GeckoNativeBridge(private val context: Context) {
             val value = JSONObject(raw)
             Prefs.remoteWindowOpacity = value.optDouble("opacity", Prefs.remoteWindowOpacity.toDouble()).toFloat()
             value.optString("color").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }?.let { Prefs.remoteWindowColor = it }
-            Prefs.remoteWindowScale = value.optDouble("scale", Prefs.remoteWindowScale.toDouble()).toFloat()
+            if (value.has("scale")) {
+                val scale = value.optDouble("scale", Prefs.remoteWindowScale.toDouble()).toFloat()
+                Prefs.remoteWindowScale = scale
+                if (!value.has("scalePortrait")) Prefs.remoteWindowScalePortrait = scale
+                if (!value.has("scaleLandscape")) Prefs.remoteWindowScaleLandscape = scale
+            }
+            if (value.has("scalePortrait")) {
+                Prefs.remoteWindowScalePortrait = value.optDouble(
+                    "scalePortrait",
+                    Prefs.remoteWindowScalePortrait.toDouble(),
+                ).toFloat()
+            }
+            if (value.has("scaleLandscape")) {
+                Prefs.remoteWindowScaleLandscape = value.optDouble(
+                    "scaleLandscape",
+                    Prefs.remoteWindowScaleLandscape.toDouble(),
+                ).toFloat()
+            }
             value.optString("background").takeIf { it in setOf("default", "cover", "transparent") }
                 ?.let { Prefs.remoteWindowBackground = it }
             if (value.has("expandCover")) Prefs.remoteExpandCover = value.optBoolean("expandCover")

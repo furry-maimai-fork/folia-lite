@@ -92,17 +92,34 @@ export default function LiteOverlayApp() {
     const [outgoingTheme, setOutgoingTheme] = useState<typeof model.theme | null>(null);
     const [stageVisible, setStageVisible] = useState(true);
     // 锁定态的妙控窗由原生决定「要不要并到舞台上」（两边黑白名单独立），这里只负责画。
-    const [remoteCard, setRemoteCard] = useState<{ visible: boolean; width: number; x: number; y: number } | null>(null);
+    const [remoteCard, setRemoteCard] = useState<{
+        visible: boolean;
+        width: number;
+        height: number;
+        centerX: number;
+        centerY: number;
+        rotation: number;
+    } | null>(null);
     useEffect(() => {
         const host = window as unknown as { __foliaRemoteCard?: (payload: unknown) => void };
         host.__foliaRemoteCard = payload => {
-            const value = payload as { visible?: boolean; width?: number; x?: number; y?: number } | null;
+            const value = payload as {
+                visible?: boolean;
+                width?: number;
+                height?: number;
+                centerX?: number;
+                centerY?: number;
+                rotation?: number;
+            } | null;
             if (!value || typeof value !== 'object') return;
+            const width = Math.max(120, Number(value.width) || 240);
             setRemoteCard({
                 visible: Boolean(value.visible),
-                width: Math.max(120, Number(value.width) || 240),
-                x: Number(value.x) || 0,
-                y: Math.max(0, Number(value.y) || 28),
+                width,
+                height: Math.max(48, Number(value.height) || Math.round(width * 176 / 594)),
+                centerX: Number(value.centerX) || 0,
+                centerY: Number(value.centerY) || 0,
+                rotation: Number(value.rotation) || 0,
             });
         };
         return () => {
@@ -258,11 +275,12 @@ export default function LiteOverlayApp() {
                 <div
                     className="pointer-events-none absolute z-20"
                     style={{
-                        left: `calc(50% + ${remoteCard.x}px)`,
-                        bottom: remoteCard.y,
+                        left: remoteCard.centerX,
+                        top: remoteCard.centerY,
                         width: remoteCard.width,
-                        height: Math.round(remoteCard.width * 176 / 594),
-                        transform: 'translateX(-50%)',
+                        height: remoteCard.height,
+                        transform: `translate(-50%, -50%) rotate(${remoteCard.rotation}deg)`,
+                        transformOrigin: 'center center',
                         overflow: 'hidden',
                     }}
                     data-lite-merged-remote=""

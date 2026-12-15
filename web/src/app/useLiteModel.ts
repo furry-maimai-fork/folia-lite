@@ -195,12 +195,23 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.forceLandscapeMain === b.forceLandscapeMain
         && a.forceLandscapeOverlay === b.forceLandscapeOverlay
         && a.forceLandscapeLock === b.forceLandscapeLock
+        && a.forceLandscapeRemote === b.forceLandscapeRemote
+        && a.statusBarLyricsEnabled === b.statusBarLyricsEnabled
+        && a.statusBarLyricsBackgroundOpacity === b.statusBarLyricsBackgroundOpacity
+        && a.statusBarLyricsWidth === b.statusBarLyricsWidth
+        && a.statusBarLyricsOffsetX === b.statusBarLyricsOffsetX
+        && a.statusBarLyricsFill === b.statusBarLyricsFill
+        && a.statusBarLyricsAvoidWidth === b.statusBarLyricsAvoidWidth
+        && a.statusBarLyricsAvoidOffsetX === b.statusBarLyricsAvoidOffsetX
+        && a.statusBarLyricsFontSize === b.statusBarLyricsFontSize
         && a.aiLyricMatchEnabled === b.aiLyricMatchEnabled
         && a.aiLyricPackages === b.aiLyricPackages
         && a.remoteWindowEnabled === b.remoteWindowEnabled
         && a.remoteWindowOpacity === b.remoteWindowOpacity
         && a.remoteWindowColor === b.remoteWindowColor
         && a.remoteWindowScale === b.remoteWindowScale
+        && a.remoteWindowScalePortrait === b.remoteWindowScalePortrait
+        && a.remoteWindowScaleLandscape === b.remoteWindowScaleLandscape
         && a.remoteWindowBackground === b.remoteWindowBackground
         && a.remoteExpandCover === b.remoteExpandCover
         && a.remoteTextShade === b.remoteTextShade

@@ -11,6 +11,7 @@ import type { ThemeGenerationSource } from '@/services/themePreferences';
 import { aiSettings, setAiSettings, setAiLyricMatch, aiCloudPingNative } from '../bridge';
 import { CLOUD_CACHE_TOGGLE_KEY, isCloudCacheEnabled } from '../app/useLiteTheme';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
+import { LiteAiLyricWarning, acknowledgeAiLyricWarning } from '../app/LiteAiLyricWarning';
 
 import { lt } from '../i18n/liteT';
 type Props = {
@@ -48,6 +49,7 @@ export default function LiteAiTab({ controller, model }: Props) {
         setPingText(result.ok ? `${result.ms} ms` : lt("auto.77948ab816", "连不上（超时或被拦住了）"));
     };
     const [aiLyricEnabled, setAiLyricEnabled] = useState(Boolean(model.state.aiLyricMatchEnabled));
+    const [aiWarningOpen, setAiWarningOpen] = useState(false);
     const [aiLyricPackages, setAiLyricPackages] = useState<string[]>(() => {
         try {
             const parsed = JSON.parse(model.state.aiLyricPackages ?? '[]');
@@ -124,7 +126,13 @@ export default function LiteAiTab({ controller, model }: Props) {
                     </div>
                     <Toggle
                         checked={aiLyricEnabled}
-                        onChange={value => applyAiLyric(value, aiLyricPackages)}
+                        onChange={value => {
+                            if (value) {
+                                setAiWarningOpen(true);
+                                return;
+                            }
+                            applyAiLyric(false, aiLyricPackages);
+                        }}
                     />
                 </div>
                 {aiLyricEnabled && (
@@ -227,6 +235,17 @@ export default function LiteAiTab({ controller, model }: Props) {
             </PanelRow>
             <div className="mt-2 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{lt("auto.8d0a67227f", "主题会缓存在本机，悬浮窗没主题时就用上次的缓存")}</div>
             {settingsOpen && <AiSettingsModal onClose={() => setSettingsOpen(false)} />}
+            {aiWarningOpen && (
+                <LiteAiLyricWarning
+                    mode="enable"
+                    onCancel={() => setAiWarningOpen(false)}
+                    onConfirm={() => {
+                        acknowledgeAiLyricWarning();
+                        setAiWarningOpen(false);
+                        applyAiLyric(true, aiLyricPackages);
+                    }}
+                />
+            )}
         </div>
     );
 }

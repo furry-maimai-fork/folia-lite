@@ -142,12 +142,15 @@ export type StateData = {
     forceLandscapeMain?: boolean;
     forceLandscapeOverlay?: boolean;
     forceLandscapeLock?: boolean;
+    forceLandscapeRemote?: boolean;
     aiLyricMatchEnabled?: boolean;
     aiLyricPackages?: string;
     remoteWindowEnabled?: boolean;
     remoteWindowOpacity?: number;
     remoteWindowColor?: string;
     remoteWindowScale?: number;
+    remoteWindowScalePortrait?: number;
+    remoteWindowScaleLandscape?: number;
     remoteWindowBackground?: string;
     remoteExpandCover?: boolean;
     remoteTextShade?: boolean;
@@ -168,6 +171,14 @@ export type StateData = {
     overlayEnabled?: boolean;
     overlayAllApps?: boolean;
     overlayOpacity?: number;
+    statusBarLyricsEnabled?: boolean;
+    statusBarLyricsBackgroundOpacity?: number;
+    statusBarLyricsWidth?: number;
+    statusBarLyricsOffsetX?: number;
+    statusBarLyricsFill?: boolean;
+    statusBarLyricsAvoidWidth?: number;
+    statusBarLyricsAvoidOffsetX?: number;
+    statusBarLyricsFontSize?: number;
     overlayRunning?: boolean;
     overlayPermission?: boolean;
     overlayUsageAccess?: boolean;
@@ -239,7 +250,7 @@ type NativeBridge = {
     setLockScreenVisualizer?: (enabled: boolean) => void;
     setPlaybackGestures?: (doubleTapPause: boolean, swipeSwitch: boolean) => void;
     setUiScale?: (scale: number) => void;
-    setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean) => void;
+    setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean, remote: boolean) => void;
     setAiLyricMatch?: (enabled: boolean, packagesJson: string) => void;
     setRemoteWindow?: (enabled: boolean) => void;
     setRemoteWindowStyle?: (opacity: number, color: string) => void;
@@ -295,6 +306,8 @@ type NativeBridge = {
     clearVideoAsset?: () => void;
     setOverlay?: (enabled: boolean, allApps: boolean, opacity: number) => boolean;
     setOverlayOpacity?: (opacity: number) => void;
+    setStatusBarLyricsEnabled?: (enabled: boolean) => boolean;
+    setStatusBarLyricsOptions?: (json: string) => void;
     /** 实时验证 uid=0；歌词 API 和悬浮窗 root 保活的前置检查。 */
     hasRoot?: () => boolean;
     setLyricApiEnabled?: (enabled: boolean) => boolean;
@@ -424,12 +437,15 @@ const demoState: StateData = {
     forceLandscapeMain: false,
     forceLandscapeOverlay: false,
     forceLandscapeLock: false,
+    forceLandscapeRemote: false,
     aiLyricMatchEnabled: false,
     aiLyricPackages: '[]',
     remoteWindowEnabled: false,
     remoteWindowOpacity: 0.95,
     remoteWindowColor: '#111114',
     remoteWindowScale: 1,
+    remoteWindowScalePortrait: 1,
+    remoteWindowScaleLandscape: 1,
     remoteWindowBackground: 'default',
     remoteExpandCover: true,
     remoteTextShade: false,
@@ -450,6 +466,14 @@ const demoState: StateData = {
     overlayEnabled: false,
     overlayAllApps: false,
     overlayOpacity: 1,
+    statusBarLyricsEnabled: false,
+    statusBarLyricsBackgroundOpacity: 0.62,
+    statusBarLyricsWidth: 0.8,
+    statusBarLyricsOffsetX: 0.5,
+    statusBarLyricsFill: false,
+    statusBarLyricsAvoidWidth: 0.12,
+    statusBarLyricsAvoidOffsetX: 0.5,
+    statusBarLyricsFontSize: 14,
     overlayRunning: false,
     overlayPermission: false,
     overlayUsageAccess: false,
@@ -743,9 +767,10 @@ export function setForceLandscape(
     main: boolean,
     overlay: boolean,
     lock: boolean,
+    remote: boolean,
 ) {
     try {
-        bridge?.setForceLandscape?.(enabled, main, overlay, lock);
+        bridge?.setForceLandscape?.(enabled, main, overlay, lock, remote);
     } catch (_) {
         // ignore
     }
@@ -778,7 +803,8 @@ export function setRemoteWindowStyle(opacity: number, color: string) {
 export function setRemoteWindowOptions(options: {
     opacity: number;
     color: string;
-    scale: number;
+    scalePortrait: number;
+    scaleLandscape: number;
     background: string;
     expandCover: boolean;
     textShade: boolean;
@@ -1288,6 +1314,31 @@ export function aiCloudPingNative(timeoutMs = 8_000): Promise<LiteCloudPing> {
 export function setOverlayOpacity(opacity: number) {
     try {
         bridge?.setOverlayOpacity?.(opacity);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 状态栏歌词总开关；返回 false 表示还缺悬浮窗权限。 */
+export function setStatusBarLyricsEnabled(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setStatusBarLyricsEnabled?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+export function setStatusBarLyricsOptions(options: {
+    backgroundOpacity: number;
+    width: number;
+    offsetX: number;
+    fill: boolean;
+    avoidWidth: number;
+    avoidOffsetX: number;
+    fontSize: number;
+}) {
+    try {
+        bridge?.setStatusBarLyricsOptions?.(JSON.stringify(options));
     } catch (_) {
         // ignore
     }

@@ -1,4 +1,4 @@
-﻿package com.folialite.remote
+package com.folialite.remote
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,8 +17,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -37,6 +39,14 @@ import com.folialite.VideoStore
 import com.folialite.overlay.OverlayBridge
 import org.json.JSONObject
 
+private data class RemoteLayout(
+    val contentWidth: Int,
+    val contentHeight: Int,
+    val windowWidth: Int,
+    val windowHeight: Int,
+    val rotate: Boolean,
+)
+
 /**
  * 妙控窗：把上游的远端控制卡做成一个小尺寸悬浮窗。
  * 窗口宽度按屏幕比例收缩并封顶，设计稿是桌面大窗，手机上不会铺满整屏。
@@ -44,6 +54,7 @@ import org.json.JSONObject
 class RemoteWindowService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
+    private var rootView: FrameLayout? = null
     private var visibilityAnimator: android.animation.ValueAnimator? = null
     private val appFilterListener: () -> Unit = {
         handler.post {
@@ -174,6 +185,7 @@ class RemoteWindowService : Service() {
         handler.post {
             applyScale()
             clampWindow()
+            syncOverlayMerge(this, forcePayload = true)
         }
     }
 
@@ -184,10 +196,14 @@ class RemoteWindowService : Service() {
         persistWindowPosition()
         unlockView?.let { runCatching { windowManager.removeView(it) } }
         unlockView = null
-        webView?.let { view ->
-            runCatching { windowManager.removeView(view) }
-            view.destroy()
+        rootView?.let { root ->
+            runCatching { windowManager.removeView(root) }
+            runCatching { root.removeAllViews() }
         }
+        webView?.let { view ->
+            runCatching { view.destroy() }
+        }
+        rootView = null
         webView = null
         running = false
         instance = null
@@ -236,14 +252,10 @@ class RemoteWindowService : Service() {
         }
         val metrics = resources.displayMetrics
         val density = metrics.density
-        val baseWidth = minOf((metrics.widthPixels * 0.9f).toInt(), (760 * density).toInt())
-        val width = (baseWidth * Prefs.remoteWindowScale * (if (Prefs.remoteWindowLocked) 0.75f else 1f))
-            .toInt().coerceAtMost((metrics.widthPixels * 0.98f).toInt())
-        val height = (width * 176f / 594f)
-            .toInt().coerceAtLeast((48 * density).toInt())
+        val initial = computeRemoteLayout(metrics, Prefs.remoteWindowLocked)
         val params = WindowManager.LayoutParams(
-            width,
-            height,
+            initial.windowWidth,
+            initial.windowHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -258,14 +270,26 @@ class RemoteWindowService : Service() {
                 y = Prefs.remoteWindowY
             }
         }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                view,
+                FrameLayout.LayoutParams(initial.contentWidth, initial.contentHeight).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                },
+            )
+        }
         this.params = params
-        webView = view
-        runCatching { windowManager.addView(view, params) }
+        this.webView = view
+        this.rootView = root
         installDrag(view, params, density)
-        applyLockState()
-        clampWindow()
+        runCatching { windowManager.addView(root, params) }
         instance = this
         running = true
+        applyLockState()
+        clampWindow()
         updateFilterVisibility(force = true)
     }
 
@@ -292,7 +316,8 @@ class RemoteWindowService : Service() {
 
     /** 锁定时整个小窗触摸穿透；解锁统一回 App 设置里点。 */
     private fun applyLockState() {
-        val view = webView ?: return
+        val root = rootView ?: return
+        if (webView == null) return
         val params = params ?: return
         val locked = Prefs.remoteWindowLocked
         val wasTouchable = (params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
@@ -302,19 +327,16 @@ class RemoteWindowService : Service() {
             baseWindowFlags()
         }
         params.alpha = if (locked) maxObscuringOpacityForTouch() * LOCKED_ALPHA_RATIO else 1f
-        val ratio = 176f
-        val baseWidth = minOf((resources.displayMetrics.widthPixels * 0.9f).toInt(), (760 * resources.displayMetrics.density).toInt())
-        params.width = (baseWidth * Prefs.remoteWindowScale * (if (locked) 0.75f else 1f)).toInt()
-        params.height = (params.width * ratio / 594f).toInt()
+        applyWindowGeometry()
         if (wasTouchable == locked) {
             /*
              * 「窗口吃不吃触摸」变了：有些 ROM 的 updateViewLayout 只重新排布、不刷新输入窗口的
              * 可触摸区域，窗口会继续吃掉下面的触摸。整窗摘下来按新参数重挂一次最稳
              * （WebView 不销毁，页面和播放状态都在）。
              */
-            reattachWindow(view, params)
+            reattachWindow(root, params)
         } else {
-            runCatching { windowManager.updateViewLayout(view, params) }
+            runCatching { windowManager.updateViewLayout(root, params) }
         }
         unlockView?.let { runCatching { windowManager.removeView(it) } }
         unlockView = null
@@ -338,23 +360,23 @@ class RemoteWindowService : Service() {
             updateFilterVisibility(force = true)
         }
     }
-    private fun reattachWindow(view: WebView, params: WindowManager.LayoutParams) {
-        if (!view.isAttachedToWindow) {
-            runCatching { windowManager.addView(view, params) }
+    private fun reattachWindow(root: android.view.View, params: WindowManager.LayoutParams) {
+        if (!root.isAttachedToWindow) {
+            runCatching { windowManager.addView(root, params) }
             return
         }
-        val removed = runCatching { windowManager.removeViewImmediate(view) }.isSuccess
+        val removed = runCatching { windowManager.removeViewImmediate(root) }.isSuccess
         if (!removed) {
-            runCatching { windowManager.updateViewLayout(view, params) }
+            runCatching { windowManager.updateViewLayout(root, params) }
             return
         }
-        val added = runCatching { windowManager.addView(view, params) }.isSuccess
+        val added = runCatching { windowManager.addView(root, params) }.isSuccess
         if (!added) {
-            runCatching { windowManager.updateViewLayout(view, params) }
+            runCatching { windowManager.updateViewLayout(root, params) }
         }
         runCatching {
-            view.requestLayout()
-            view.invalidate()
+            root.requestLayout()
+            root.invalidate()
         }
     }
 
@@ -392,52 +414,89 @@ class RemoteWindowService : Service() {
         val metrics = resources.displayMetrics
         val density = metrics.density
         val right = metrics.widthPixels / 2 + params.x + params.width / 2
-        val top = metrics.heightPixels - params.y - params.height
-        // 覆盖页面右上角锁定按钮；向上留一点余量，避免视觉上落到按钮下面。
-        lp.x = (right - lp.width).coerceIn(0, metrics.widthPixels - lp.width)
-        lp.y = (top - (6 * density).toInt()).coerceIn(0, metrics.heightPixels - lp.height)
+        val bottom = metrics.heightPixels - params.y
+        if (webView?.rotation == 90f) {
+            // 强制横屏时页面整体旋转 90°，页面右上角落在窗口右下角。
+            lp.x = (right - lp.width).coerceIn(0, metrics.widthPixels - lp.width)
+            lp.y = (bottom - lp.height).coerceIn(0, metrics.heightPixels - lp.height)
+        } else {
+            val top = bottom - params.height
+            // 覆盖页面右上角锁定按钮；向上留一点余量，避免视觉上落到按钮下面。
+            lp.x = (right - lp.width).coerceIn(0, metrics.widthPixels - lp.width)
+            lp.y = (top - (6 * density).toInt()).coerceIn(0, metrics.heightPixels - lp.height)
+        }
         runCatching { windowManager.updateViewLayout(button, lp) }
+    }
+
+    private fun computeRemoteLayout(metrics: DisplayMetrics, locked: Boolean): RemoteLayout =
+        layoutFor(metrics, locked)
+
+    /**
+     * 把当前尺寸/方向落到窗口：普通时窗口就是横卡本身；强制横屏且手机在竖屏时，
+     * 窗口换成竖形，里面的 WebView 按悬浮窗同样的方式旋转 90°。
+     */
+    private fun applyWindowGeometry(contentWidthOverride: Int? = null) {
+        val view = webView ?: return
+        val root = rootView ?: return
+        val params = params ?: return
+        val metrics = resources.displayMetrics
+        val layout = computeRemoteLayout(metrics, Prefs.remoteWindowLocked)
+        val contentWidth = contentWidthOverride ?: layout.contentWidth
+        val contentHeight = if (contentWidthOverride == null) {
+            layout.contentHeight
+        } else {
+            (contentWidth * 176f / 594f).toInt().coerceAtLeast((48f * metrics.density).toInt())
+        }
+        val rotate = layout.rotate
+        params.width = if (rotate) contentHeight else contentWidth
+        params.height = if (rotate) contentWidth else contentHeight
+        val child = view.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(contentWidth, contentHeight)
+        child.width = contentWidth
+        child.height = contentHeight
+        child.gravity = Gravity.TOP or Gravity.START
+        view.layoutParams = child
+        if (rotate) {
+            val longSide = contentWidth.toFloat()
+            val shortSide = contentHeight.toFloat()
+            view.rotation = 90f
+            view.translationX = -(longSide - shortSide) / 2f
+            view.translationY = (longSide - shortSide) / 2f
+        } else {
+            view.rotation = 0f
+            view.translationX = 0f
+            view.translationY = 0f
+        }
+        runCatching { windowManager.updateViewLayout(root, params) }
+        updateUnlockPosition()
     }
 
     /** 歌词/标题长度变化时，宽度也做过渡，不留下大片透明空白。 */
     private fun animateContentWidth(designWidth: Float, designHeight: Float) {
-        val view = webView ?: return
-        val params = params ?: return
         if (designWidth <= 0f || designHeight <= 0f) return
-        val target = (params.height * designWidth / designHeight)
-            .toInt()
-            .coerceIn((220 * resources.displayMetrics.density).toInt(), resources.displayMetrics.widthPixels)
-        widthAnimator?.cancel()
-        widthAnimator = android.animation.ValueAnimator.ofInt(params.width, target).apply {
-            duration = 260L
-            addUpdateListener { animation ->
-                params.width = animation.animatedValue as Int
-                runCatching { windowManager.updateViewLayout(view, params) }
-                updateUnlockPosition()
-            }
-            start()
+        val metrics = resources.displayMetrics
+        val layout = computeRemoteLayout(metrics, Prefs.remoteWindowLocked)
+        val maxWidth = if (layout.rotate || metrics.widthPixels > metrics.heightPixels) {
+            maxOf(metrics.widthPixels, metrics.heightPixels)
+        } else {
+            metrics.widthPixels
         }
+        val target = (layout.contentHeight * designWidth / designHeight)
+            .toInt()
+            .coerceIn((220 * metrics.density).toInt(), maxWidth)
+        widthAnimator?.cancel()
+        applyWindowGeometry(target)
+        clampWindow()
+        syncOverlayMerge(this, forcePayload = true)
     }
 
     private fun applyScale() {
-        val view = webView ?: return
-        val params = params ?: return
-        val metrics = resources.displayMetrics
-        val density = metrics.density
-        val baseWidth = minOf((metrics.widthPixels * 0.9f).toInt(), (760 * density).toInt())
-        val width = (baseWidth * Prefs.remoteWindowScale * (if (Prefs.remoteWindowLocked) 0.75f else 1f))
-            .toInt().coerceAtMost((metrics.widthPixels * 0.98f).toInt())
-        val height = (width * 176f / 594f)
-            .toInt().coerceAtLeast((48 * density).toInt())
-        params.width = width
-        params.height = height
+        applyWindowGeometry()
         clampWindow()
-        runCatching { windowManager.updateViewLayout(view, params) }
-        updateUnlockPosition()
     }
 
     private fun clampWindow() {
-        val view = webView ?: return
+        val root = rootView ?: return
         val params = params ?: return
         if (params.width <= 0 || params.height <= 0) return
         val metrics = resources.displayMetrics
@@ -446,7 +505,7 @@ class RemoteWindowService : Service() {
         params.x = params.x.coerceIn(-maxX, maxX)
         // gravity=bottom: y is the gap from the bottom edge.
         params.y = params.y.coerceIn(0, maxY)
-        runCatching { windowManager.updateViewLayout(view, params) }
+        runCatching { windowManager.updateViewLayout(root, params) }
         updateUnlockPosition()
         persistWindowPosition()
     }
@@ -494,7 +553,9 @@ class RemoteWindowService : Service() {
                         val maxY = (metrics.heightPixels - params.height).coerceAtLeast(0)
                         params.x = (startX + dx.toInt()).coerceIn(-maxX, maxX)
                         params.y = (startY - dy.toInt()).coerceIn(0, maxY)
-                        runCatching { windowManager.updateViewLayout(view, params) }
+                        rootView?.let { root ->
+                            runCatching { windowManager.updateViewLayout(root, params) }
+                        }
                         updateUnlockPosition()
                     }
                 }
@@ -595,7 +656,41 @@ class RemoteWindowService : Service() {
         private var lastPushedMerge: Boolean? = null
         private var pendingUnmerge: Runnable? = null
 
-        fun syncOverlayMerge(context: Context) {
+        /**
+         * 竖屏/横屏各一份缩放；强制横屏的妙控窗按横屏那份算。
+         * 强制横屏时窗口本身会变成竖形，里面的卡片再旋转 90°。
+         */
+        private fun layoutFor(metrics: DisplayMetrics, locked: Boolean): RemoteLayout {
+            val density = metrics.density
+            val landscape = metrics.widthPixels > metrics.heightPixels
+            val rotate = Prefs.forceLandscape && Prefs.forceLandscapeRemote && !landscape
+            val useLandscapeScale = landscape || rotate
+            val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+            val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+            val baseSide = if (useLandscapeScale) longSide else shortSide
+            val baseWidth = minOf(baseSide * 0.9f, 760f * density)
+            val scale = if (useLandscapeScale) {
+                Prefs.remoteWindowScaleLandscape
+            } else {
+                Prefs.remoteWindowScalePortrait
+            }
+            val capSide = if (useLandscapeScale) longSide else shortSide
+            val contentWidth = (baseWidth * scale * (if (locked) 0.75f else 1f))
+                .toInt()
+                .coerceAtMost((capSide * 0.98f).toInt())
+            val contentHeight = (contentWidth * 176f / 594f)
+                .toInt()
+                .coerceAtLeast((48f * density).toInt())
+            return RemoteLayout(
+                contentWidth = contentWidth,
+                contentHeight = contentHeight,
+                windowWidth = if (rotate) contentHeight else contentWidth,
+                windowHeight = if (rotate) contentWidth else contentHeight,
+                rotate = rotate,
+            )
+        }
+
+        fun syncOverlayMerge(context: Context, forcePayload: Boolean = false) {
             val overlayVisible = com.folialite.overlay.OverlayService.isVisibleNow()
             val remoteAllowed = !Prefs.remoteOnlyApps || com.folialite.AppVisibility.isAllowed(
                 com.folialite.AppVisibility.REMOTE,
@@ -607,7 +702,7 @@ class RemoteWindowService : Service() {
                 // 要合并就立刻合：舞台刚亮起来时不能等。
                 pendingUnmerge?.let { handler?.removeCallbacks(it) }
                 pendingUnmerge = null
-                pushMerge(context, true)
+                pushMerge(context, true, forcePayload)
                 handler?.post { instance?.applyMerged(true) }
                 return
             }
@@ -629,8 +724,8 @@ class RemoteWindowService : Service() {
             handler.postDelayed(task, MERGE_UNMERGE_DELAY_MS)
         }
 
-        private fun pushMerge(context: Context, merge: Boolean) {
-            if (lastPushedMerge == merge) return
+        private fun pushMerge(context: Context, merge: Boolean, force: Boolean = false) {
+            if (!force && lastPushedMerge == merge) return
             lastPushedMerge = merge
             com.folialite.overlay.OverlayService.pushRemoteCard(mergePayload(context, merge))
         }
@@ -638,16 +733,38 @@ class RemoteWindowService : Service() {
         private fun mergePayload(context: Context, merge: Boolean): String {
             val metrics = context.resources.displayMetrics
             val density = metrics.density
-            val baseWidth = minOf(metrics.widthPixels * 0.9f, 760f * density)
-            // 锁定态的小窗宽度（和 applyLockState 里一致：0.75 倍）。
-            val widthPx = baseWidth * Prefs.remoteWindowScale * 0.75f
+            val layout = layoutFor(metrics, Prefs.remoteWindowLocked)
+            val displayLandscape = metrics.widthPixels > metrics.heightPixels
+            val overlayRotated = Prefs.forceLandscape && Prefs.forceLandscapeOverlay && !displayLandscape
+            val remoteRotated = layout.rotate
+            // 合并卡片按自己的有效方向画；若与悬浮窗舞台的旋转不同，用 delta 抵消。
+            val rotation = when {
+                remoteRotated && !overlayRotated -> 90
+                !remoteRotated && overlayRotated -> -90
+                else -> 0
+            }
             val xPx = Prefs.remoteWindowX.takeIf { it != Int.MIN_VALUE } ?: 0
             val yPx = Prefs.remoteWindowY.takeIf { it != Int.MIN_VALUE } ?: (28 * density).toInt()
+            // 妙控窗以「底部居中 + x/y 偏移」摆放；换成页面坐标后也按中心点摆放。
+            val centerX = metrics.widthPixels / 2f + xPx
+            val centerY = metrics.heightPixels - yPx - layout.windowHeight / 2f
+            val pageCenterX: Float
+            val pageCenterY: Float
+            if (overlayRotated) {
+                // 舞台画布旋转 90° 后，系统 (x, y) 对应舞台 (y, width - x)。
+                pageCenterX = centerY
+                pageCenterY = metrics.widthPixels - centerX
+            } else {
+                pageCenterX = centerX
+                pageCenterY = centerY
+            }
             return org.json.JSONObject()
                 .put("visible", merge)
-                .put("width", (widthPx / density).toInt())
-                .put("x", (xPx / density).toInt())
-                .put("y", (yPx / density).toInt())
+                .put("width", layout.contentWidth / density)
+                .put("height", layout.contentHeight / density)
+                .put("centerX", pageCenterX / density)
+                .put("centerY", pageCenterY / density)
+                .put("rotation", rotation)
                 .toString()
         }
 
@@ -661,6 +778,15 @@ class RemoteWindowService : Service() {
         fun refreshStyle(context: Context) {
             instance?.handler?.post {
                 instance?.applyScale()
+                syncOverlayMerge(context, forcePayload = true)
+            }
+        }
+
+        fun refreshOrientation(context: Context) {
+            instance?.handler?.post {
+                instance?.applyWindowGeometry()
+                instance?.clampWindow()
+                syncOverlayMerge(context, forcePayload = true)
             }
         }
 

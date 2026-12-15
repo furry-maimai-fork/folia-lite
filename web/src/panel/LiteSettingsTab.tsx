@@ -44,7 +44,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -360,7 +360,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [remoteWindowEnabled, setRemoteWindowState] = useState(Boolean(model.state.remoteWindowEnabled));
     const [remoteOpacity, setRemoteOpacityState] = useState(Number(model.state.remoteWindowOpacity ?? 0.95));
     const [remoteColor, setRemoteColorState] = useState(model.state.remoteWindowColor || '#111114');
-    const [remoteScale, setRemoteScaleState] = useState(Number(model.state.remoteWindowScale ?? 1));
+    const [remoteScalePortrait, setRemoteScalePortraitState] = useState(
+        Number(model.state.remoteWindowScalePortrait ?? model.state.remoteWindowScale ?? 1),
+    );
+    const [remoteScaleLandscape, setRemoteScaleLandscapeState] = useState(
+        Number(model.state.remoteWindowScaleLandscape ?? model.state.remoteWindowScale ?? 1),
+    );
     const [remoteBackground, setRemoteBackgroundState] = useState(model.state.remoteWindowBackground || 'default');
     const [remoteExpandCover, setRemoteExpandCoverState] = useState(model.state.remoteExpandCover !== false);
     const [remoteTextShade, setRemoteTextShadeState] = useState(Boolean(model.state.remoteTextShade));
@@ -378,7 +383,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [remoteNextLine, setRemoteNextLineState] = useState(model.state.remoteNextLineMode || 'next');
     const applyRemoteOptions = (patch: Partial<{        opacity: number;
         color: string;
-        scale: number;
+        scalePortrait: number;
+        scaleLandscape: number;
         background: string;
         expandCover: boolean;
         textShade: boolean;
@@ -389,7 +395,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         const next = {
             opacity: remoteOpacity,
             color: remoteColor,
-            scale: remoteScale,
+            scalePortrait: remoteScalePortrait,
+            scaleLandscape: remoteScaleLandscape,
             background: remoteBackground,
             expandCover: remoteExpandCover,
             textShade: remoteTextShade,
@@ -400,7 +407,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         };
         setRemoteOpacityState(next.opacity);
         setRemoteColorState(next.color);
-        setRemoteScaleState(next.scale);
+        setRemoteScalePortraitState(next.scalePortrait);
+        setRemoteScaleLandscapeState(next.scaleLandscape);
         setRemoteBackgroundState(next.background);
         setRemoteExpandCoverState(next.expandCover);
         setRemoteTextShadeState(next.textShade);
@@ -419,13 +427,21 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [forceLandscapeMain, setForceLandscapeMain] = useState(Boolean(model.state.forceLandscapeMain));
     const [forceLandscapeOverlay, setForceLandscapeOverlay] = useState(Boolean(model.state.forceLandscapeOverlay));
     const [forceLandscapeLock, setForceLandscapeLock] = useState(Boolean(model.state.forceLandscapeLock));
+    const [forceLandscapeRemote, setForceLandscapeRemote] = useState(Boolean(model.state.forceLandscapeRemote));
 
-    const applyForceLandscape = (enabled: boolean, main: boolean, overlay: boolean, lock: boolean) => {
+    const applyForceLandscape = (
+        enabled: boolean,
+        main: boolean,
+        overlay: boolean,
+        lock: boolean,
+        remote: boolean,
+    ) => {
         setForceLandscapeState(enabled);
         setForceLandscapeMain(main);
         setForceLandscapeOverlay(overlay);
         setForceLandscapeLock(lock);
-        setForceLandscape(enabled, main, overlay, lock);
+        setForceLandscapeRemote(remote);
+        setForceLandscape(enabled, main, overlay, lock, remote);
     };
     const knownApps = model.state.knownMusicApps ?? [];
     const [fixedWake, setFixedWake] = useState(Boolean(model.state.fixedWakeEnabled));
@@ -459,6 +475,14 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [overlayEnabled, setOverlayEnabled] = useState(Boolean(model.state.overlayEnabled));
     const [overlayAllApps, setOverlayAllApps] = useState(Boolean(model.state.overlayAllApps));
     const [overlayOpacity, setOverlayOpacityState] = useState(model.state.overlayOpacity ?? 1);
+    const [statusBarLyricsEnabled, setStatusBarLyricsEnabledState] = useState(Boolean(model.state.statusBarLyricsEnabled));
+    const [statusBarLyricsOpacity, setStatusBarLyricsOpacityState] = useState(Number(model.state.statusBarLyricsBackgroundOpacity ?? 0.62));
+    const [statusBarLyricsWidth, setStatusBarLyricsWidthState] = useState(Number(model.state.statusBarLyricsWidth ?? 0.8));
+    const [statusBarLyricsOffsetX, setStatusBarLyricsOffsetXState] = useState(Number(model.state.statusBarLyricsOffsetX ?? 0.5));
+    const [statusBarLyricsFill, setStatusBarLyricsFillState] = useState(Boolean(model.state.statusBarLyricsFill));
+    const [statusBarLyricsAvoidWidth, setStatusBarLyricsAvoidWidthState] = useState(Number(model.state.statusBarLyricsAvoidWidth ?? 0.12));
+    const [statusBarLyricsAvoidOffsetX, setStatusBarLyricsAvoidOffsetXState] = useState(Number(model.state.statusBarLyricsAvoidOffsetX ?? 0.5));
+    const [statusBarLyricsFontSize, setStatusBarLyricsFontSizeState] = useState(Number(model.state.statusBarLyricsFontSize ?? 14));
     const [lyricApiEnabled, setLyricApiEnabledState] = useState(Boolean(model.state.lyricApiEnabled));
     const [lyricApiMode, setLyricApiModeState] = useState(String(model.state.lyricApiMode || 'send_lyricon'));
     const batteryIgnored = model.state.batteryOptimizationIgnored !== false;
@@ -503,7 +527,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     useEffect(() => {
         setRemoteOpacityState(Number(model.state.remoteWindowOpacity ?? 0.95));
         setRemoteColorState(model.state.remoteWindowColor || '#111114');
-        setRemoteScaleState(Number(model.state.remoteWindowScale ?? 1));
+        setRemoteScalePortraitState(
+            Number(model.state.remoteWindowScalePortrait ?? model.state.remoteWindowScale ?? 1),
+        );
+        setRemoteScaleLandscapeState(
+            Number(model.state.remoteWindowScaleLandscape ?? model.state.remoteWindowScale ?? 1),
+        );
         setRemoteBackgroundState(model.state.remoteWindowBackground || 'default');
         setRemoteExpandCoverState(model.state.remoteExpandCover !== false);
         setRemoteTextShadeState(Boolean(model.state.remoteTextShade));
@@ -520,6 +549,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         model.state.remoteWindowOpacity,
         model.state.remoteWindowColor,
         model.state.remoteWindowScale,
+        model.state.remoteWindowScalePortrait,
+        model.state.remoteWindowScaleLandscape,
         model.state.remoteWindowBackground,
         model.state.remoteExpandCover,
         model.state.remoteTextShade,
@@ -536,11 +567,13 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setForceLandscapeMain(Boolean(model.state.forceLandscapeMain));
         setForceLandscapeOverlay(Boolean(model.state.forceLandscapeOverlay));
         setForceLandscapeLock(Boolean(model.state.forceLandscapeLock));
+        setForceLandscapeRemote(Boolean(model.state.forceLandscapeRemote));
     }, [
         model.state.forceLandscape,
         model.state.forceLandscapeMain,
         model.state.forceLandscapeOverlay,
         model.state.forceLandscapeLock,
+        model.state.forceLandscapeRemote,
     ]);
 
     const beginUiScaleChange = (preview: number, persist: number) => {
@@ -573,6 +606,26 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(model.state.overlayOpacity ?? 1);
     }, [model.state.overlayEnabled, model.state.overlayAllApps, model.state.overlayOpacity]);
     useEffect(() => {
+        setStatusBarLyricsEnabledState(Boolean(model.state.statusBarLyricsEnabled));
+    }, [model.state.statusBarLyricsEnabled]);
+    useEffect(() => {
+        setStatusBarLyricsOpacityState(Number(model.state.statusBarLyricsBackgroundOpacity ?? 0.62));
+        setStatusBarLyricsWidthState(Number(model.state.statusBarLyricsWidth ?? 0.8));
+        setStatusBarLyricsOffsetXState(Number(model.state.statusBarLyricsOffsetX ?? 0.5));
+        setStatusBarLyricsFillState(Boolean(model.state.statusBarLyricsFill));
+        setStatusBarLyricsAvoidWidthState(Number(model.state.statusBarLyricsAvoidWidth ?? 0.12));
+        setStatusBarLyricsAvoidOffsetXState(Number(model.state.statusBarLyricsAvoidOffsetX ?? 0.5));
+        setStatusBarLyricsFontSizeState(Number(model.state.statusBarLyricsFontSize ?? 14));
+    }, [
+        model.state.statusBarLyricsBackgroundOpacity,
+        model.state.statusBarLyricsWidth,
+        model.state.statusBarLyricsOffsetX,
+        model.state.statusBarLyricsFill,
+        model.state.statusBarLyricsAvoidWidth,
+        model.state.statusBarLyricsAvoidOffsetX,
+        model.state.statusBarLyricsFontSize,
+    ]);
+    useEffect(() => {
         setLyricApiEnabledState(Boolean(model.state.lyricApiEnabled));
     }, [model.state.lyricApiEnabled]);
     useEffect(() => {
@@ -598,6 +651,40 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(opacity);
         // 缺悬浮窗权限时原生会自己打开授权页，这里不再重复拉一次。
         setOverlay(enabled, allApps, opacity);
+    };
+
+    const applyStatusBarLyrics = (enabled: boolean) => {
+        const ok = setStatusBarLyricsEnabled(enabled);
+        setStatusBarLyricsEnabledState(ok ? enabled : Boolean(model.state.statusBarLyricsEnabled));
+    };
+
+    const applyStatusBarLyricsOptions = (patch: Partial<{
+        backgroundOpacity: number;
+        width: number;
+        offsetX: number;
+        fill: boolean;
+        avoidWidth: number;
+        avoidOffsetX: number;
+        fontSize: number;
+    }> = {}) => {
+        const next = {
+            backgroundOpacity: statusBarLyricsOpacity,
+            width: statusBarLyricsWidth,
+            offsetX: statusBarLyricsOffsetX,
+            fill: statusBarLyricsFill,
+            avoidWidth: statusBarLyricsAvoidWidth,
+            avoidOffsetX: statusBarLyricsAvoidOffsetX,
+            fontSize: statusBarLyricsFontSize,
+            ...patch,
+        };
+        setStatusBarLyricsOpacityState(next.backgroundOpacity);
+        setStatusBarLyricsWidthState(next.width);
+        setStatusBarLyricsOffsetXState(next.offsetX);
+        setStatusBarLyricsFillState(next.fill);
+        setStatusBarLyricsAvoidWidthState(next.avoidWidth);
+        setStatusBarLyricsAvoidOffsetXState(next.avoidOffsetX);
+        setStatusBarLyricsFontSizeState(next.fontSize);
+        setStatusBarLyricsOptions(next);
     };
 
     const requireRootForLyricApi = (): boolean => {
@@ -1593,14 +1680,32 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 className="h-8 w-12 cursor-pointer rounded-lg border border-[var(--st-line)] bg-transparent"
                             />
                         </PanelRow>
-                        <PanelRow label={lt("auto.ef409d15fc", "妙控窗大小")} hint={lt("auto.b7d6c75998", "自由缩放 50%–160%")}>
+                        <PanelRow
+                            label={lt('settings.remoteScalePortrait', '妙控窗竖屏缩放')}
+                            hint={lt('settings.remoteScalePortraitHint', '手机竖屏时使用')}
+                        >
                             <div className="w-[150px]">
                                 <Slider
-                                    value={remoteScale}
+                                    value={remoteScalePortrait}
                                     min={0.5}
                                     max={1.6}
                                     step={0.05}
-                                    onChange={value => applyRemoteOptions({ scale: value })}
+                                    onChange={value => applyRemoteOptions({ scalePortrait: value })}
+                                    format={value => `${Math.round(value * 100)}%`}
+                                />
+                            </div>
+                        </PanelRow>
+                        <PanelRow
+                            label={lt('settings.remoteScaleLandscape', '妙控窗横屏缩放')}
+                            hint={lt('settings.remoteScaleLandscapeHint', '手机横屏或强制横屏时使用')}
+                        >
+                            <div className="w-[150px]">
+                                <Slider
+                                    value={remoteScaleLandscape}
+                                    min={0.5}
+                                    max={1.6}
+                                    step={0.05}
+                                    onChange={value => applyRemoteOptions({ scaleLandscape: value })}
                                     format={value => `${Math.round(value * 100)}%`}
                                 />
                             </div>
@@ -1730,10 +1835,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => applyForceLandscape(
                             value,
                             value
-                                ? (forceLandscapeMain || (!forceLandscapeOverlay && !forceLandscapeLock))
+                                ? (forceLandscapeMain
+                                    || (!forceLandscapeOverlay && !forceLandscapeLock && !forceLandscapeRemote))
                                 : forceLandscapeMain,
                             forceLandscapeOverlay,
                             forceLandscapeLock,
+                            forceLandscapeRemote,
                         )}
                     />
                 </PanelRow>
@@ -1744,6 +1851,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             {[
                                 { key: 'main', label: lt("auto.eb943fa97b", "主界面"), selected: forceLandscapeMain },
                                 { key: 'overlay', label: lt("auto.1727a144e2", "悬浮窗"), selected: forceLandscapeOverlay },
+                                { key: 'remote', label: lt("auto.4acf1a0a47", "妙控窗"), selected: forceLandscapeRemote },
                                 { key: 'lock', label: lt("auto.9778b093c2", "锁屏"), selected: forceLandscapeLock },
                             ].map(item => (
                                 <button
@@ -1754,6 +1862,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                         item.key === 'main' ? !item.selected : forceLandscapeMain,
                                         item.key === 'overlay' ? !item.selected : forceLandscapeOverlay,
                                         item.key === 'lock' ? !item.selected : forceLandscapeLock,
+                                        item.key === 'remote' ? !item.selected : forceLandscapeRemote,
                                     )}
                                     className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
                                         item.selected
@@ -1912,6 +2021,137 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 </button>
                             </div>
                         )}
+                    </>
+                </LiteCollapse>
+                <PanelRow
+                    label={lt('settings.statusBarLyrics', '状态栏歌词')}
+                    hint={statusBarLyricsEnabled
+                        ? lt('settings.statusBarLyricsOnHint', '当前歌词已贴在状态栏上')
+                        : lt('settings.statusBarLyricsHint', '把当前歌词贴在状态栏上，需要悬浮窗权限')}
+                >
+                    <Toggle
+                        checked={statusBarLyricsEnabled}
+                        onChange={applyStatusBarLyrics}
+                    />
+                </PanelRow>
+                <LiteCollapse open={statusBarLyricsEnabled}>
+                    <>
+                        {!model.state.overlayPermission && (
+                            <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                                <span>{lt('settings.statusBarLyricsPermission', '需要「显示在其他应用上层」权限')}</span>
+                                <button
+                                    type="button"
+                                    className="rounded-lg px-2 py-1 text-[color:var(--st-t1)] hover:bg-black/10"
+                                    onClick={() => openPermission('overlay')}
+                                >{lt('auto.762ec4b3a1', '去授权')}</button>
+                            </div>
+                        )}
+                        <PanelRow
+                            label={lt('settings.statusBarLyricsBackgroundOpacity', '底色不透明度')}
+                            hint={`${Math.round(statusBarLyricsOpacity * 100)}%`}
+                        >
+                            <div className="w-[150px]">
+                                <Slider
+                                    value={statusBarLyricsOpacity}
+                                    min={0}
+                                    max={1}
+                                    step={0.02}
+                                    onChange={value => applyStatusBarLyricsOptions({ backgroundOpacity: value })}
+                                    format={value => `${Math.round(value * 100)}%`}
+                                />
+                            </div>
+                        </PanelRow>
+                        <PanelRow
+                            label={lt('settings.statusBarLyricsFill', '占满整条')}
+                            hint={lt('settings.statusBarLyricsFillHint', '横屏时自动退回宽度设置')}
+                        >
+                            <Toggle
+                                checked={statusBarLyricsFill}
+                                onChange={value => applyStatusBarLyricsOptions({ fill: value })}
+                            />
+                        </PanelRow>
+                        {statusBarLyricsFill ? (
+                            <>
+                                <PanelRow
+                                    label={lt('settings.statusBarLyricsAvoidWidth', '避开区域宽度')}
+                                    hint={`${Math.round(statusBarLyricsAvoidWidth * 100)}%`}
+                                >
+                                    <div className="w-[150px]">
+                                        <Slider
+                                            value={statusBarLyricsAvoidWidth}
+                                            min={0}
+                                            max={0.5}
+                                            step={0.01}
+                                            onChange={value => applyStatusBarLyricsOptions({ avoidWidth: value })}
+                                            format={value => `${Math.round(value * 100)}%`}
+                                        />
+                                    </div>
+                                </PanelRow>
+                                <PanelRow
+                                    label={lt('settings.statusBarLyricsAvoidOffsetX', '避开区域位置')}
+                                    hint={`${Math.round(statusBarLyricsAvoidOffsetX * 100)}%`}
+                                >
+                                    <div className="w-[150px]">
+                                        <Slider
+                                            value={statusBarLyricsAvoidOffsetX}
+                                            min={0}
+                                            max={1}
+                                            step={0.01}
+                                            onChange={value => applyStatusBarLyricsOptions({ avoidOffsetX: value })}
+                                            format={value => `${Math.round(value * 100)}%`}
+                                        />
+                                    </div>
+                                </PanelRow>
+                            </>
+                        ) : (
+                            <>
+                                <PanelRow
+                                    label={lt('settings.statusBarLyricsWidth', '宽度')}
+                                    hint={`${Math.round(statusBarLyricsWidth * 100)}%`}
+                                >
+                                    <div className="w-[150px]">
+                                        <Slider
+                                            value={statusBarLyricsWidth}
+                                            min={0.5}
+                                            max={1}
+                                            step={0.01}
+                                            onChange={value => applyStatusBarLyricsOptions({ width: value })}
+                                            format={value => `${Math.round(value * 100)}%`}
+                                        />
+                                    </div>
+                                </PanelRow>
+                                <PanelRow
+                                    label={lt('settings.statusBarLyricsOffsetX', '左右位置')}
+                                    hint={`${Math.round(statusBarLyricsOffsetX * 100)}%`}
+                                >
+                                    <div className="w-[150px]">
+                                        <Slider
+                                            value={statusBarLyricsOffsetX}
+                                            min={0}
+                                            max={1}
+                                            step={0.01}
+                                            onChange={value => applyStatusBarLyricsOptions({ offsetX: value })}
+                                            format={value => `${Math.round(value * 100)}%`}
+                                        />
+                                    </div>
+                                </PanelRow>
+                            </>
+                        )}
+                        <PanelRow
+                            label={lt('settings.statusBarLyricsFontSize', '字号')}
+                            hint={`${Math.round(statusBarLyricsFontSize)}`}
+                        >
+                            <div className="w-[150px]">
+                                <Slider
+                                    value={statusBarLyricsFontSize}
+                                    min={10}
+                                    max={32}
+                                    step={1}
+                                    onChange={value => applyStatusBarLyricsOptions({ fontSize: value })}
+                                    format={value => `${Math.round(value)}`}
+                                />
+                            </div>
+                        </PanelRow>
                     </>
                 </LiteCollapse>
                 <PanelRow

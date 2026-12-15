@@ -190,6 +190,8 @@ class OverlayService : Service() {
                 view.requestLayout()
                 root.postDelayed({ applyOverlayBottomInset() }, 120)
                 root.postDelayed({ applyOverlayBottomInset() }, 600)
+                // 舞台旋转后，合并进来的妙控窗方向/坐标也要跟着换。
+                com.folialite.remote.RemoteWindowService.syncOverlayMerge(this@OverlayService, forcePayload = true)
             }
         }
     }
@@ -232,6 +234,7 @@ class OverlayService : Service() {
         rootView = null
         webView = null
         running = false
+        com.folialite.statusbar.StatusBarLyricsService.onOverlayVisibilityChanged()
         instance = null
         com.folialite.RootKeepAlive.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -506,6 +509,8 @@ class OverlayService : Service() {
         visible = show
         // 妙控窗锁定且两个窗口都在显示时，把妙控窗并到这个窗口里画（见 RemoteWindowService.syncOverlayMerge）。
         com.folialite.remote.RemoteWindowService.syncOverlayMerge(this)
+        // 横屏的状态栏歌词也并进舞台，避免多一个 overlay 窗口把触摸拦掉。
+        com.folialite.statusbar.StatusBarLyricsService.onOverlayVisibilityChanged()
         animator?.cancel()
         /*
          * 透明度和可见性要挂在窗口的根布局（container）上，不能只改里面的 WebView：
@@ -564,6 +569,30 @@ class OverlayService : Service() {
 
         fun refreshVisibility() {
             instance?.updateVisibility()
+        }
+
+        /**
+         * 状态栏歌词在横屏且舞台正显示时，把它的自绘 View 并进舞台窗口；
+         * 这样不需要多开一个 app overlay，触摸穿透仍由舞台这个全屏窗口负责。
+         */
+        fun attachStatusBarLyrics(view: android.view.View, width: Int, height: Int, x: Int): Boolean {
+            val root = instance?.rootView ?: return false
+            if (!isVisibleNow()) return false
+            val params = FrameLayout.LayoutParams(width, height).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = x
+            }
+            if (view.parent === root) {
+                view.layoutParams = params
+            } else {
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                root.addView(view, params)
+            }
+            return true
+        }
+
+        fun detachStatusBarLyrics(view: android.view.View) {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
         }
 
         fun setAppForeground(foreground: Boolean) {

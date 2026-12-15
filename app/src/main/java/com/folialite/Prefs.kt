@@ -156,6 +156,39 @@ object Prefs {
         get() = sp.getFloat("overlay_opacity", 1f)
         set(value) = sp.edit().putFloat("overlay_opacity", value.coerceIn(0.1f, 1f)).apply()
 
+    /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
+    var statusBarLyricsEnabled: Boolean
+        get() = sp.getBoolean("status_bar_lyrics_enabled", false)
+        set(value) = sp.edit().putBoolean("status_bar_lyrics_enabled", value).apply()
+
+    var statusBarLyricsBackgroundOpacity: Float
+        get() = sp.getFloat("status_bar_lyrics_background_opacity", 0.62f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_background_opacity", value.coerceIn(0f, 1f)).apply()
+
+    var statusBarLyricsWidth: Float
+        get() = sp.getFloat("status_bar_lyrics_width", 0.8f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_width", value.coerceIn(0.5f, 1f)).apply()
+
+    var statusBarLyricsOffsetX: Float
+        get() = sp.getFloat("status_bar_lyrics_offset_x", 0.5f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_offset_x", value.coerceIn(0f, 1f)).apply()
+
+    var statusBarLyricsFill: Boolean
+        get() = sp.getBoolean("status_bar_lyrics_fill", false)
+        set(value) = sp.edit().putBoolean("status_bar_lyrics_fill", value).apply()
+
+    var statusBarLyricsAvoidWidth: Float
+        get() = sp.getFloat("status_bar_lyrics_avoid_width", 0.12f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_avoid_width", value.coerceIn(0f, 0.5f)).apply()
+
+    var statusBarLyricsAvoidOffsetX: Float
+        get() = sp.getFloat("status_bar_lyrics_avoid_offset_x", 0.5f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_avoid_offset_x", value.coerceIn(0f, 1f)).apply()
+
+    var statusBarLyricsFontSize: Float
+        get() = sp.getFloat("status_bar_lyrics_font_size", 14f)
+        set(value) = sp.edit().putFloat("status_bar_lyrics_font_size", value.coerceIn(10f, 32f)).apply()
+
     /** 「此版本不再提示」：只忽略这一个版本，下一个版本还会提示。 */
     var ignoredUpdateVersion: String?
         get() = sp.getString("ignored_update_version", null)
@@ -247,6 +280,10 @@ object Prefs {
         get() = sp.getBoolean("force_landscape_lock", false)
         set(value) { sp.edit().putBoolean("force_landscape_lock", value).commit() }
 
+    var forceLandscapeRemote: Boolean
+        get() = sp.getBoolean("force_landscape_remote", false)
+        set(value) { sp.edit().putBoolean("force_landscape_remote", value).commit() }
+
     var aiLyricMatchEnabled: Boolean
         get() = sp.getBoolean("ai_lyric_match_enabled", false)
         set(value) = sp.edit().putBoolean("ai_lyric_match_enabled", value).apply()
@@ -283,9 +320,18 @@ object Prefs {
         get() = sp.getString("remote_window_color", "#111114") ?: "#111114"
         set(value) = sp.edit().putString("remote_window_color", value).apply()
 
+    /** 旧版单档缩放，只用于新双档设置的默认值迁移。 */
     var remoteWindowScale: Float
         get() = sp.getFloat("remote_window_scale", 1f)
         set(value) = sp.edit().putFloat("remote_window_scale", value.coerceIn(0.5f, 1.6f)).apply()
+
+    var remoteWindowScalePortrait: Float
+        get() = sp.getFloat("remote_window_scale_portrait", remoteWindowScale)
+        set(value) = sp.edit().putFloat("remote_window_scale_portrait", value.coerceIn(0.5f, 1.6f)).apply()
+
+    var remoteWindowScaleLandscape: Float
+        get() = sp.getFloat("remote_window_scale_landscape", remoteWindowScale)
+        set(value) = sp.edit().putFloat("remote_window_scale_landscape", value.coerceIn(0.5f, 1.6f)).apply()
 
     var remoteWindowBackground: String
         get() = sp.getString("remote_window_background", "default") ?: "default"

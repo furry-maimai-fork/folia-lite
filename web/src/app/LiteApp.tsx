@@ -27,6 +27,7 @@ import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import LitePermissionGate from './LitePermissionGate';
 import LiteStatusToast from './LiteStatusToast';
+import { LiteAiLyricStartupWarning } from './LiteAiLyricWarning';
 import { useLiteNoTrackBanner } from './useLiteNoTrackBanner';
 import LiteLyricFilterHost from '../panel/LiteLyricFilterHost';
 import { useLiteLyricFilterSync } from './useLiteLyricFilterSync';
@@ -206,6 +207,7 @@ export default function LiteApp() {
             || model.state.lyricApiMode === 'recv_lyricinfo');
     const apiProvidesSongInfo = apiReceiveMode
         && (model.state.lyricApiMode === 'recv_superlyric' || model.state.lyricApiMode === 'recv_lyricon');
+    const permissionBlocked = !model.state.notificationAccess && !apiProvidesSongInfo;
     useLiteNoTrackBanner(
         hasTrack,
         model.playerState === 'PLAYING',
@@ -268,7 +270,7 @@ export default function LiteApp() {
             onPointerDownCapture={blockSlotLongPress}
             onContextMenuCapture={blockSlotContextMenu}
         >
-            {!model.state.notificationAccess && !apiProvidesSongInfo ? (
+            {permissionBlocked ? (
                 <LitePermissionGate
                     theme={model.theme}
                     onRecheck={model.refresh}
@@ -293,6 +295,10 @@ export default function LiteApp() {
                     </motion.div>
                 </AnimatePresence>
             )}
+            <LiteAiLyricStartupWarning
+                enabled={Boolean(model.state.aiLyricMatchEnabled)}
+                hidden={permissionBlocked || LOCK_MODE}
+            />
             {updateDialog && (
                 <LiteUpdateDialog
                     version={updateDialog}

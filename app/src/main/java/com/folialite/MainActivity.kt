@@ -328,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.remoteWindowEnabled && Settings.canDrawOverlays(this)) {
             com.folialite.remote.RemoteWindowService.start(this)
         }
+        com.folialite.statusbar.StatusBarLyricsService.sync(this)
         if (Prefs.lockScreenVisualizer) LockScreenService.start(this)
         com.folialite.overlay.AppFilterWatchService.sync(this)
         applyKeepScreenOn()
@@ -509,6 +510,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.remoteWindowEnabled) {
             runCatching { com.folialite.remote.RemoteWindowService.start(this) }
         }
+        runCatching { com.folialite.statusbar.StatusBarLyricsService.sync(this) }
         if (Prefs.lockScreenVisualizer) runCatching { LockScreenService.start(this) }
         com.folialite.overlay.AppFilterWatchService.sync(this)
         if (::web.isInitialized) {
