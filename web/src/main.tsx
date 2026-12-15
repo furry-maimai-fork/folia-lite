@@ -30,9 +30,11 @@ import './app/spectrum';
 // 这里只装语言、全局样式和外壳；数据由 app/useLiteModel 从原生桥读。
 
 // Lite 自己注册的歌词来源名：原版匹配窗口的来源页签从这里取名字。
-// 语言集合和宿主一致；上游组件的文案直接用宿主自己的 locale 文件。
+// 语言集合在宿主五种语言之外加了 Lite 自己的 miao（简体喵文）；
+// 上游组件的文案直接用宿主自己的 locale 文件，喵文下以简体中文兜底。
 const sourceLabels: Record<LiteLanguage, Record<string, string>> = {
     'zh-CN': { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
+    miao: { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
     'zh-TW': { all: '全部', netease: '網易雲音樂', qq: 'QQ 音樂', kugou: '酷狗音樂', qishui: '汽水音樂', lrclib: 'LRCLIB' },
     en: { all: 'All', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
     in: { all: 'Semua', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
@@ -54,10 +56,11 @@ const initialLanguage = applyLiteLanguage(readLiteLanguagePreference());
 i18n.use(initReactI18next).init({
     lng: initialLanguage,
     fallbackLng: 'zh-CN',
-    supportedLngs: ['en', 'zh-CN', 'zh-TW', 'in', 'vi'],
+    supportedLngs: ['en', 'zh-CN', 'miao', 'zh-TW', 'in', 'vi'],
     resources: {
         en: { translation: withLite(en, 'en') },
         'zh-CN': { translation: withLite(zhCN, 'zh-CN') },
+        miao: { translation: withLite(zhCN, 'miao') },
         'zh-TW': { translation: withLite(zhTW as Record<string, unknown>, 'zh-TW') },
         in: { translation: withLite(ind, 'in') },
         vi: { translation: withLite(vi, 'vi') },
@@ -71,7 +74,21 @@ i18n.use(initReactI18next).init({
  * 它的异步 init 有时会在我们之后落地，把语言又拉回系统语言，导致歌词来源名/「逐字」
  * 这些走宿主 t() 的文案不跟精简版的语言。这里在 init / 页面 load 后再压一次。
  */
-const enforceLiteLanguage = () => applyLiteLanguage(readLiteLanguagePreference());
+const ensureMiaoResource = () => {
+    // 宿主的 i18n/config 也会用五语言初始化同一个实例，会把 supportedLngs 和资源覆盖掉；
+    // 喵文只存在于 Lite，所以每次复核语言时把它补回去。
+    if (!i18n.hasResourceBundle('miao', 'translation')) {
+        i18n.addResourceBundle('miao', 'translation', withLite(zhCN, 'miao'), true, true);
+    }
+    const supported = Array.isArray(i18n.options.supportedLngs) ? i18n.options.supportedLngs : [];
+    if (!supported.includes('miao')) {
+        i18n.options.supportedLngs = [...supported, 'miao'];
+    }
+};
+const enforceLiteLanguage = () => {
+    ensureMiaoResource();
+    applyLiteLanguage(readLiteLanguagePreference());
+};
 i18n.on('initialized', enforceLiteLanguage);
 window.setTimeout(enforceLiteLanguage, 0);
 window.addEventListener('load', enforceLiteLanguage, { once: true });

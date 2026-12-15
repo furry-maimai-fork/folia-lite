@@ -24,7 +24,7 @@ Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易
 - **锁屏可视化**：支持在锁屏界面独立渲染歌词舞台（可在设置中按需启闭）。
 - **歌词匹配与过滤**：内置手动搜索与逐字/翻译歌词预览，支持时间轴偏移调整、内置歌词过滤规则及前奏留白控制。
 - **Folia 多端联动**：支持连接同局域网内的 PC 端 Folia（依赖对应版本的 `folia-link` 模组），实现跨端状态同步与远程样式控制。
-- **自定义与多语言**：支持横竖屏自适应布局、HUD 镜像投影、睡眠定时及全量模式切换；内置简/繁中文、English、Bahasa Indonesia、Tiếng Việt。
+- **自定义与多语言**：支持横竖屏自适应布局、HUD 镜像投影、睡眠定时及全量模式切换；内置简体中文、简体喵文、繁體中文、English、Bahasa Indonesia、Tiếng Việt（喵文只覆盖 Lite 文案，原版组件文案跟随简体中文）。
 
 <p align="center">
   <img src="docs/screenshots/overlay-lyrics.webp" width="250" alt="桌面上的悬浮歌词">

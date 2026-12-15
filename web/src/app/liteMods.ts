@@ -49,6 +49,7 @@ const MOD_LANGUAGE_ORDER = ['zh-CN', 'zh-TW', 'en', 'in', 'vi'];
 const currentModLanguage = (): string => {
     const language = String(i18n.language || document.documentElement.lang || 'zh-CN');
     const lower = language.toLowerCase();
+    if (lower === 'miao') return 'zh-CN';
     const exact = MOD_LANGUAGE_ORDER.find(code => code.toLowerCase() === lower);
     if (exact) return exact;
     if (lower.startsWith('zh-hant') || lower === 'zh-tw' || lower === 'zh-hk') return 'zh-TW';

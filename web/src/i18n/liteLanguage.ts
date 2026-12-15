@@ -1,6 +1,6 @@
 // src/i18n/liteLanguage.ts
 // Lite 的界面语言偏好：默认跟随系统；连上电脑后由联动状态里的电脑语言覆盖。
-// 支持的语言和宿主一致：en / zh-CN / zh-TW / in / vi。
+// 支持宿主五种语言（en / zh-CN / zh-TW / in / vi），外加 Lite 自己的 miao（简体喵文）。
 
 import i18n from 'i18next';
 import { LITE_LANGUAGES, type LiteLanguage } from './liteLocales';
@@ -36,7 +36,7 @@ export const readLiteLanguagePreference = (): LiteLanguagePreference => {
 export const applyLiteLanguage = (preference: LiteLanguagePreference): LiteLanguage => {
     const language = preference === 'system' ? detectLiteSystemLanguage() : preference;
     if (i18n.language !== language) void i18n.changeLanguage(language);
-    if (typeof document !== 'undefined') document.documentElement.lang = language;
+    if (typeof document !== 'undefined') document.documentElement.lang = language === 'miao' ? 'zh-CN' : language;
     return language;
 };
 

@@ -21,7 +21,7 @@ export type OpenResult = {
     gateLabel?: string;
 };
 
-const LANGUAGES = ['en', 'zh-CN', 'zh-TW', 'in', 'vi'];
+const LANGUAGES = ['en', 'zh-CN', 'miao', 'zh-TW', 'in', 'vi'];
 const FLASH_CLASS = 'lite-setting-flash';
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 

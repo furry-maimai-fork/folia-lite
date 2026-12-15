@@ -195,6 +195,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [autoWakeOnStart, setAutoWakeOnStartState] = useState(Boolean(model.state.autoWakeOnStart));
     const languageKeyByCode: Record<string, string> = {
         'zh-CN': 'zhCN',
+        miao: 'miao',
         'zh-TW': 'zhTW',
         en: 'en',
         in: 'in',
@@ -884,6 +885,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     options={[
                         { value: 'system', label: t('lite.language.system') },
                         { value: 'zh-CN', label: t('lite.language.zhCN') },
+                        { value: 'miao', label: t('lite.language.miao') },
                         { value: 'zh-TW', label: t('lite.language.zhTW') },
                         { value: 'en', label: t('lite.language.en') },
                         { value: 'in', label: t('lite.language.in') },
