@@ -49,6 +49,8 @@ class NativeBridge(private val activity: MainActivity) {
     fun setLanguage(language: String) {
         Prefs.uiLanguageCode = language
         com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+        com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
+        com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
     }
 
     @JavascriptInterface
@@ -208,9 +210,8 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun setSystemBarsVisible(visible: Boolean) {
-        // 已固定为常显系统栏布局；保留旧 JS 接口避免旧页面误调用时关掉避让。
-        Prefs.alwaysShowSystemBars = true
-        activity.runOnUiThread { activity.applySystemBars(true) }
+        Prefs.alwaysShowSystemBars = visible
+        activity.runOnUiThread { activity.applySystemBars(visible) }
     }
 
     @JavascriptInterface

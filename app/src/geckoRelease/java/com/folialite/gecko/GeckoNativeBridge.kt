@@ -73,6 +73,8 @@ class GeckoNativeBridge(private val context: Context) {
                 "setLanguage" -> {
                     Prefs.uiLanguageCode = args.optString(0)
                     com.folialite.lyricon.LyriconLink.refreshPlaceholder()
+                    com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
+                    com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
                     ""
                 }
                 "setKeepScreenOn" -> {
@@ -198,8 +200,8 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "setSystemBarsVisible" -> {
-                    Prefs.alwaysShowSystemBars = true
-                    setSystemBarsVisible(true)
+                    Prefs.alwaysShowSystemBars = args.optBoolean(0)
+                    setSystemBarsVisible(args.optBoolean(0))
                     ""
                 }
                 "setUiScale" -> {
@@ -466,12 +468,15 @@ class GeckoNativeBridge(private val context: Context) {
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun setSystemBarsVisible(visible: Boolean) {
         val activity = context as? Activity ?: return
         activity.runOnUiThread {
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            activity.window.decorView.systemUiVisibility = 0
+            if (visible) {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                activity.window.decorView.systemUiVisibility = 0
+            } else {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            }
         }
     }
 

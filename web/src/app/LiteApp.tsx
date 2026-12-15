@@ -199,6 +199,9 @@ export default function LiteApp() {
     // 没有接到任何正在播放的音乐时，顶部挂原版那张倒计时卡：10 秒不取消就自动唤起系统播放器。
     // 通知使用权还没给的时候读不到媒体会话，提示和自动唤起都要等授权成功之后再开始。
     const hasTrack = Boolean(model.song);
+    // SuperLyric 接收模式自己带曲目和播放进度，不再需要通知使用权去读 MediaSession。
+    const apiProvidesSongInfo = Boolean(model.state.lyricApiEnabled)
+        && model.state.lyricApiMode === 'recv_superlyric';
     useLiteNoTrackBanner(
         hasTrack,
         model.playerState === 'PLAYING',
@@ -260,8 +263,12 @@ export default function LiteApp() {
             onPointerDownCapture={blockSlotLongPress}
             onContextMenuCapture={blockSlotContextMenu}
         >
-            {!model.state.notificationAccess ? (
-                <LitePermissionGate theme={model.theme} onRecheck={model.refresh} />
+            {!model.state.notificationAccess && !apiProvidesSongInfo ? (
+                <LitePermissionGate
+                    theme={model.theme}
+                    onRecheck={model.refresh}
+                    packageName={model.state.packageName}
+                />
             ) : (
                 // 电台墙 ↔ 播放页也走淡入淡出：以前两个页面直接互换，点开播放页像闪一下。
                 <AnimatePresence mode="wait" initial={false}>

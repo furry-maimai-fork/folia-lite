@@ -121,6 +121,7 @@ object StateJson {
             put("speed", MediaRepo.playbackSpeed)
             // 直接查系统开关：页面第一帧、从授权页回来都用这个值，不等轮询。
             put("notificationAccess", cachedNotificationAccess)
+            put("packageName", context.packageName)
             put("offset", Prefs.lyricOffsetMs)
             // 智能动感：开关与强度都在原生（节拍时钟也在原生跑），这里只回读给设置页。
             put("smartBeatEnabled", Prefs.smartBeatEnabled)

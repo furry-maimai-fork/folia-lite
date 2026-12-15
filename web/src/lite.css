@@ -635,16 +635,6 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; --lite-safe-top
     pointer-events: none;
 }
 
-/* 始终显示系统栏时，左上返回和右上 HUD 让开状态栏高度。 */.lite-player.system-bars-visible {
-    --lite-system-bar-top: 28px;
-}
-.lite-player.system-bars-visible button.absolute[aria-label='返回主页'] {
-    top: calc(1.5rem + var(--lite-system-bar-top)) !important;
-}
-.lite-player.system-bars-visible button.absolute[aria-label='HUD 投影'] {
-    top: calc(1rem + var(--lite-system-bar-top)) !important;
-}
-
 /* 悬浮窗只留可视化舞台：不要背景层、视频层和任何整页阴影/遮罩，否则叠在其他应用上会发灰。 */
 .lite-overlay-stage {
     background: transparent !important;

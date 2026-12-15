@@ -8,6 +8,7 @@ import com.folialite.LyricApi
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricParser
 import com.folialite.lyrics.LyricRepo
+import com.folialite.lyrics.LyricTexts
 import com.folialite.media.MediaRepo
 import com.folialite.media.Track
 import org.json.JSONObject
@@ -86,7 +87,17 @@ object LyricInfoLink {
             return
         }
         val ctx = context ?: return
-        LyricRepo.applyExternal(ctx, track.key, parsed, LyricApi.SOURCE_LYRICINFO)
+        val doc = LyricTexts.localizeReceived(parsed)
+        LyricRepo.applyExternal(ctx, track.key, doc, LyricApi.SOURCE_LYRICINFO)
+    }
+
+    /** 切换语言时，如果当前显示的是外部送来的占位歌词，用新语言重放一次。 */
+    fun refreshPlaceholder() {
+        main.post {
+            if (!running) return@post
+            lastSignature = ""
+            worker.execute { refreshNow() }
+        }
     }
 
     private fun parse(raw: String): LyricDoc? {

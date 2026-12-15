@@ -44,7 +44,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -352,6 +352,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     useEffect(() => setSmartBeatState(Boolean(model.state.smartBeatEnabled)), [model.state.smartBeatEnabled]);
     useEffect(() => setBeatStrengthState(Number(model.state.beatStrength ?? 1)), [model.state.beatStrength]);
     useEffect(() => setDownStrengthState(Number(model.state.downbeatStrength ?? 1)), [model.state.downbeatStrength]);
+    const [showSystemBars, setShowSystemBars] = useState(Boolean(model.state.systemBarsAlwaysVisible));
     const [lockScreenVisualizer, setLockScreenVisualizerState] = useState(Boolean(model.state.lockScreenVisualizer));
     const [gestureDoubleTapPause, setGestureDoubleTapPauseState] = useState(model.state.gestureDoubleTapPause !== false);
     const [gestureSwipeSwitch, setGestureSwipeSwitchState] = useState(model.state.gestureSwipeSwitch !== false);
@@ -485,6 +486,9 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     // 原生每次轮询会把它读回来；本地先翻转，开关不等 700ms。
     useEffect(() => setKeepAwake(model.state.keepScreenOn), [model.state.keepScreenOn]);
     useEffect(() => setFoliaLinkState(Boolean(model.state.folia?.switchOn)), [model.state.folia?.switchOn]);
+    useEffect(() => {
+        setShowSystemBars(Boolean(model.state.systemBarsAlwaysVisible));
+    }, [model.state.systemBarsAlwaysVisible]);
     useEffect(() => {
         setLockScreenVisualizerState(Boolean(model.state.lockScreenVisualizer));
     }, [model.state.lockScreenVisualizer]);
@@ -1647,6 +1651,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         </PanelRow>
                     </>
                 </LiteCollapse>
+                <PanelRow label={lt("auto.4082810b96", "一直显示状态栏和导航栏")} hint={lt("systemBars.hint", "关掉只隐藏系统栏，安全区仍会保留")}>
+                    <Toggle
+                        checked={showSystemBars}
+                        onChange={value => {
+                            setShowSystemBars(value);
+                            setSystemBarsVisible(value);
+                        }}
+                    />
+                </PanelRow>
                 <PanelRow label={lt("auto.7fec9db5d2", "界面缩放")} hint={uiScaleState > 0
                     ? t('lite.settings.uiScaleManual', { percent: Math.round(effectiveUiScale * 100) })
                     : t('lite.settings.uiScaleAuto', { percent: Math.round(effectiveUiScale * 100) })}>

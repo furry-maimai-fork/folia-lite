@@ -376,7 +376,7 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
 
     return (
         <div
-            className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${model.state.systemBarsAlwaysVisible ? ' system-bars-visible' : ''}${uiHidden ? ' lite-ui-hidden' : ''}${panelOpen ? ' lite-panel-open' : ''}`}
+            className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${uiHidden ? ' lite-ui-hidden' : ''}${panelOpen ? ' lite-panel-open' : ''}`}
             style={hudActive ? { transform: 'scaleX(-1)' } : undefined}
         >
             {!hudActive && (

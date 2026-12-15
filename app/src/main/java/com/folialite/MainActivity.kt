@@ -21,6 +21,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -38,6 +39,7 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
 
     /**
      * 全量模式：主 WebView 已经交给 B 站 Toy 上的完整版 Folia。
@@ -261,9 +263,19 @@ class MainActivity : AppCompatActivity() {
             val startPage = if (Prefs.startInPlayer) "stage" else "wall"
             loadUrl("https://appassets.androidplatform.net/assets/webui/index.html?page=$startPage")
         }
-        setContentView(web)
-        // 固定按系统栏常显路径布局，避免隐藏系统栏时导航栏 inset 判断不稳定。
-        applySystemBars(true)
+        root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(
+                web,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        setContentView(root)
+        // 系统栏是否常显由设置控制，但顶部/底部安全区始终留空。
+        applySystemBars()
         ContextCompat.registerReceiver(
             this,
             themeReceiver,
@@ -472,10 +484,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 固定让内容避开状态栏/导航栏并一直显示它们。 */
-    fun applySystemBars(always: Boolean = true) {
-        FullscreenCutout.enabled = !always
-        WindowCompat.setDecorFitsSystemWindows(window, always)
+    /**
+     * 系统栏是否显示由设置控制；但顶部和底部安全区无论设置是什么状态都强制避让。
+     * 用内容容器的 padding 留空，而不是给 WebView 自己加 padding：容器有真实布局边界，
+     * 顶部两个按钮的点击区域不会落进系统栏/安全区里。
+     */
+    fun applySystemBars(always: Boolean = Prefs.alwaysShowSystemBars) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.decorView.setPadding(0, 0, 0, 0)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -487,35 +513,32 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }
-        if (always) {
-            // 不要依赖 ROM 对 decorFits 的处理：内容仍然 edge-to-edge，但给 WebView 加上
-            // 系统栏高度的 padding，页面和底部控制条因此不会画到状态栏/导航栏下面。
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            window.clearFlags(
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            )
-            ViewCompat.setOnApplyWindowInsetsListener(window.decorView, null)
-            if (::web.isInitialized) {
-                web.setFitsSystemWindows(false)
-                ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
-                    val bars = insets.getInsets(
-                        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-                    )
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                    WindowInsetsCompat.CONSUMED
-                }
-                ViewCompat.requestApplyInsets(web)
-                web.requestLayout()
-            }
-        } else {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        )
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView, null)
+        val target: View? = when {
+            ::root.isInitialized -> root
+            ::web.isInitialized -> web
+            else -> null
+        }
+        if (target != null) {
+            // 旧的 WebView 监听器可能来自上一版布局，先撤掉，避免两套 padding 打架。
             if (::web.isInitialized) {
                 ViewCompat.setOnApplyWindowInsetsListener(web, null)
                 web.setFitsSystemWindows(false)
                 web.setPadding(0, 0, 0, 0)
-                FullscreenCutout.apply(this, web)
             }
+            ViewCompat.setOnApplyWindowInsetsListener(target) { view, insets ->
+                val bars = insets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+            ViewCompat.requestApplyInsets(target)
+            target.requestLayout()
         }
         // 改系统栏布局会让部分 ROM 清掉窗口标志，重挂一次常亮。
         applyKeepScreenOn()

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { BellRing, ExternalLink, RefreshCw } from 'lucide-react';
+import { BellRing, Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { useKitReducedMotion, kitMotionTokens } from '@/components/modal/settings/kit/motion';
 import { settingsTokens } from '@/components/modal/settings/kit/kitTheme';
 import type { Theme } from '@/types';
-import { openPermission } from '../bridge';
+import { copyText, openPermission, setLyricApiEnabled, setLyricApiMode } from '../bridge';
 
 import { lt } from '../i18n/liteT';
 // src/app/LitePermissionGate.tsx
@@ -14,6 +14,7 @@ import { lt } from '../i18n/liteT';
 type Props = {
     theme: Theme;
     onRecheck: () => void;
+    packageName?: string;
 };
 
 const STEPS = [
@@ -22,9 +23,23 @@ const STEPS = [
     lt("auto.57b832f80e", "切回来会自动继续，不用重开 App"),
 ];
 
-export default function LitePermissionGate({ theme, onRecheck }: Props) {
+export default function LitePermissionGate({ theme, onRecheck, packageName }: Props) {
     const reduced = useKitReducedMotion();
     const [opened, setOpened] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const adbCommand = `adb shell cmd notification allow_listener ${packageName || 'folia.maimai.cn'}/com.folialite.media.MediaNotificationListener`;
+    const copyAdbCommand = () => {
+        copyText(adbCommand);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+    };
+    const useSuperLyric = () => {
+        // 接收模式不要求电池白名单；先关掉再切，避免旧模式是发送模式时被拦截。
+        setLyricApiEnabled(false);
+        setLyricApiMode('recv_superlyric');
+        setLyricApiEnabled(true);
+        window.setTimeout(onRecheck, 150);
+    };
 
     const style = useMemo(() => ({
         ...settingsTokens(false, theme),
@@ -85,6 +100,30 @@ export default function LitePermissionGate({ theme, onRecheck }: Props) {
                 >
                     <ExternalLink size={16} />{lt("auto.f89bc54aef", "去系统授权页")}</button>
 
+                <div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[color:var(--st-t1)]">
+                            {lt('permission.adbTitle', 'ADB 授权命令')}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={copyAdbCommand}
+                            className="st-t-fast inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--st-fill)] px-2 py-1 text-[11px] text-[color:var(--st-t2)] transition-colors hover:text-[color:var(--st-t1)]"
+                        >
+                            {copied ? <Check size={13} /> : <Copy size={13} />}
+                            {copied
+                                ? lt('auto.e381a5763d', '已复制')
+                                : lt('permission.adbCopy', '复制 adb 命令')}
+                        </button>
+                    </div>
+                    <code className="mt-2 block max-h-24 overflow-auto break-all rounded-lg bg-black/30 px-2.5 py-2 font-mono text-[10px] leading-4 text-[color:var(--st-t2)]">
+                        {adbCommand}
+                    </code>
+                    <p className="mt-2 text-[10.5px] leading-5 text-[color:var(--st-t3)]">
+                        {lt('permission.adbHint', '如果系统里找不到入口，可连电脑执行这条 adb 命令授权：')}
+                    </p>
+                </div>
+
                 <div className="mt-2 flex items-center justify-center">
                     <button
                         type="button"
@@ -93,6 +132,14 @@ export default function LitePermissionGate({ theme, onRecheck }: Props) {
                     >
                         <RefreshCw size={13} />{lt("auto.4bbaac3770", "已授权，点此重查")}</button>
                 </div>
+
+                <button
+                    type="button"
+                    onClick={useSuperLyric}
+                    className="st-t-fast mt-2 block w-full rounded-lg px-3 py-2 text-center text-[11px] leading-5 text-[color:var(--st-t3)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t2)]"
+                >
+                    {lt('permission.useSuperLyric', '改用 SuperLyric 接收（不需要通知权限）')}
+                </button>
 
                 <p className="mt-3 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">
                     {opened

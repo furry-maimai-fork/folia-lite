@@ -22,6 +22,7 @@ import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
 import com.hchen.superlyricapi.model.Lyric
+import com.hchen.superlyricapi.model.PlaybackState
 import com.hchen.superlyricapi.model.Stop
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,6 +59,7 @@ object SuperLyricLink {
     @Volatile private var lastReceiverId: String? = null
     private var receiverAccumulatorKey = ""
     private val receiverAccumulator = LinkedHashMap<Long, LyricLine>()
+    @Volatile private var lastReceivedPlaceholder: LyricDoc? = null
     private val retryReceiver = object : Runnable {
         override fun run() {
             if (!receiverWanted) return
@@ -155,6 +157,17 @@ object SuperLyricLink {
         lastReceiverId = null
         receiverAccumulatorKey = ""
         receiverAccumulator.clear()
+        lastReceivedPlaceholder = null
+        // SuperLyric 的 view 自带曲名/歌手/时长/播放位置，接收模式不再依赖通知使用权。
+        MediaRepo.setExternalActive(true, MediaRepo.ExternalSource.SUPERLYRIC)
+        MediaRepo.applyExternal(
+            null,
+            false,
+            0L,
+            0L,
+            1f,
+            MediaRepo.ExternalSource.SUPERLYRIC,
+        )
         val listener = object : LyricListener {
             override fun onLyric(view: LyricView) {
                 handleLyric(view)
@@ -183,12 +196,14 @@ object SuperLyricLink {
         lastReceiverId = null
         receiverAccumulatorKey = ""
         receiverAccumulator.clear()
+        lastReceivedPlaceholder = null
         if (listener != null) {
             worker.execute { runCatching { SuperLyric.receiver().unregister(listener) } }
         }
         if (wasWanted) {
             LyricRepo.onExternalStopped(LyricApi.SOURCE_SUPERLYRIC)
         }
+        MediaRepo.setExternalActive(false, MediaRepo.ExternalSource.SUPERLYRIC)
     }
 
     private fun registerReceiver() {
@@ -203,6 +218,7 @@ object SuperLyricLink {
 
     private fun handleLyric(view: LyricView) {
         if (!receiverWanted) return
+        updateApiPlayback(view)
         val lyric = view.lyric
         val signature = receiverSignature(lyric)
         if (signature == lastReceiverSignature) return
@@ -213,6 +229,9 @@ object SuperLyricLink {
             if (!matchesTrack(track, lyric)) return@execute
             val ctx = context ?: return@execute
             val doc = toReceiverDoc(track, lyric)
+            lastReceivedPlaceholder = doc.takeIf {
+                it.lines.size == 1 && LyricTexts.isMatchingPlaceholder(it.lines[0].text)
+            }
             val applied = LyricRepo.applyExternal(ctx, track.key, doc, LyricApi.SOURCE_SUPERLYRIC)
             if (applied) {
                 lastReceiverSignature = signature
@@ -230,7 +249,76 @@ object SuperLyricLink {
             if (stopId != null && currentId != null && stopId != currentId) return@post
             lastReceiverSignature = ""
             lastReceiverId = null
+            lastReceivedPlaceholder = null
             LyricRepo.onExternalStopped(LyricApi.SOURCE_SUPERLYRIC)
+            val current = MediaRepo.current
+            if (current != null) {
+                MediaRepo.applyExternal(
+                    current,
+                    false,
+                    MediaRepo.livePositionMs(),
+                    current.durationMs,
+                    1f,
+                    MediaRepo.ExternalSource.SUPERLYRIC,
+                )
+            }
+        }
+    }
+
+    /** SuperLyric 的接收句柄本身就能给出曲目和播放进度，接收模式不必再读系统通知/MediaSession。 */
+    private fun updateApiPlayback(view: LyricView) {
+        val lyric = view.lyric
+        val publisher = view.publisher.orEmpty()
+        val title = lyric.title.ifBlank { "未知歌曲" }
+        val id = lyric.id.ifBlank { "$title|${lyric.artist}|${lyric.duration}" }
+        val key = "sl:${publisher.ifBlank { "superlyric" }}|id:$id"
+        val isNewTrack = MediaRepo.current?.key != key
+        val cover = if (isNewTrack) {
+            runCatching {
+                com.folialite.lan.CoverRepo.coverFor(title, lyric.artist) { url ->
+                    MediaRepo.updateExternalCover(key, url, MediaRepo.ExternalSource.SUPERLYRIC)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val track = Track(
+            key = key,
+            title = title,
+            artist = lyric.artist,
+            album = lyric.album,
+            durationMs = lyric.duration.coerceAtLeast(0L),
+            coverUrl = cover,
+            packageName = publisher,
+            lookupTitle = lyric.title.ifBlank { title },
+        )
+        val playing = when (view.state) {
+            PlaybackState.PLAYING, null -> true
+            else -> false
+        }
+        MediaRepo.setExternalActive(true, MediaRepo.ExternalSource.SUPERLYRIC)
+        MediaRepo.applyExternal(
+            track,
+            playing,
+            view.position.coerceAtLeast(0L),
+            track.durationMs,
+            view.speed,
+            MediaRepo.ExternalSource.SUPERLYRIC,
+        )
+    }
+
+    /** 切换语言时，如果当前显示的是 SuperLyric 送来的匹配中占位，用新语言重放。 */
+    fun refreshReceivedPlaceholder() {
+        if (!receiverWanted) return
+        val placeholder = lastReceivedPlaceholder ?: return
+        val track = MediaRepo.current ?: return
+        val ctx = context ?: return
+        worker.execute {
+            if (!receiverWanted || MediaRepo.current?.key != track.key) return@execute
+            val localized = LyricTexts.localizeReceived(placeholder)
+            if (LyricRepo.applyExternal(ctx, track.key, localized, LyricApi.SOURCE_SUPERLYRIC)) {
+                lastReceivedPlaceholder = localized
+            }
         }
     }
 
@@ -284,6 +372,11 @@ object SuperLyricLink {
     private fun toReceiverDoc(track: Track, lyric: Lyric): LyricDoc {
         val full = toLyricDoc(lyric)
         val key = "${track.key}|${lyric.title}|${lyric.artist}|${lyric.duration}"
+        if (full.lines.size == 1 && LyricTexts.isMatchingPlaceholder(full.lines[0].text)) {
+            receiverAccumulatorKey = key
+            receiverAccumulator.clear()
+            return LyricTexts.localizeReceived(full)
+        }
         if (lyric.lineCount > 1) {
             receiverAccumulatorKey = key
             receiverAccumulator.clear()

@@ -187,14 +187,10 @@ object Prefs {
         get() = sp.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
         set(value) = sp.edit().putString("ai_model", value).apply()
 
-    /**
-     * 系统栏避让现在固定开启，不再读旧版本保存的开关值。部分 ROM 在隐藏系统栏时不会
-     * 正确给出导航栏 inset，导致底部控制条被导航栏挡住或状态栏高度判断来回跳；这里固定
-     * 按「一直显示状态栏和导航栏」的布局处理，宁可一直留出安全区。
-     */
+    /** 是否一直显示系统状态栏和导航栏；安全区避让不受这个开关影响，始终生效。 */
     var alwaysShowSystemBars: Boolean
-        get() = true
-        set(@Suppress("UNUSED_PARAMETER") value) { }
+        get() = sp.getBoolean("always_show_system_bars", false)
+        set(value) = sp.edit().putBoolean("always_show_system_bars", value).apply()
 
     /** 锁屏时把可视化界面显示在锁屏之上。 */
     var lockScreenVisualizer: Boolean

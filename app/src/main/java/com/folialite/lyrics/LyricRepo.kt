@@ -106,7 +106,7 @@ object LyricRepo {
                         rawDoc = null
                         manual = false
                         matching = true
-                        status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+                        status = LyricTexts.waitingForSource(LyricApi.receiveSource())
                         revision++
                         notifyListeners()
                     } else {
@@ -231,7 +231,7 @@ object LyricRepo {
         rawDoc = null
         manual = false
         matching = true
-        status = "等待 $source 发送歌词…"
+        status = LyricTexts.waitingForSource(source)
         matchedKey = track?.key ?: ""
         revision++
         notifyListeners()
@@ -247,7 +247,7 @@ object LyricRepo {
         rawDoc = null
         manual = false
         matching = true
-        status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+        status = LyricTexts.waitingForSource(LyricApi.receiveSource())
         matchedKey = track?.key ?: ""
         remoteKey = ""
         revision++
@@ -293,7 +293,7 @@ object LyricRepo {
             matchedKey = track.key
             if (doc == null) {
                 matching = true
-                status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+                status = LyricTexts.waitingForSource(LyricApi.receiveSource())
                 revision++
                 notifyListeners()
             }

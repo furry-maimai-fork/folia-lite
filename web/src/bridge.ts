@@ -127,6 +127,8 @@ export type StateData = {
     /** 没有拍点/鼓点时的可读原因，设置页直接显示。 */
     beatReason?: string;
     notificationAccess: boolean;
+    /** 当前安装包名，用来拼通知使用权的 adb 授权命令。 */
+    packageName?: string;
     offset: number;
     keepScreenOn: boolean;
     /** 启动直接进播放页（设置项；下一次冷启动由原生读）。 */
@@ -406,6 +408,7 @@ const demoState: StateData = {
     position: 0,
     speed: 1,
     notificationAccess: false,
+    packageName: 'folia.maimai.cn',
     offset: 0,
     keepScreenOn: false,
     startInPlayer: false,

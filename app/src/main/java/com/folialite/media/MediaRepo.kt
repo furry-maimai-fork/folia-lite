@@ -92,24 +92,36 @@ object MediaRepo {
      * 打开后不再轮询系统会话，current / playing / 位置都由 applyExternal 写。
      * 这样歌词匹配、悬浮窗、妙控窗、队列页都不用知道数据是从 Wi-Fi 来的。
      */
+    /** 外部播放来源。目前有电脑联动和 SuperLyric 接收两种，各自只管自己的数据。 */
+    enum class ExternalSource { LAN, SUPERLYRIC }
+
     @Volatile private var externalActive = false
+    @Volatile private var externalSource: ExternalSource? = null
     @Volatile private var externalPositionMs = 0L
     @Volatile private var externalAnchorAt = 0L
     @Volatile private var externalPlaying = false
+    @Volatile private var externalSpeed: Float = 1f
 
     fun isExternal(): Boolean = externalActive
 
-    fun setExternalActive(active: Boolean) {
-        if (externalActive == active) return
-        externalActive = active
-        lastSessionQuery = 0L
+    fun setExternalActive(active: Boolean, source: ExternalSource = ExternalSource.LAN) {
         if (active) {
+            if (externalActive && externalSource == source) return
+            externalActive = true
+            externalSource = source
+            externalSpeed = 1f
+            lastSessionQuery = 0L
             notifyListeners()
             return
         }
+        // 只清自己的来源；否则 SuperLyric 退出时会把电脑联动或反过来一起清掉。
+        if (!externalActive || externalSource != source) return
         // 断开：清掉外部留下的曲目，下一次轮询立刻回到系统媒体会话。
+        externalActive = false
+        externalSource = null
         externalPlaying = false
         externalPositionMs = 0L
+        externalSpeed = 1f
         current = null
         previous = null
         playing = false
@@ -130,8 +142,12 @@ object MediaRepo {
      * 局域网联动时封面是手机自己按歌名/歌手去搜的（模组接口没有封面），回来时可能已经过了几秒；
      * 这时候当前曲没变，只是补一张图。
      */
-    fun updateExternalCover(key: String, url: String?) {
-        if (!externalActive || url.isNullOrBlank()) return
+    fun updateExternalCover(
+        key: String,
+        url: String?,
+        source: ExternalSource = ExternalSource.LAN,
+    ) {
+        if (!externalActive || externalSource != source || url.isNullOrBlank()) return
         val track = current ?: return
         if (track.key != key || track.coverUrl == url) return
         current = track.copy(coverUrl = url)
@@ -139,14 +155,22 @@ object MediaRepo {
     }
 
     /** 外部源推一帧：曲目、播放态、位置（毫秒）。同一首之内只补时长，不重建 Track。 */
-    fun applyExternal(track: Track?, playingNow: Boolean, positionMsValue: Long, durationMsValue: Long) {
-        if (!externalActive) return
+    fun applyExternal(
+        track: Track?,
+        playingNow: Boolean,
+        positionMsValue: Long,
+        durationMsValue: Long,
+        speedValue: Float = 1f,
+        source: ExternalSource = ExternalSource.LAN,
+    ) {
+        if (!externalActive || externalSource != source) return
         externalPlaying = playingNow
         externalPositionMs = positionMsValue.coerceAtLeast(0L)
         externalAnchorAt = SystemClock.elapsedRealtime()
+        externalSpeed = speedValue.takeIf { it > 0f } ?: 1f
         playing = playingNow
         buffering = false
-        playbackSpeed = 1f
+        playbackSpeed = externalSpeed
         positionMs = externalPositionMs
         if (track == null) {
             if (current != null) {
@@ -491,7 +515,9 @@ object MediaRepo {
     fun livePositionMs(): Long {
         if (externalActive) {
             var pos = externalPositionMs
-            if (externalPlaying) pos += SystemClock.elapsedRealtime() - externalAnchorAt
+            if (externalPlaying) {
+                pos += ((SystemClock.elapsedRealtime() - externalAnchorAt) * externalSpeed).toLong()
+            }
             val limit = durationMs
             if (limit > 0) pos = pos.coerceIn(0, limit)
             return pos.coerceAtLeast(0)
@@ -757,9 +783,31 @@ object MediaRepo {
         )
     }
 
+    /** 没有通知使用权时也能把播放/暂停/切歌交给系统媒体键，让音乐 App 自己响应。 */
+    private fun dispatchMediaKey(action: String) {
+        val ctx = context ?: return
+        val keyCode = when (action) {
+            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            else -> return
+        }
+        val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+    }
+
     fun control(action: String, seekMs: Long = -1) {
         if (externalActive) {
-            com.folialite.lan.LanLink.control(action, seekMs)
+            if (externalSource == ExternalSource.SUPERLYRIC) {
+                dispatchMediaKey(action)
+            } else {
+                com.folialite.lan.LanLink.control(action, seekMs)
+            }
             return
         }
         val c = controller ?: return

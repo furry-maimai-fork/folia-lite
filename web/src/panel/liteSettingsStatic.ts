@@ -92,6 +92,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'remote-lock', labelKey: 'auto.371aff3576', label: '锁定妙控窗', path: REMOTE, kind: 'toggle', gate: '妙控窗', gateKey: 'auto.4acf1a0a47' },
     { id: 'remote-expand-cover', labelKey: 'auto.30a241f800', label: '展开封面', path: REMOTE, kind: 'toggle', gate: '妙控窗', gateKey: 'auto.4acf1a0a47' },
     { id: 'remote-text-shade', labelKey: 'auto.cdee449a5d', label: '文字底衬', path: REMOTE, kind: 'toggle', gate: '妙控窗', gateKey: 'auto.4acf1a0a47' },
+    { id: 'system-bars', labelKey: 'auto.4082810b96', label: '始终显示状态栏和导航栏', path: REMOTE, kind: 'toggle' },
     { id: 'ui-scale', labelKey: 'auto.7fec9db5d2', label: '界面缩放', path: REMOTE, kind: 'slider' },
     { id: 'bottom-bar-position', labelKey: 'auto.bd0f957da9', label: '播放条位置', path: REMOTE, kind: 'button' },
     { id: 'force-landscape', labelKey: 'auto.61b70867d6', label: '强制横屏', path: REMOTE, kind: 'toggle' },

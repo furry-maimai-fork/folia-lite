@@ -63,7 +63,7 @@ export default function LiteLyricsTab({ model }: Props) {
             <PanelRow
                 label={t('localMusic.lyrics')}
                 hint={receiving && matching
-                    ? (model.state.lyricStatus || lt('lyricApi.receiveWait', '等待 API 发送歌词…'))
+                    ? lt('lyricApi.receiveWait', '等待 API 发送歌词…')
                     : matching
                         ? t('localMusic.matching')
                         : `${sourceLabel}${formatBadges ? ` · ${formatBadges}` : ''}${manual ? lt("auto.7733eb541b", "· 手动") : ''}`}
