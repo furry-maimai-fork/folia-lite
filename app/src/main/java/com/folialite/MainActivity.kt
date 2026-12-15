@@ -21,14 +21,11 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
@@ -39,7 +36,6 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
-    private lateinit var root: FrameLayout
 
     /**
      * 全量模式：主 WebView 已经交给 B 站 Toy 上的完整版 Folia。
@@ -249,6 +245,9 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
+                    // 页面加载完成前注入的 CSS 变量可能丢失；这里补发当前安全区，
+                    // 顶部返回/HUD 才能按状态栏高度避让。内容仍然是全屏的。
+                    FullscreenCutout.publishCurrentInsets(view)
                     if (!fullMode) return
                     // 进全量模式后清一次历史：返回键只会在 Toy 页面内部后退，不会回到 Lite。
                     if (!fullModeHistoryCleared && url.startsWith(BILIBILI_TOY_PREFIX)) {
@@ -263,18 +262,8 @@ class MainActivity : AppCompatActivity() {
             val startPage = if (Prefs.startInPlayer) "stage" else "wall"
             loadUrl("https://appassets.androidplatform.net/assets/webui/index.html?page=$startPage")
         }
-        root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(
-                web,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
-        setContentView(root)
-        // 系统栏是否常显由设置控制，但顶部/底部安全区始终留空。
+        setContentView(web)
+        // 系统栏是否常显由设置控制；内容保持全屏，只让顶部按钮避开系统栏。
         applySystemBars()
         ContextCompat.registerReceiver(
             this,
@@ -485,25 +474,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 系统栏是否显示由设置控制；但顶部和底部安全区无论设置是什么状态都强制避让。
-     * 用内容容器的 padding 留空，而不是给 WebView 自己加 padding：容器有真实布局边界，
-     * 顶部两个按钮的点击区域不会落进系统栏/安全区里。
+     * 系统栏是否显示由设置控制。画面始终保持全屏，不缩小 WebView；只把状态栏/刘海
+     * 安全区作为 CSS 变量发给网页，让顶部返回/HUD 按钮避开系统栏。
      */
     fun applySystemBars(always: Boolean = Prefs.alwaysShowSystemBars) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-            }
-        }
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.decorView.setPadding(0, 0, 0, 0)
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
+        FullscreenCutout.enabled = true
         WindowInsetsControllerCompat(window, window.decorView).apply {
             if (always) {
                 show(WindowInsetsCompat.Type.systemBars())
@@ -513,33 +488,9 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }
-        window.clearFlags(
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        )
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView, null)
-        val target: View? = when {
-            ::root.isInitialized -> root
-            ::web.isInitialized -> web
-            else -> null
-        }
-        if (target != null) {
-            // 旧的 WebView 监听器可能来自上一版布局，先撤掉，避免两套 padding 打架。
-            if (::web.isInitialized) {
-                ViewCompat.setOnApplyWindowInsetsListener(web, null)
-                web.setFitsSystemWindows(false)
-                web.setPadding(0, 0, 0, 0)
-            }
-            ViewCompat.setOnApplyWindowInsetsListener(target) { view, insets ->
-                val bars = insets.getInsetsIgnoringVisibility(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-                )
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                WindowInsetsCompat.CONSUMED
-            }
-            ViewCompat.requestApplyInsets(target)
-            target.requestLayout()
-        }
+        // 画面保持全屏（WebView 不整体缩进去），只由 FullscreenCutout 把状态栏/刘海
+        // 安全区作为 CSS 变量发给网页，顶部返回和 HUD 按钮据此避让。
+        FullscreenCutout.apply(this, if (::web.isInitialized) web else null)
         // 改系统栏布局会让部分 ROM 清掉窗口标志，重挂一次常亮。
         applyKeepScreenOn()
     }

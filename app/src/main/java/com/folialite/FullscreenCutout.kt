@@ -24,6 +24,10 @@ object FullscreenCutout {
     @Volatile
     var enabled = true
 
+    /** 最近一次系统栏 inset；页面加载完成后用它补发 CSS 安全区变量。 */
+    @Volatile
+    private var lastInsets: WindowInsetsCompat? = null
+
     fun apply(activity: Activity?, webView: WebView? = null) {
         if (!enabled) return
         val window = activity?.window ?: return
@@ -64,6 +68,7 @@ object FullscreenCutout {
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
+            lastInsets = insets
             view.setPadding(0, 0, 0, 0)
             clearChain(webView ?: findWebView(view))
             publishInsets(webView ?: findWebView(view), insets)
@@ -74,7 +79,22 @@ object FullscreenCutout {
         ViewCompat.requestApplyInsets(decor)
         clearChain(webView ?: findWebView(decor))
         val insets = ViewCompat.getRootWindowInsets(decor)
-        if (insets != null) publishInsets(webView ?: findWebView(decor), insets)
+        if (insets != null) {
+            lastInsets = insets
+            publishInsets(webView ?: findWebView(decor), insets)
+        }
+    }
+
+    /**
+     * 页面加载完成后再发一次安全区变量。
+     *
+     * `apply()` 可能在网页还没加载时就执行，那次 evaluateJavascript 会丢；顶部按钮的
+     * `--lite-safe-top` 只有补发之后才会真正按状态栏高度往下让。
+     */
+    fun publishCurrentInsets(webView: WebView?) {
+        val target = webView ?: return
+        val insets = lastInsets ?: ViewCompat.getRootWindowInsets(target) ?: return
+        publishInsets(target, insets)
     }
 
     private fun clearChain(webView: WebView?) {
