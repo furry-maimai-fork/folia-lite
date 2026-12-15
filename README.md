@@ -1,6 +1,6 @@
 # Folia-Lite
 
-将 [Folia](https://github.com/furry-maimai-fork/folia-major) 的氛围歌词体验移植至 Android 端的轻量化客户端
+将 [Folia](https://github.com/chthollyphile/folia-major) 的氛围歌词体验移植至 Android 端的轻量化客户端
 
 Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易云音乐、QQ 音乐、酷狗音乐等）的媒体会话与播放进度，在原生壳内复用 Folia 的前端组件呈现歌词动画、桌面悬浮窗与锁屏视觉效果。
 
