@@ -508,7 +508,9 @@ class OverlayService : Service() {
         if (show == visible) return
         visible = show
         // 妙控窗锁定且两个窗口都在显示时，把妙控窗并到这个窗口里画（见 RemoteWindowService.syncOverlayMerge）。
-        com.folialite.remote.RemoteWindowService.syncOverlayMerge(this)
+        // AI 主题更新会重载舞台 WebView，新页面的 __foliaRemoteCard 是空的；每次重新显示都强制把
+        // 当前合并状态和几何重新推一遍，否则 lastPushedMerge 还停在 true，妙控窗会一直保持隐藏。
+        com.folialite.remote.RemoteWindowService.syncOverlayMerge(this, forcePayload = show)
         // 横屏的状态栏歌词也并进舞台，避免多一个 overlay 窗口把触摸拦掉。
         com.folialite.statusbar.StatusBarLyricsService.onOverlayVisibilityChanged()
         animator?.cancel()
@@ -630,6 +632,11 @@ class OverlayService : Service() {
                 service.handler.post {
                     service.contentReady = true
                     service.updateVisibility()
+                    // 页面刚拿到歌词并完成首帧时，妙控窗的合并卡片可能还没在页面里注册；
+                    // 等页面真正就绪后再补推一次（尤其是 AI 主题重载之后）。
+                    if (service.visible) {
+                        com.folialite.remote.RemoteWindowService.syncOverlayMerge(service, forcePayload = true)
+                    }
                 }
             }
         }

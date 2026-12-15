@@ -77,9 +77,7 @@ class StatusBarLyricsService : Service() {
         runCatching { startForegroundCompat() }
         floatingX = Prefs.statusBarLyricsFloatingX.takeUnless { it == Int.MIN_VALUE }
         floatingY = Prefs.statusBarLyricsFloatingY.takeUnless { it == Int.MIN_VALUE }
-        windowView = StatusBarLyricsView(this).also { view ->
-            view.setOnTouchListener { _, event -> handleTouch(event) }
-        }
+        windowView = newWindowView()
         handler.post(tick)
     }
 
@@ -112,6 +110,11 @@ class StatusBarLyricsService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun newWindowView(): StatusBarLyricsView =
+        StatusBarLyricsView(this).also { view ->
+            view.setOnTouchListener { _, event -> handleTouch(event) }
+        }
 
     private fun shouldShow(): Boolean {
         if (!Prefs.statusBarLyricsEnabled) return false
@@ -185,11 +188,10 @@ class StatusBarLyricsService : Service() {
         if (hostedInOverlay) {
             detachFromOverlay()
         }
-        ensureOwnWindow(view, widthPx, heightPx, xPx, yPx, floating, !portrait, locked)
+        ensureOwnWindow(widthPx, heightPx, xPx, yPx, floating, !portrait, locked)
     }
 
     private fun ensureOwnWindow(
-        view: StatusBarLyricsView,
         widthPx: Int,
         heightPx: Int,
         xPx: Int,
@@ -198,15 +200,19 @@ class StatusBarLyricsService : Service() {
         landscape: Boolean,
         locked: Boolean,
     ) {
-        // 刚从悬浮窗舞台拆出来时还挂在那里，先摘下再挂回自己的窗口。
-        (view.parent as? ViewGroup)?.removeView(view)
         val touchable = floating && !locked
         if (ownAdded && ownTouchable != touchable) {
-            // FLAG_NOT_TOUCHABLE 切换时整个窗口重建一次，避免某些 ROM 不刷新触摸标志。
+            // FLAG_NOT_TOUCHABLE 切换时整个窗口重建一次。旧 View 已经经历过移动/拖动，
+            // 不把同一个 View 重新挂回去，免得它的旧父布局、旧位置或 WindowManager 残留状态
+            // 让窗口切回状态栏后“消失”，只能重启服务才回来。
             removeOwnWindow()
         }
         val targetAlpha = if (!touchable && (floating || landscape)) min(1f, maxObscuringOpacity()) else 1f
         if (!ownAdded) {
+            // 刚从悬浮窗舞台拆出来时还挂在那里，先摘下再挂回自己的窗口。
+            windowView?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+            val view = newWindowView()
+            windowView = view
             val params = WindowManager.LayoutParams(
                 widthPx,
                 heightPx,
@@ -228,7 +234,15 @@ class StatusBarLyricsService : Service() {
                     setFitInsetsSides(0)
                 }
             }
-            runCatching { windowManager.addView(view, params) }
+            val added = runCatching { windowManager.addView(view, params) }
+            if (added.isFailure) {
+                android.util.Log.w("StatusBarLyrics", "addView failed", added.exceptionOrNull())
+                ownParams = null
+                ownAdded = false
+                ownLandscape = null
+                ownTouchable = null
+                return
+            }
             ownParams = params
             ownAdded = true
             ownLandscape = landscape
@@ -237,38 +251,40 @@ class StatusBarLyricsService : Service() {
                 nudgeIntoTop(view)
                 nudgeIntoTop(view, 120L)
             }
+            view.wake()
+            return
+        }
+        val view = windowView ?: return
+        val params = ownParams ?: return
+        val heightChanged = params.height != heightPx
+        val orientationChanged = ownLandscape != null && ownLandscape != landscape
+        if (floating) {
+            val changed = heightChanged || orientationChanged || params.width != widthPx ||
+                params.x != xPx || params.y != yPx || params.alpha != targetAlpha
+            if (changed) {
+                params.width = widthPx
+                params.height = heightPx
+                params.x = xPx
+                params.y = yPx
+                params.alpha = targetAlpha
+                runCatching { windowManager.updateViewLayout(view, params) }
+                ownLandscape = landscape
+            }
         } else {
-            val params = ownParams ?: return
-            val heightChanged = params.height != heightPx
-            val orientationChanged = ownLandscape != null && ownLandscape != landscape
-            if (floating) {
-                val changed = heightChanged || orientationChanged || params.width != widthPx ||
-                    params.x != xPx || params.y != yPx || params.alpha != targetAlpha
-                if (changed) {
-                    params.width = widthPx
-                    params.height = heightPx
-                    params.x = xPx
-                    params.y = yPx
-                    params.alpha = targetAlpha
-                    runCatching { windowManager.updateViewLayout(view, params) }
-                    ownLandscape = landscape
-                }
-            } else {
-                val changed = heightChanged || orientationChanged || params.width != widthPx ||
-                    params.x != xPx || params.alpha != targetAlpha
-                if (changed) {
-                    params.width = widthPx
-                    params.height = heightPx
-                    params.x = xPx
-                    params.alpha = targetAlpha
-                    // 不要再把 y 归零：nudge 量出来的顶部修正要保留，否则每轮轮询都会
-                    // 在“被系统夹到状态栏下面”和“再顶回去”之间来回跳。
-                    if (heightChanged || orientationChanged) params.y = 0
-                    runCatching { windowManager.updateViewLayout(view, params) }
-                    ownLandscape = landscape
-                    nudgeIntoTop(view)
-                    nudgeIntoTop(view, 120L)
-                }
+            val changed = heightChanged || orientationChanged || params.width != widthPx ||
+                params.x != xPx || params.alpha != targetAlpha
+            if (changed) {
+                params.width = widthPx
+                params.height = heightPx
+                params.x = xPx
+                params.alpha = targetAlpha
+                // 不要再把 y 归零：nudge 量出来的顶部修正要保留，否则每轮轮询都会
+                // 在“被系统夹到状态栏下面”和“再顶回去”之间来回跳。
+                if (heightChanged || orientationChanged) params.y = 0
+                runCatching { windowManager.updateViewLayout(view, params) }
+                ownLandscape = landscape
+                nudgeIntoTop(view)
+                nudgeIntoTop(view, 120L)
             }
         }
         view.wake()
@@ -328,7 +344,7 @@ class StatusBarLyricsService : Service() {
         ownTouchable = null
         dragging = false
         windowView?.let { view ->
-            runCatching { windowManager.removeView(view) }
+            runCatching { windowManager.removeViewImmediate(view) }
         }
         ownParams = null
     }
@@ -354,7 +370,7 @@ class StatusBarLyricsService : Service() {
     /** 某些 ROM 会把窗口往下顶一截；量到实际顶边后补回去。 */
     private fun nudgeIntoTop(view: StatusBarLyricsView, delayMs: Long = 0L) {
         val task = Runnable {
-            if (!ownAdded || Prefs.statusBarLyricsMode != "statusbar") return@Runnable
+            if (!ownAdded || windowView !== view || Prefs.statusBarLyricsMode != "statusbar") return@Runnable
             val params = ownParams ?: return@Runnable
             val location = IntArray(2)
             view.getLocationOnScreen(location)
