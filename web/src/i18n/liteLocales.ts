@@ -11,6 +11,7 @@ type LiteText = Record<string, string>;
 export const liteLocales: Record<LiteLanguage, LiteText> = {
     'zh-CN': {
         'toast.lyricFilterUpdated': '歌词过滤规则已更新',
+        'lyricApi.receiveWait': '等待 API 发送歌词…',
         'noTrack.autoWake': '10 秒后自动唤起',
         'noTrack.cancel': '取消',
         'noTrack.ready': '已唤起播放',
@@ -80,6 +81,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     'zh-TW': {
         'toast.lyricFilterUpdated': '歌詞過濾規則已更新',
+        'lyricApi.receiveWait': '等待 API 傳送歌詞…',
         'noTrack.autoWake': '10 秒後自動喚起',
         'noTrack.cancel': '取消',
         'noTrack.ready': '已喚起播放',
@@ -149,6 +151,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     en: {
         'toast.lyricFilterUpdated': 'Lyric filter rules updated',
+        'lyricApi.receiveWait': 'Waiting for lyrics from the API…',
         'noTrack.autoWake': 'Auto wake in 10s',
         'noTrack.cancel': 'Cancel',
         'noTrack.ready': 'Playing',
@@ -218,6 +221,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     in: {
         'toast.lyricFilterUpdated': 'Aturan filter lirik diperbarui',
+        'lyricApi.receiveWait': 'Menunggu lirik dari API…',
         'noTrack.autoWake': 'Bangkit otomatis dalam 10 dtk',
         'noTrack.cancel': 'Batal',
         'noTrack.ready': 'Sudah dibangkitkan',
@@ -287,6 +291,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     vi: {
         'toast.lyricFilterUpdated': 'Đã cập nhật quy tắc lọc lời',
+        'lyricApi.receiveWait': 'Đang chờ lời từ API…',
         'noTrack.autoWake': 'Tự đánh thức sau 10 giây',
         'noTrack.cancel': 'Huỷ',
         'noTrack.ready': 'Đã đánh thức',
@@ -356,6 +361,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     miao: {
         'toast.lyricFilterUpdated': '歌词过滤规则更新好啦喵',
+        'lyricApi.receiveWait': '等着 API 把歌词送来喵…',
         'noTrack.autoWake': '10 秒后自动喊醒喵',
         'noTrack.cancel': '算啦喵',
         'noTrack.ready': '喊醒开始放歌啦喵',

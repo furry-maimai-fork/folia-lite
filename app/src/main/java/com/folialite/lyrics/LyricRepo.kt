@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.folialite.AiClient
+import com.folialite.LyricApi
 import com.folialite.Prefs
 import com.folialite.media.MediaRepo
 import com.folialite.media.Track
@@ -88,20 +89,36 @@ object LyricRepo {
                 pendingClear = null
                 val previous = currentTrack
                 currentTrack = track
-                // 换歌就原生查一次精确云缓存；不等歌词匹配完，也不依赖 WebView。
-                Thread {
-                    runCatching { com.folialite.AiCloudCache.prefetchExact(track.title, track.artist) }
-                }.start()
+                // 换歌就原生查一次精确云缓存；接收模式只等 API，不主动查在线服务。
+                if (!LyricApi.isReceiving()) {
+                    Thread {
+                        runCatching { com.folialite.AiCloudCache.prefetchExact(track.title, track.artist) }
+                    }.start()
+                }
                 if (track.key != matchedKey) {
                     val now = SystemClock.elapsedRealtime()
-                    val sameApp = previous?.packageName == track.packageName
-                    val closeDuration = previous == null || previous.durationMs <= 0 || track.durationMs <= 0 ||
-                        abs(previous.durationMs - track.durationMs) < 8000
-                    // 标题/歌手可能被播放器改成歌词行；同一 App 8 秒内只匹配一次。
-                    if (sameApp && now - lastMatchAt < 8000 && closeDuration) {
+                    if (LyricApi.isReceiving()) {
+                        // 接收模式：不主动匹配任何在线平台，只等用户选的那个 API 送歌词。
+                        lastMatchAt = now
+                        pendingTrack = track
                         matchedKey = track.key
+                        doc = null
+                        rawDoc = null
+                        manual = false
+                        matching = true
+                        status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+                        revision++
+                        notifyListeners()
                     } else {
-                        matchAuto(track)
+                        val sameApp = previous?.packageName == track.packageName
+                        val closeDuration = previous == null || previous.durationMs <= 0 || track.durationMs <= 0 ||
+                            abs(previous.durationMs - track.durationMs) < 8000
+                        // 标题/歌手可能被播放器改成歌词行；同一 App 8 秒内只匹配一次。
+                        if (sameApp && now - lastMatchAt < 8000 && closeDuration) {
+                            matchedKey = track.key
+                        } else {
+                            matchAuto(track)
+                        }
                     }
                 }
             }
@@ -183,14 +200,81 @@ object LyricRepo {
         return applied && doc?.source == REMOTE_SOURCE
     }
 
+    /**
+     * 外部接收源（SuperLyric / LyricInfo）送来的歌词。
+     *
+     * 只在当前选择的外部接收模式与该来源一致时接受；源变了就丢弃迟到的旧结果。
+     */
+    fun applyExternal(context: Context, trackKey: String, result: LyricDoc, source: String): Boolean {
+        if (LyricApi.receiveSource() != source) return false
+        val track = MediaRepo.current ?: return false
+        if (track.key != trackKey && !sameSong(track, result)) return false
+        val actualKey = track.key
+        currentTrack = track
+        pendingTrack = track
+        pendingClear?.let { mainHandler.removeCallbacks(it) }
+        pendingClear = null
+        remoteKey = ""
+        matchedKey = actualKey
+        val applied = setDoc(context, result, actualKey, false)
+        return applied && doc?.source == source
+    }
+
+    /** 外部接收源停止：清掉它的歌词并继续等，不切回本地在线匹配。 */
+    fun onExternalStopped(source: String) {
+        if (LyricApi.receiveSource() != source) return
+        val current = doc
+        if (current != null && current.source != source) return
+        val track = MediaRepo.current
+        pendingTrack = track
+        doc = null
+        rawDoc = null
+        manual = false
+        matching = true
+        status = "等待 $source 发送歌词…"
+        matchedKey = track?.key ?: ""
+        revision++
+        notifyListeners()
+    }
+
+    /** 进入接收模式：清掉本地文档，只等选中的 API。 */
+    fun onReceiveModeEntered() {
+        val track = MediaRepo.current
+        pendingClear?.let { mainHandler.removeCallbacks(it) }
+        pendingClear = null
+        pendingTrack = track
+        doc = null
+        rawDoc = null
+        manual = false
+        matching = true
+        status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+        matchedKey = track?.key ?: ""
+        remoteKey = ""
+        revision++
+        notifyListeners()
+    }
+
+    /** 离开接收模式：恢复 Folia-Lite 自己的歌词匹配。 */
+    fun onReceiveModeLeft() {
+        val track = MediaRepo.current ?: return
+        doc = null
+        rawDoc = null
+        manual = false
+        remoteKey = ""
+        pendingTrack = track
+        matchedKey = ""
+        matchAuto(track)
+    }
+
     /** 标题 + 歌手（都去过空白/大小写）一致就当作同一首，用于宽掉模组 key 的差异。 */
     private fun sameSong(track: Track, doc: LyricDoc): Boolean {
-        val title = track.title.trim()
         val artist = track.artist.trim()
-        val docTitle = doc.title.trim()
         val docArtist = doc.artist.trim()
-        if (title.isEmpty() || docTitle.isEmpty()) return false
-        if (!title.equals(docTitle, ignoreCase = true)) return false
+        val docTitle = doc.title.trim()
+        val titles = listOf(track.lookupTitle, track.title)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (docTitle.isEmpty() || titles.none { it.equals(docTitle, ignoreCase = true) }) return false
         return artist.isEmpty() || docArtist.isEmpty() || artist.equals(docArtist, ignoreCase = true)
     }
 
@@ -203,6 +287,18 @@ object LyricRepo {
     }
 
     private fun matchAuto(track: Track) {
+        if (LyricApi.isReceiving()) {
+            // 收到外部模式时即使有重试/手动触发，也不去请求任何在线平台。
+            pendingTrack = track
+            matchedKey = track.key
+            if (doc == null) {
+                matching = true
+                status = "等待 ${LyricApi.receiveSource() ?: "歌词 API"} 发送歌词…"
+                revision++
+                notifyListeners()
+            }
+            return
+        }
         val ctx = appContext ?: return
         // 局域网联动：歌词由电脑整份发过来（就是电脑屏幕上那份），比按歌名/歌手搜准，
         // 所以这里不再自己匹配，先亮一个「等待电脑」的状态，等 applyRemote 送文档。
@@ -737,13 +833,25 @@ object LyricRepo {
             if (now != null && matchedKey != now.key) matchAuto(now)
             return false
         }
-        // 手动匹配是用户明确选的，不让自动结果覆盖；电脑屏幕上那份除外（联动时以电脑为准）。
-        if (!manualMatch && manual && result.source != REMOTE_SOURCE) return false
-        // 电脑发来的那份更准：本地在线匹配的迟到结果不许盖掉它。
-        if (!manualMatch && remoteKey == trackKey && result.source != REMOTE_SOURCE) return false
+        val externalSource = LyricApi.receiveSource()
+        val knownExternal = result.source == LyricApi.SOURCE_SUPERLYRIC ||
+            result.source == LyricApi.SOURCE_LYRICINFO
+        val fromActiveExternal = externalSource != null && result.source == externalSource
+
+        // 外部接收模式不接受任何本地匹配结果（含残留的在线结果和手动匹配）。
+        if (externalSource != null && !fromActiveExternal) return false
+        // 已经切走的外部源迟到的结果一律丢弃。
+        if (knownExternal && !fromActiveExternal) return false
+
+        if (!fromActiveExternal) {
+            // 手动匹配是用户明确选的，不让自动结果覆盖；电脑屏幕上那份除外（联动时以电脑为准）。
+            if (!manualMatch && manual && result.source != REMOTE_SOURCE) return false
+            // 电脑发来的那份更准：本地在线匹配的迟到结果不许盖掉它。
+            if (!manualMatch && remoteKey == trackKey && result.source != REMOTE_SOURCE) return false
+        }
         val clean = decodeDoc(result)
-        // 空歌词/只有一行不能覆盖当前歌词，否则手动选择会把屏幕清空。
-        if (clean.lines.size < 2) {
+        // 空歌词/只有一行不能覆盖当前歌词，否则手动选择会把屏幕清空；外部源允许单行。
+        if (clean.lines.isEmpty() || (!fromActiveExternal && clean.lines.size < 2)) {
             status = "该来源没有歌词"
             matching = false
             revision++
@@ -766,9 +874,11 @@ object LyricRepo {
             // 原生侧先预取云端主题：App 在后台/WebView 被冻结时也能完成，
             // 恢复前台后直接命中，不用再等网络和 AI 渲染。
             val lyricText = clean.lines.joinToString("\n") { it.text }
-            Thread {
-                runCatching { com.folialite.AiCloudCache.prefetch(currentTrack.title, currentTrack.artist, lyricText) }
-            }.start()
+            if (!LyricApi.isReceiving()) {
+                Thread {
+                    runCatching { com.folialite.AiCloudCache.prefetch(currentTrack.title, currentTrack.artist, lyricText) }
+                }.start()
+            }
         }
         notifyListeners()
         return true
@@ -793,6 +903,8 @@ object LyricRepo {
     // ---------- 手动匹配 ----------
 
     fun search(context: Context, query: String): List<LyricCandidate> {
+        // 接收模式只等 API 送歌词，不搜索任何在线平台。
+        if (LyricApi.isReceiving()) return emptyList()
         val ctx = context.applicationContext
         val results = ArrayList<LyricCandidate>()
         val track = MediaRepo.current
@@ -833,6 +945,10 @@ object LyricRepo {
      */
     fun startPreview(candidateId: String): Int {
         val token = previewSeq.getAndIncrement()
+        if (LyricApi.isReceiving()) {
+            previewResults[token] = ""
+            return token
+        }
         val cached = synchronized(previewCache) { previewCache[candidateId] }
         if (cached != null) {
             previewResults[token] = cached
@@ -864,6 +980,7 @@ object LyricRepo {
     }.toString()
 
     fun applyCandidate(context: Context, candidateId: String): Boolean {
+        if (LyricApi.isReceiving()) return false
         val ctx = context.applicationContext
         val cached = synchronized(candidateCache) { candidateCache[candidateId] }
         val candidate = cached ?: when {

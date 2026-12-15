@@ -16,6 +16,13 @@ object Prefs {
 
     fun init(context: Context) {
         sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        // 从单独的 Lyricon 开关迁移到统一的歌词 API 模式。
+        if (!sp.contains("lyric_api_enabled") && sp.getBoolean("lyricon_enabled", false)) {
+            sp.edit()
+                .putBoolean("lyric_api_enabled", true)
+                .putString("lyric_api_mode", "send_lyricon")
+                .apply()
+        }
     }
 
     var lyricOffsetMs: Int
@@ -52,10 +59,14 @@ object Prefs {
         get() = sp.getBoolean("auto_wake_on_start", false)
         set(value) = sp.edit().putBoolean("auto_wake_on_start", value).apply()
 
-    /** 把当前播放的歌曲和歌词提供给 Lyricon。 */
-    var lyriconEnabled: Boolean
-        get() = sp.getBoolean("lyricon_enabled", false)
-        set(value) = sp.edit().putBoolean("lyricon_enabled", value).apply()
+    /** 统一歌词 API 总开关；具体模式见 [LyricApi]。 */
+    var lyricApiEnabled: Boolean
+        get() = sp.getBoolean("lyric_api_enabled", false)
+        set(value) = sp.edit().putBoolean("lyric_api_enabled", value).apply()
+
+    var lyricApiMode: String
+        get() = sp.getString("lyric_api_mode", "send_lyricon") ?: "send_lyricon"
+        set(value) = sp.edit().putString("lyric_api_mode", value).apply()
 
     /** 启动直接进播放页（可视化歌词），不先停在电台墙。 */
     var startInPlayer: Boolean

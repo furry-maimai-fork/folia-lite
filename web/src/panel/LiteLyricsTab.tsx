@@ -54,20 +54,29 @@ export default function LiteLyricsTab({ model }: Props) {
     ].filter(Boolean).join(' · ');
     const manual = model.nativeLyric.manual;
     const matching = model.nativeLyric.matching;
+    const lyricApiMode = model.state.lyricApiMode || '';
+    const receiving = Boolean(model.state.lyricApiEnabled)
+        && (lyricApiMode === 'recv_superlyric' || lyricApiMode === 'recv_lyricinfo');
 
     return (
         <div>
             <PanelRow
                 label={t('localMusic.lyrics')}
-                hint={matching ? t('localMusic.matching') : `${sourceLabel}${formatBadges ? ` · ${formatBadges}` : ''}${manual ? lt("auto.7733eb541b", "· 手动") : ''}`}
+                hint={receiving && matching
+                    ? (model.state.lyricStatus || lt('lyricApi.receiveWait', '等待 API 发送歌词…'))
+                    : matching
+                        ? t('localMusic.matching')
+                        : `${sourceLabel}${formatBadges ? ` · ${formatBadges}` : ''}${manual ? lt("auto.7733eb541b", "· 手动") : ''}`}
             >
-                <PanelIconButton
-                    size="s"
-                    label={lt("auto.c28214a1b6", "恢复自动匹配")}
-                    onClick={() => clearMatch()}
-                >
-                    <RotateCcw size={15} />
-                </PanelIconButton>
+                {!receiving && (
+                    <PanelIconButton
+                        size="s"
+                        label={lt("auto.c28214a1b6", "恢复自动匹配")}
+                        onClick={() => clearMatch()}
+                    >
+                        <RotateCcw size={15} />
+                    </PanelIconButton>
+                )}
             </PanelRow>
 
             <LyricTimelineOffsetControl
@@ -75,13 +84,23 @@ export default function LiteLyricsTab({ model }: Props) {
                 onOffsetChange={offsetMs => setPref('offset', offsetMs)}
             />
 
-            <div className="flex flex-wrap gap-2 px-1 py-2">
-                <PanelButton grow icon={Search} onClick={() => setMatchOpen(true)}>{lt("auto.c764ec09d8", "手动匹配歌词")}</PanelButton>
-            </div>
+            {receiving ? (
+                <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">
+                    {matching ? lt('lyricApi.receiveWait', '等待 API 发送歌词…') : sourceLabel}
+                    <br />
+                    {t('lite.settings.lyricApiMode')} · {t(lyricApiMode === 'recv_superlyric' ? 'lite.settings.lyricApiRecvSuperLyric' : 'lite.settings.lyricApiRecvLyricInfo')}
+                </div>
+            ) : (
+                <>
+                    <div className="flex flex-wrap gap-2 px-1 py-2">
+                        <PanelButton grow icon={Search} onClick={() => setMatchOpen(true)}>{lt("auto.c764ec09d8", "手动匹配歌词")}</PanelButton>
+                    </div>
 
-            <GroupLine />
+                    <GroupLine />
 
-            <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.8b49167beb", "在线搜歌：网易云音乐 · QQ 音乐 · 酷狗音乐")}<br />{lt("auto.68702daae7", "优先匹配逐字歌词，没有就用逐行")}</div>
+                    <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.8b49167beb", "在线搜歌：网易云音乐 · QQ 音乐 · 酷狗音乐")}<br />{lt("auto.68702daae7", "优先匹配逐字歌词，没有就用逐行")}</div>
+                </>
+            )}
 
             {/* 原版窗口是 fixed 的：面板的玻璃层带 transform/filter，会把它困在面板里，所以挂到 body。 */}
             {matchOpen && createPortal(

@@ -24,7 +24,6 @@ import com.folialite.SpectrumStore
 import com.folialite.StateJson
 import com.folialite.UpdateChecker
 import com.folialite.VideoStore
-import com.folialite.lyricon.LyriconLink
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import com.folialite.media.PlaybackQueue
@@ -129,18 +128,30 @@ class GeckoNativeBridge(private val context: Context) {
                     OverlayService.refreshOpacity()
                     ""
                 }
-                "setLyriconEnabled" -> {
+                "setLyricApiEnabled" -> {
                     val enabled = args.optBoolean(0)
-                    if (!enabled) {
-                        Prefs.lyriconEnabled = false
-                        LyriconLink.stop()
-                        "__FOLIA_TRUE__"
-                    } else if (!BatteryOptimization.isIgnoring(context)) {
+                    val mode = com.folialite.LyricApi.currentMode()
+                    if (enabled && com.folialite.LyricApi.requiresBattery(mode) &&
+                        !BatteryOptimization.isIgnoring(context)
+                    ) {
                         (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
                         "__FOLIA_FALSE__"
                     } else {
-                        Prefs.lyriconEnabled = true
-                        LyriconLink.start(context)
+                        Prefs.lyricApiEnabled = enabled
+                        com.folialite.lyricapi.LyricApiLink.refresh(context)
+                        "__FOLIA_TRUE__"
+                    }
+                }
+                "setLyricApiMode" -> {
+                    val normalized = com.folialite.LyricApi.normalizeMode(args.optString(0))
+                    if (Prefs.lyricApiEnabled && com.folialite.LyricApi.requiresBattery(normalized) &&
+                        !BatteryOptimization.isIgnoring(context)
+                    ) {
+                        (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
+                        "__FOLIA_FALSE__"
+                    } else {
+                        Prefs.lyricApiMode = normalized
+                        com.folialite.lyricapi.LyricApiLink.refresh(context)
                         "__FOLIA_TRUE__"
                     }
                 }

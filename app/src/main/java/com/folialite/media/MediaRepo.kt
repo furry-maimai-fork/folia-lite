@@ -30,6 +30,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 object MediaRepo {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
+    private val lyricInfoListeners = CopyOnWriteArraySet<() -> Unit>()
     private val coverCache = LruCache<String, String>(8)
 
     /** 唤起后补点播放键的总时长和间隔：有些播放器带开屏广告，要等几秒才有会话。 */
@@ -76,6 +77,10 @@ object MediaRepo {
     @Volatile var playbackSpeed: Float = 1f
         private set
     @Volatile var notificationAccess: Boolean = false
+        private set
+
+    /** 当前 MediaMetadata.extras 里的 lyricInfo JSON（LyricInfo 模块写入）。 */
+    @Volatile var lyricInfoJson: String? = null
         private set
 
     private val speedEstimator = PlaybackSpeedEstimator()
@@ -205,6 +210,24 @@ object MediaRepo {
         listeners.remove(listener)
     }
 
+    fun addLyricInfoListener(listener: () -> Unit) {
+        lyricInfoListeners.add(listener)
+        listener()
+    }
+
+    fun removeLyricInfoListener(listener: () -> Unit) {
+        lyricInfoListeners.remove(listener)
+    }
+
+    private fun updateLyricInfo(meta: MediaMetadata?) {
+        // LyricInfo 模块把 JSON 塞进 MediaMetadata 的 Bundle（不是框架的 extras 字段），
+        // MediaMetadata.getString 会原样读到自定义键。
+        val next = runCatching { meta?.getString("lyricInfo") }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (next == lyricInfoJson) return
+        lyricInfoJson = next
+        main.post { lyricInfoListeners.forEach { runCatching { it() } } }
+    }
+
     fun start(ctx: Context) {
         val app = ctx.applicationContext
         context = app
@@ -225,6 +248,7 @@ object MediaRepo {
         boundToken = null
         cachedMeta = null
         controller = null
+        updateLyricInfo(null)
     }
 
     fun onNotificationAccessChanged(granted: Boolean) {
@@ -516,6 +540,7 @@ object MediaRepo {
         }
 
         if (active == null) {
+            updateLyricInfo(null)
             if (current != null) {
                 current = null
                 lastTrackKey = ""
@@ -533,6 +558,7 @@ object MediaRepo {
         val chosen = choose(active)
         controller = chosen
         if (chosen == null) {
+            updateLyricInfo(null)
             if (current != null) {
                 current = null
                 lastTrackKey = ""
@@ -551,6 +577,7 @@ object MediaRepo {
         rememberMusicApp(ctx, chosen.packageName)
 
         val meta = metadataOf(chosen)
+        updateLyricInfo(meta)
         val state = chosen.playbackState
         var title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
@@ -570,6 +597,7 @@ object MediaRepo {
         val duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: 0L
 
         if (title.isBlank()) {
+            updateLyricInfo(null)
             if (current != null) {
                 current = null
                 lastTrackKey = ""

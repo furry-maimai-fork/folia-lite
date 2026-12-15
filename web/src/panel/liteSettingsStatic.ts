@@ -109,7 +109,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'fixed-wake', labelKey: 'auto.48f51d41cf', label: '固定唤醒平台', path: OVERLAY, kind: 'toggle', gate: '悬浮窗', gateKey: 'auto.1727a144e2' },
 
     // ── 性能与歌词 ────────────────────────────────────────────────
-    { id: 'lyricon', labelKey: 'lite.settings.lyricon', label: 'Lyricon 歌词提供', path: PERFORMANCE, kind: 'toggle' },
+    { id: 'lyric-api', labelKey: 'lite.settings.lyricApi', label: '歌词API开关', path: PERFORMANCE, kind: 'toggle' },
     { id: 'lyric-filter', labelKey: 'lite.settings.lyricFilter', label: '歌词过滤', path: PERFORMANCE, kind: 'modal' },
     { id: 'spectrum', labelKey: 'auto.75c6d62b5d', label: '频谱', path: PERFORMANCE, inRow: '频谱', action: '频谱设置', kind: 'button', gate: '频谱', gateKey: 'auto.75c6d62b5d' },
     { id: 'frame-rate-limit', labelKey: 'auto.0eec16c845', label: '限制帧率', path: PERFORMANCE, kind: 'toggle' },

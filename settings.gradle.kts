@@ -12,6 +12,8 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://maven.mozilla.org/maven2")
+        // SuperLyricApi 通过 JitPack 发布。
+        maven("https://jitpack.io")
     }
 }
 

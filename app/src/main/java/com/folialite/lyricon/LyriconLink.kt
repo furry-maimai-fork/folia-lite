@@ -3,7 +3,6 @@ package com.folialite.lyricon
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.folialite.Prefs
 import com.folialite.lyrics.LyricDoc
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
@@ -55,7 +54,7 @@ object LyriconLink {
     }
 
     private fun startInternal(ctx: Context) {
-        if (running || !Prefs.lyriconEnabled) return
+        if (running) return
         context = ctx
         val created = runCatching {
             LyriconFactory.createProvider(ctx)

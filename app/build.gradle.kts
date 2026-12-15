@@ -154,6 +154,8 @@ dependencies {
 
     // 把当前歌曲和歌词提供给 Lyricon（状态栏歌词）使用。
     implementation("io.github.proify.lyricon:provider:0.1.70")
+    // SuperLyric API：读取 SuperLyric 歌词，或把 Folia-Lite 歌词发布给它。
+    implementation("com.github.HChenX:SuperLyricApi:4.0")
 
 }
 

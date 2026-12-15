@@ -218,7 +218,8 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.updateError === b.updateError
         && a.ignoredUpdateVersion === b.ignoredUpdateVersion
         && a.batteryOptimizationIgnored === b.batteryOptimizationIgnored
-        && a.lyriconEnabled === b.lyriconEnabled
+        && a.lyricApiEnabled === b.lyricApiEnabled
+        && a.lyricApiMode === b.lyricApiMode
         && a.overlayEnabled === b.overlayEnabled
         && a.overlayAllApps === b.overlayAllApps
         && a.overlayOpacity === b.overlayOpacity

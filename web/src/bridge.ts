@@ -170,7 +170,8 @@ export type StateData = {
     overlayPermission?: boolean;
     overlayUsageAccess?: boolean;
     batteryOptimizationIgnored?: boolean;
-    lyriconEnabled?: boolean;
+    lyricApiEnabled?: boolean;
+    lyricApiMode?: string;
     cacheSize?: number;
     cacheCount?: number;
     version: string;
@@ -288,7 +289,8 @@ type NativeBridge = {
     clearVideoAsset?: () => void;
     setOverlay?: (enabled: boolean, allApps: boolean, opacity: number) => boolean;
     setOverlayOpacity?: (opacity: number) => void;
-    setLyriconEnabled?: (enabled: boolean) => boolean;
+    setLyricApiEnabled?: (enabled: boolean) => boolean;
+    setLyricApiMode?: (mode: string) => boolean;
     requestIgnoreBatteryOptimization?: () => void;
     clearLyricCache?: () => void;
     copyText?: (text: string) => void;
@@ -443,7 +445,8 @@ const demoState: StateData = {
     overlayPermission: false,
     overlayUsageAccess: false,
     batteryOptimizationIgnored: false,
-    lyriconEnabled: false,
+    lyricApiEnabled: false,
+    lyricApiMode: 'send_lyricon',
     version: '1.0.7',
     lyricRev: 1,
     lyricStatus: '演示歌词',
@@ -1273,10 +1276,19 @@ export function setOverlayOpacity(opacity: number) {
     }
 }
 
-/** Lyricon 歌词提供开关。返回 false 表示还需要先加入后台电池优化白名单。 */
-export function setLyriconEnabled(enabled: boolean): boolean {
+/** 歌词 API 总开关。返回 false 表示发送模式还需要先加入后台电池优化白名单。 */
+export function setLyricApiEnabled(enabled: boolean): boolean {
     try {
-        return Boolean(bridge?.setLyriconEnabled?.(enabled));
+        return Boolean(bridge?.setLyricApiEnabled?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+/** 四选一的歌词 API 模式；切到发送模式且缺白名单时返回 false 并拉起授权页。 */
+export function setLyricApiMode(mode: string): boolean {
+    try {
+        return Boolean(bridge?.setLyricApiMode?.(mode));
     } catch (_) {
         return false;
     }

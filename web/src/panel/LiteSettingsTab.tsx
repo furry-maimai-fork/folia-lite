@@ -44,7 +44,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyriconEnabled, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -458,7 +458,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [overlayEnabled, setOverlayEnabled] = useState(Boolean(model.state.overlayEnabled));
     const [overlayAllApps, setOverlayAllApps] = useState(Boolean(model.state.overlayAllApps));
     const [overlayOpacity, setOverlayOpacityState] = useState(model.state.overlayOpacity ?? 1);
-    const [lyriconEnabled, setLyriconEnabledState] = useState(Boolean(model.state.lyriconEnabled));
+    const [lyricApiEnabled, setLyricApiEnabledState] = useState(Boolean(model.state.lyricApiEnabled));
+    const [lyricApiMode, setLyricApiModeState] = useState(String(model.state.lyricApiMode || 'send_lyricon'));
     const batteryIgnored = model.state.batteryOptimizationIgnored !== false;
     const [fontOpen, setFontOpen] = useState(false);
     const [overlayOnlyApps, setOverlayOnlyApps] = useState(false);
@@ -571,8 +572,11 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(model.state.overlayOpacity ?? 1);
     }, [model.state.overlayEnabled, model.state.overlayAllApps, model.state.overlayOpacity]);
     useEffect(() => {
-        setLyriconEnabledState(Boolean(model.state.lyriconEnabled));
-    }, [model.state.lyriconEnabled]);
+        setLyricApiEnabledState(Boolean(model.state.lyricApiEnabled));
+    }, [model.state.lyricApiEnabled]);
+    useEffect(() => {
+        setLyricApiModeState(String(model.state.lyricApiMode || 'send_lyricon'));
+    }, [model.state.lyricApiMode]);
 
     useEffect(() => {
         const overlay = getAppFilter('overlay');
@@ -595,14 +599,14 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlay(enabled, allApps, opacity);
     };
 
-    const applyLyricon = (enabled: boolean) => {
-        const ok = setLyriconEnabled(enabled);
-        if (ok) {
-            setLyriconEnabledState(enabled);
-        } else {
-            // 原生已经在缺后台白名单时打开了系统授权页；开关先回到实际状态。
-            setLyriconEnabledState(Boolean(model.state.lyriconEnabled));
-        }
+    const applyLyricApi = (enabled: boolean) => {
+        const ok = setLyricApiEnabled(enabled);
+        setLyricApiEnabledState(ok ? enabled : Boolean(model.state.lyricApiEnabled));
+    };
+
+    const applyLyricApiMode = (mode: string) => {
+        const ok = setLyricApiMode(mode);
+        setLyricApiModeState(ok ? mode : String(model.state.lyricApiMode || 'send_lyricon'));
     };
 
     const formatCacheSize = (bytes: number) => {
@@ -1934,10 +1938,22 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
             <SettingsSection title={lt("auto.b0c4b91e68", "性能与歌词")}>
                 <PanelRow
-                    label={t('lite.settings.lyricon')}
-                    hint={batteryIgnored ? t('lite.settings.lyriconHint') : t('lite.settings.lyriconBatteryHint')}
+                    label={t('lite.settings.lyricApi')}
+                    hint={t('lite.settings.lyricApiHint')}
                 >
-                    <Toggle checked={lyriconEnabled} onChange={applyLyricon} />
+                    <Toggle checked={lyricApiEnabled} onChange={applyLyricApi} />
+                </PanelRow>
+                <PanelRow label={t('lite.settings.lyricApiMode')}>
+                    <Segmented
+                        value={lyricApiMode}
+                        options={[
+                            { value: 'send_lyricon', label: t('lite.settings.lyricApiSendLyricon') },
+                            { value: 'send_superlyric', label: t('lite.settings.lyricApiSendSuperLyric') },
+                            { value: 'recv_superlyric', label: t('lite.settings.lyricApiRecvSuperLyric') },
+                            { value: 'recv_lyricinfo', label: t('lite.settings.lyricApiRecvLyricInfo') },
+                        ]}
+                        onChange={applyLyricApiMode}
+                    />
                 </PanelRow>
                 {!batteryIgnored && (
                     <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">

@@ -722,24 +722,33 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     /**
-     * Lyricon 歌词提供开关。
-     *
-     * 开启时要求先加入后台电池优化白名单：状态栏歌词要靠这个进程持续推送，没白名单
-     * 很容易被系统清掉。没授权时直接拉起系统授权页并返回 false，页面不要把开关留在打开。
+     * 歌词 API 总开关。发送模式（Lyricon / SuperLyric）要求后台电池优化白名单；
+     * 接收模式不强制。没授权时拉起系统授权页并返回 false，页面不要把开关留在打开。
      */
     @JavascriptInterface
-    fun setLyriconEnabled(enabled: Boolean): Boolean {
-        if (!enabled) {
-            Prefs.lyriconEnabled = false
-            com.folialite.lyricon.LyriconLink.stop()
-            return true
-        }
-        if (!BatteryOptimization.isIgnoring(activity)) {
+    fun setLyricApiEnabled(enabled: Boolean): Boolean {
+        val mode = LyricApi.currentMode()
+        if (enabled && LyricApi.requiresBattery(mode) && !BatteryOptimization.isIgnoring(activity)) {
             activity.runOnUiThread { BatteryOptimization.openRequest(activity) }
             return false
         }
-        Prefs.lyriconEnabled = true
-        com.folialite.lyricon.LyriconLink.start(activity)
+        Prefs.lyricApiEnabled = enabled
+        com.folialite.lyricapi.LyricApiLink.refresh(activity)
+        return true
+    }
+
+    /**
+     * 四选一的歌词 API 模式。切换到发送模式时也要求白名单；不允许时保留旧模式。
+     */
+    @JavascriptInterface
+    fun setLyricApiMode(mode: String): Boolean {
+        val normalized = LyricApi.normalizeMode(mode)
+        if (Prefs.lyricApiEnabled && LyricApi.requiresBattery(normalized) && !BatteryOptimization.isIgnoring(activity)) {
+            activity.runOnUiThread { BatteryOptimization.openRequest(activity) }
+            return false
+        }
+        Prefs.lyricApiMode = normalized
+        com.folialite.lyricapi.LyricApiLink.refresh(activity)
         return true
     }
 
