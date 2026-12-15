@@ -16,9 +16,10 @@ export default function LiteModsTab() {
     const [notice, setNotice] = useState('');
     const [registrations, setRegistrations] = useState(getLiteModRegistrations());
 
-    const refresh = async () => {
+    const refresh = async (force = false) => {
         setInstalled(listMods());
-        await loadLiteMods(true);
+        // 只是打开模组页时不用重载模组；重载会重跑模组注册，打断正在播放的模组动画。
+        await loadLiteMods(force);
         setRegistrations(getLiteModRegistrations());
     };
 
@@ -30,7 +31,7 @@ export default function LiteModsTab() {
     );
 
     if (fileManagerOpen) return createPortal(
-        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(); }} />,
+        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(true); }} />,
         document.body,
     );
 
@@ -55,7 +56,7 @@ export default function LiteModsTab() {
                         setImporting(true);
                         try {
                             await pickModZip();
-                            await refresh();
+                            await refresh(true);
                             setNotice(lt("auto.425516b373", "导入成功"));
                         } catch (error) {
                             setNotice(error instanceof Error ? error.message : lt("auto.a01a8d5393", "导入失败"));
@@ -84,12 +85,12 @@ export default function LiteModsTab() {
                                 <button
                                     type="button"
                                     aria-pressed={mod.enabled !== false}
-                                    onClick={() => { setModEnabled(mod.id, mod.enabled === false); void refresh(); }}
+                                    onClick={() => { setModEnabled(mod.id, mod.enabled === false); void refresh(true); }}
                                     className={`h-5 w-9 rounded-full ${mod.enabled === false ? 'bg-[var(--st-track)]' : 'bg-[var(--st-accent)]'}`}
                                 >
                                     <span className={`block h-3.5 w-3.5 rounded-full bg-[var(--st-knob)] transition-transform ${mod.enabled === false ? 'translate-x-[3px]' : 'translate-x-[18px]'}`} />
                                 </button>
-                                <button type="button" onClick={() => { removeMod(mod.id); void refresh(); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-md bg-red-500/15 px-2 py-1 text-[9px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
+                                <button type="button" onClick={() => { removeMod(mod.id); void refresh(true); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-md bg-red-500/15 px-2 py-1 text-[9px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
                             </div>
                         </div>
                         {mod.description && <div className="mt-1.5 line-clamp-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{mod.description}</div>}

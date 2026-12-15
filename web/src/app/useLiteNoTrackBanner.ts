@@ -44,6 +44,9 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
     const wakeRef = useRef<() => void>(() => {});
     const accessRef = useRef(notificationAccess);
     accessRef.current = notificationAccess;
+    // 「进入后自动拉起播放」是每次进入只做一次的启动动作。成功唤起 / 进入时已经有歌，
+    // 都算这次机会已经用掉；之后划掉播放器不能再从后台自动拉起，只能手动点唤起。
+    const autoWakeConsumedRef = useRef(false);
 
     const clearTimers = () => {
         window.clearTimeout(autoTimerRef.current);
@@ -165,12 +168,23 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [notificationAccess, apiReceiveMode, hasTrack]);
 
-    // 没歌、也没在唤起：挂倒计时卡；开了「进入后自动拉起播放」就直接进入加载并尝试唤起。
+    // 没歌、也没在唤起：挂倒计时卡；开了「进入后自动拉起播放」就只在进入时尝试一次，
+    // 用掉之后只保留不带倒计时的手动唤起卡。
     useEffect(() => {
-        if (!notificationAccess || hasTrack || wakingRef.current) return undefined;
+        if (!notificationAccess || wakingRef.current) return undefined;
         if (autoWakeOnStart) {
-            wake(TEXT.trying());
-        } else {
+            if (!autoWakeConsumedRef.current) {
+                autoWakeConsumedRef.current = true;
+                // 进入时已经有歌（可能是暂停的）也算这次启动机会用过了；
+                // 只有刚进入时确实没有歌才自动拉一次。
+                if (hasTrack) return undefined;
+                wake(TEXT.trying());
+            } else if (!hasTrack) {
+                // 自动唤起已经用掉（或本来就有歌），后面再没歌时只留手动按钮，
+                // 不重新挂 10 秒倒计时，避免在后台自己再拉起播放器。
+                showCancelled();
+            }
+        } else if (!hasTrack) {
             showPrompt();
         }
         return () => {

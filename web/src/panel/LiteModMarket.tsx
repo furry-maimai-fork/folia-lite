@@ -88,9 +88,10 @@ export default function LiteModMarket({ onClose }: Props) {
     // 详情弹层也要退场动画；它和整页的关闭互不影响。
     const detail = useLiteOverlayClose(() => setSelected(null));
 
-    const refreshInstalled = async () => {
+    const refreshInstalled = async (force = false) => {
         setInstalled(listMods());
-        await loadLiteMods(true);
+        // 打开市场本身不重载已注册的模组，安装/卸载后才需要强制刷新。
+        await loadLiteMods(force);
     };
 
     const load = () => {
@@ -144,7 +145,7 @@ export default function LiteModMarket({ onClose }: Props) {
         setNotice(result.ok
             ? (update ? `已更新到 v${mod.version}` : lt("auto.f423573349", "装好了"))
             : (result.error || '安装失败'));
-        await refreshInstalled();
+        await refreshInstalled(true);
     };
 
     return (
@@ -238,7 +239,7 @@ export default function LiteModMarket({ onClose }: Props) {
                                             {installing === selected.id ? lt("auto.711389be2e", "正在更新…") : `更新到 v${selected.version}`}
                                         </button>
                                     )}
-                                    <button type="button" onClick={() => { removeMod(selected.id); void refreshInstalled(); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-lg bg-red-500/20 px-3 py-1.5 text-[11px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
+                                    <button type="button" onClick={() => { removeMod(selected.id); void refreshInstalled(true); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-lg bg-red-500/20 px-3 py-1.5 text-[11px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
                                 </>
                             ) : (
                                 <button

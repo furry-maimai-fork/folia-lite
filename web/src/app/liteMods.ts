@@ -252,14 +252,13 @@ const makeFolium = (modId: string) => {
 
 export async function loadLiteMods(force = false): Promise<void> {
     if (loading) return loading;
-    if (force) {
-        registrations.clear();
-        snapshot = [];
-        notify();
-    }
     if (loaded && !force) return;
     loading = (async () => {
         const mods = listMods().filter((mod: InstalledMod) => !mod.hasMain && mod.client && mod.enabled !== false);
+        // 注意：force 重载不要先把现有注册表清空。
+        // 清空会让当前选中的模组动画在重新导入期间短暂变成默认样式，而且有些模组
+        // 的 default 不能安全地重复执行；保持旧注册直到重载结束，活跃模组始终有样式，
+        // 最后只删掉已禁用/已卸载模组的注册。
         for (const mod of mods) {
             try {
                 const url = new URL(`/mods/${encodeURIComponent(mod.dir)}/${mod.client!.replace(/^\/+/, '')}`, window.location.origin).href;
@@ -272,6 +271,17 @@ export async function loadLiteMods(force = false): Promise<void> {
             } catch {
                 // 加载失败的模组直接跳过：面板里不再显示原因，也不再写日志。
             }
+        }
+        if (force) {
+            const activeIds = new Set(mods.map(mod => mod.id));
+            let changed = false;
+            for (const [mode, item] of Array.from(registrations.entries())) {
+                if (!activeIds.has(item.modId)) {
+                    registrations.delete(mode);
+                    changed = true;
+                }
+            }
+            if (changed) notify();
         }
         loaded = true;
         // 没有已启用模组时也要通知一次，播放页才知道“加载完了但确实没有这个模组”。

@@ -56,7 +56,7 @@ import { getAppFilter, setAppFilter } from '../bridge';
 import { selectQueueItem } from '../bridge';
 import LiteCappellaAssets from './LiteCappellaAssets';
 import type { LiteModel } from '../app/useLiteModel';
-import { useLiteModRegistrations, useLiteModRegistry } from '../app/LiteModHost';
+import { useLiteModRegistrations } from '../app/LiteModHost';
 import LiteModSettingsPanel from './LiteModSettingsPanel';
 import { openLiteLyricFilter } from './LiteLyricFilterHost';
 import SceneRow from '@/components/scenes/settings/SceneRow';
@@ -750,7 +750,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const resolvedBackgroundMode = resolveVisualizerBackgroundMode(backgroundMode, visualizerMode);
 
     const mods = useLiteModRegistrations();
-    useLiteModRegistry(mods);
     const modVisualizers = mods.filter(item => item.kind === 'visualizer');
     const modBackgrounds = mods.filter(item => item.kind === 'background');
     const styleEntry = getVisualizerRegistryEntry(visualizerMode);
