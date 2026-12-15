@@ -14,6 +14,8 @@ class App : Application() {
         AiCloudCache.init(this)
         MediaRepo.start(this)
         LyricRepo.start(this)
+        // Lyricon 歌词提供端：开关打开时跟着媒体会话和歌词状态一起推送。
+        if (Prefs.lyriconEnabled) com.folialite.lyricon.LyriconLink.start(this)
         // 智能动感的数据源：跟着系统媒体会话换曲，向同一台手机上的 Folia 反查拍点/鼓点/
         // 人声能量，并给出连续播放位置。网页那侧只负责把这些交给原版表现层
         // （见 media/BeatClock.kt 的头注释）。

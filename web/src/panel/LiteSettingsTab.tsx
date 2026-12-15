@@ -44,7 +44,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyriconEnabled, setOverlay, setOverlayOpacity, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -458,6 +458,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [overlayEnabled, setOverlayEnabled] = useState(Boolean(model.state.overlayEnabled));
     const [overlayAllApps, setOverlayAllApps] = useState(Boolean(model.state.overlayAllApps));
     const [overlayOpacity, setOverlayOpacityState] = useState(model.state.overlayOpacity ?? 1);
+    const [lyriconEnabled, setLyriconEnabledState] = useState(Boolean(model.state.lyriconEnabled));
+    const batteryIgnored = model.state.batteryOptimizationIgnored !== false;
     const [fontOpen, setFontOpen] = useState(false);
     const [overlayOnlyApps, setOverlayOnlyApps] = useState(false);
     const [remoteOnlyApps, setRemoteOnlyApps] = useState(false);
@@ -568,6 +570,9 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayAllApps(Boolean(model.state.overlayAllApps));
         setOverlayOpacityState(model.state.overlayOpacity ?? 1);
     }, [model.state.overlayEnabled, model.state.overlayAllApps, model.state.overlayOpacity]);
+    useEffect(() => {
+        setLyriconEnabledState(Boolean(model.state.lyriconEnabled));
+    }, [model.state.lyriconEnabled]);
 
     useEffect(() => {
         const overlay = getAppFilter('overlay');
@@ -588,6 +593,16 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(opacity);
         // 缺悬浮窗权限时原生会自己打开授权页，这里不再重复拉一次。
         setOverlay(enabled, allApps, opacity);
+    };
+
+    const applyLyricon = (enabled: boolean) => {
+        const ok = setLyriconEnabled(enabled);
+        if (ok) {
+            setLyriconEnabledState(enabled);
+        } else {
+            // 原生已经在缺后台白名单时打开了系统授权页；开关先回到实际状态。
+            setLyriconEnabledState(Boolean(model.state.lyriconEnabled));
+        }
     };
 
     const formatCacheSize = (bytes: number) => {
@@ -1860,6 +1875,18 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 />
                             </div>
                         </PanelRow>
+                        {!batteryIgnored && (
+                            <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                                <span>{t('lite.settings.batteryWhitelistOverlayHint')}</span>
+                                <button
+                                    type="button"
+                                    onClick={requestIgnoreBatteryOptimization}
+                                    className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
+                                >
+                                    {t('lite.settings.batteryWhitelistAction')}
+                                </button>
+                            </div>
+                        )}
                     </>
                 </LiteCollapse>
                 <PanelRow
@@ -1906,6 +1933,24 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             </SettingsSection>
 
             <SettingsSection title={lt("auto.b0c4b91e68", "性能与歌词")}>
+                <PanelRow
+                    label={t('lite.settings.lyricon')}
+                    hint={batteryIgnored ? t('lite.settings.lyriconHint') : t('lite.settings.lyriconBatteryHint')}
+                >
+                    <Toggle checked={lyriconEnabled} onChange={applyLyricon} />
+                </PanelRow>
+                {!batteryIgnored && (
+                    <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                        <span>{t('lite.settings.batteryWhitelist')}</span>
+                        <button
+                            type="button"
+                            onClick={requestIgnoreBatteryOptimization}
+                            className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
+                        >
+                            {t('lite.settings.batteryWhitelistAction')}
+                        </button>
+                    </div>
+                )}
                 <PanelRow
                     label={t('lite.settings.lyricFilter')}
                     hint={t('lite.settings.lyricFilterHint')}

@@ -43,6 +43,7 @@ object StateJson {
     private var cachedNotificationAccess = false
     private var cachedOverlayPermission = false
     private var cachedUsageAccess = false
+    private var cachedBatteryIgnored = false
     private var cacheStatsAt = 0L
     private var cachedCacheSize = 0L
     private var cachedCacheCount = 0
@@ -53,6 +54,7 @@ object StateJson {
         cachedNotificationAccess = MediaRepo.hasNotificationAccess(context)
         cachedOverlayPermission = Settings.canDrawOverlays(context)
         cachedUsageAccess = ForegroundApps.hasUsageAccess(context)
+        cachedBatteryIgnored = BatteryOptimization.isIgnoring(context)
         permissionsAt = now
     }
 
@@ -162,6 +164,8 @@ object StateJson {
             put("overlayRunning", OverlayService.running)
             put("overlayPermission", cachedOverlayPermission)
             put("overlayUsageAccess", cachedUsageAccess)
+            put("batteryOptimizationIgnored", cachedBatteryIgnored)
+            put("lyriconEnabled", Prefs.lyriconEnabled)
             put("version", BuildConfig.VERSION_NAME)
             put("geckoBuild", BuildConfig.GECKO_BUILD)
             put("updateChecking", UpdateChecker.checking)

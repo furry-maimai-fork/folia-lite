@@ -259,7 +259,15 @@ async function openSettingInner(entry: LiteSettingEntry, translate: Translate): 
      */
     const lastStep = entry.path[entry.path.length - 1];
     const precheck = (): HTMLElement | null => {
-        if (entry.path.length === 0) return findTarget(document, label);
+        if (entry.path.length === 0) {
+            // 顶层弹层入口（设置分区/字幕设置）：只有弹层真开着才算已经到位；
+            // 否则会先找到那行入口本身，误以为已打开，结果点了搜索什么也没弹。
+            if (entry.kind === 'modal') {
+                const overlay = topOverlay();
+                return overlay ? findTarget(overlay, label) : null;
+            }
+            return findTarget(document, label);
+        }
         if (lastStep?.row) {
             const overlay = topOverlay();
             return overlay ? findTarget(overlay, label) : null;
@@ -305,6 +313,16 @@ async function openSettingInner(entry: LiteSettingEntry, translate: Translate): 
     }
 
     if (target) {
+        // 分区里的独立窗口（比如歌词过滤）：定位到那一行后，把行内入口真正点开，
+        // 而不是只闪一下行；否则从搜索进来会以为没打开。
+        if (entry.kind === 'modal' && entry.path.length > 0) {
+            const action = findRowButton(target, entry.action ?? label) ?? findRowAction(target);
+            if (action) {
+                action.click();
+                await wait(340);
+                return { status: 'opened' };
+            }
+        }
         // 样式/背景这种「步进行」：先把选择器打开，再高亮。
         // 反过来的话，打开选择器会让这一行重画、className 被 React 覆盖掉，高亮就闪没了。
         if (entry.kind === 'stepper' && entry.path.length === 0) {

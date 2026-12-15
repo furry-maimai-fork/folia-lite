@@ -11,6 +11,7 @@ import android.view.WindowManager
 import com.folialite.AiClient
 import com.folialite.AiThemeStore
 import com.folialite.AppVisibility
+import com.folialite.BatteryOptimization
 import com.folialite.CappellaStore
 import com.folialite.FontStore
 import com.folialite.LiteDownloadActivity
@@ -23,6 +24,7 @@ import com.folialite.SpectrumStore
 import com.folialite.StateJson
 import com.folialite.UpdateChecker
 import com.folialite.VideoStore
+import com.folialite.lyricon.LyriconLink
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import com.folialite.media.PlaybackQueue
@@ -125,6 +127,25 @@ class GeckoNativeBridge(private val context: Context) {
                 "setOverlayOpacity" -> {
                     Prefs.overlayOpacity = args.optDouble(0, 1.0).toFloat()
                     OverlayService.refreshOpacity()
+                    ""
+                }
+                "setLyriconEnabled" -> {
+                    val enabled = args.optBoolean(0)
+                    if (!enabled) {
+                        Prefs.lyriconEnabled = false
+                        LyriconLink.stop()
+                        "__FOLIA_TRUE__"
+                    } else if (!BatteryOptimization.isIgnoring(context)) {
+                        (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
+                        "__FOLIA_FALSE__"
+                    } else {
+                        Prefs.lyriconEnabled = true
+                        LyriconLink.start(context)
+                        "__FOLIA_TRUE__"
+                    }
+                }
+                "requestIgnoreBatteryOptimization" -> {
+                    (context as? Activity)?.runOnUiThread { BatteryOptimization.openRequest(context) }
                     ""
                 }
                 "setRemoteWindow" -> {

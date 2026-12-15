@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -11,7 +12,7 @@ val localSigning = Properties().apply {
     if (file.exists()) file.reader(Charsets.UTF_8).use { load(it) }
 }
 
-val appVersionName = providers.gradleProperty("versionName").orNull ?: "2.1.6"
+val appVersionName = providers.gradleProperty("versionName").orNull ?: "2.1.7"
 
 /**
  * 版本序列直接由语义版本算出：major * 10000 + minor * 100 + patch。
@@ -107,16 +108,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
     }
 
     buildFeatures {
         buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -148,6 +151,9 @@ dependencies {
 
     // Bundled browser engine for the Gecko release flavor.
     "geckoReleaseImplementation"("org.mozilla.geckoview:geckoview:146.0.20251217121356")
+
+    // 把当前歌曲和歌词提供给 Lyricon（状态栏歌词）使用。
+    implementation("io.github.proify.lyricon:provider:0.1.70")
 
 }
 

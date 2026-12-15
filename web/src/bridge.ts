@@ -169,6 +169,8 @@ export type StateData = {
     overlayRunning?: boolean;
     overlayPermission?: boolean;
     overlayUsageAccess?: boolean;
+    batteryOptimizationIgnored?: boolean;
+    lyriconEnabled?: boolean;
     cacheSize?: number;
     cacheCount?: number;
     version: string;
@@ -286,6 +288,8 @@ type NativeBridge = {
     clearVideoAsset?: () => void;
     setOverlay?: (enabled: boolean, allApps: boolean, opacity: number) => boolean;
     setOverlayOpacity?: (opacity: number) => void;
+    setLyriconEnabled?: (enabled: boolean) => boolean;
+    requestIgnoreBatteryOptimization?: () => void;
     clearLyricCache?: () => void;
     copyText?: (text: string) => void;
     /** 系统级 Toast：贴在别的 App 上的窗口出错时用来提示，不画自己的错误页。 */
@@ -438,6 +442,8 @@ const demoState: StateData = {
     overlayRunning: false,
     overlayPermission: false,
     overlayUsageAccess: false,
+    batteryOptimizationIgnored: false,
+    lyriconEnabled: false,
     version: '1.0.7',
     lyricRev: 1,
     lyricStatus: '演示歌词',
@@ -1262,6 +1268,23 @@ export function aiCloudPingNative(timeoutMs = 8_000): Promise<LiteCloudPing> {
 export function setOverlayOpacity(opacity: number) {
     try {
         bridge?.setOverlayOpacity?.(opacity);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** Lyricon 歌词提供开关。返回 false 表示还需要先加入后台电池优化白名单。 */
+export function setLyriconEnabled(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setLyriconEnabled?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+export function requestIgnoreBatteryOptimization() {
+    try {
+        bridge?.requestIgnoreBatteryOptimization?.();
     } catch (_) {
         // ignore
     }

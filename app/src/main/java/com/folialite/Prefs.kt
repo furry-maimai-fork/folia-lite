@@ -52,6 +52,11 @@ object Prefs {
         get() = sp.getBoolean("auto_wake_on_start", false)
         set(value) = sp.edit().putBoolean("auto_wake_on_start", value).apply()
 
+    /** 把当前播放的歌曲和歌词提供给 Lyricon。 */
+    var lyriconEnabled: Boolean
+        get() = sp.getBoolean("lyricon_enabled", false)
+        set(value) = sp.edit().putBoolean("lyricon_enabled", value).apply()
+
     /** 启动直接进播放页（可视化歌词），不先停在电台墙。 */
     var startInPlayer: Boolean
         get() = sp.getBoolean("start_in_player", false)
