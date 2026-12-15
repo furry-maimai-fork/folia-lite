@@ -262,11 +262,8 @@ class MainActivity : AppCompatActivity() {
             loadUrl("https://appassets.androidplatform.net/assets/webui/index.html?page=$startPage")
         }
         setContentView(web)
-        if (Prefs.alwaysShowSystemBars) {
-            applySystemBars(true)
-        } else {
-            FullscreenCutout.apply(this, web)
-        }
+        // 固定按系统栏常显路径布局，避免隐藏系统栏时导航栏 inset 判断不稳定。
+        applySystemBars(true)
         ContextCompat.registerReceiver(
             this,
             themeReceiver,
@@ -475,8 +472,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 开启时让内容避开状态栏/导航栏并一直显示它们；关闭时回到沉浸式全屏。 */
-    fun applySystemBars(always: Boolean = Prefs.alwaysShowSystemBars) {
+    /** 固定让内容避开状态栏/导航栏并一直显示它们。 */
+    fun applySystemBars(always: Boolean = true) {
         FullscreenCutout.enabled = !always
         WindowCompat.setDecorFitsSystemWindows(window, always)
         window.statusBarColor = Color.TRANSPARENT

@@ -193,8 +193,8 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "setSystemBarsVisible" -> {
-                    Prefs.alwaysShowSystemBars = args.optBoolean(0)
-                    setSystemBarsVisible(args.optBoolean(0))
+                    Prefs.alwaysShowSystemBars = true
+                    setSystemBarsVisible(true)
                     ""
                 }
                 "setUiScale" -> {
@@ -461,15 +461,12 @@ class GeckoNativeBridge(private val context: Context) {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun setSystemBarsVisible(visible: Boolean) {
         val activity = context as? Activity ?: return
         activity.runOnUiThread {
-            if (visible) {
-                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-                activity.window.decorView.systemUiVisibility = 0
-            } else {
-                activity.window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            }
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            activity.window.decorView.systemUiVisibility = 0
         }
     }
 
