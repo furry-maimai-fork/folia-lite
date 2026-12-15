@@ -40,6 +40,7 @@ class StatusBarLyricsService : Service() {
     private var windowView: StatusBarLyricsView? = null
     private var ownParams: WindowManager.LayoutParams? = null
     private var ownAdded = false
+    private var ownLandscape: Boolean? = null
     private var hostedInOverlay = false
 
     private val tick = object : Runnable {
@@ -175,27 +176,46 @@ class StatusBarLyricsService : Service() {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    // 不要被系统栏 inset 往下顶；这样窗口天然就能贴屏幕最上边。
+                    setFitInsetsTypes(0)
+                    setFitInsetsSides(0)
+                }
             }
             runCatching { windowManager.addView(view, params) }
             ownParams = params
             ownAdded = true
+            ownLandscape = landscape
+            nudgeIntoTop(view)
+            nudgeIntoTop(view, 120L)
         } else {
             val params = ownParams ?: return
-            params.width = widthPx
-            params.height = heightPx
-            params.x = xPx
-            params.y = 0
-            params.alpha = min(1f, touchLimit)
-            params.flags = windowFlags()
-            runCatching { windowManager.updateViewLayout(view, params) }
+            val targetAlpha = min(1f, touchLimit)
+            val heightChanged = params.height != heightPx
+            val orientationChanged = ownLandscape != null && ownLandscape != landscape
+            val changed = heightChanged || orientationChanged || params.width != widthPx ||
+                params.x != xPx || params.alpha != targetAlpha
+            if (changed) {
+                params.width = widthPx
+                params.height = heightPx
+                params.x = xPx
+                params.alpha = targetAlpha
+                // 不要再把 y 归零：nudge 量出来的顶部修正要保留，否则每轮轮询都会
+                // 在“被系统夹到状态栏下面”和“再顶回去”之间来回跳。
+                if (heightChanged || orientationChanged) params.y = 0
+                runCatching { windowManager.updateViewLayout(view, params) }
+                ownLandscape = landscape
+                nudgeIntoTop(view)
+                nudgeIntoTop(view, 120L)
+            }
         }
-        nudgeIntoTop(view)
         view.wake()
     }
 
     private fun removeOwnWindow() {
         if (!ownAdded) return
         ownAdded = false
+        ownLandscape = null
         windowView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
@@ -221,10 +241,10 @@ class StatusBarLyricsService : Service() {
     }
 
     /** 某些 ROM 会把窗口往下顶一截；量到实际顶边后补回去。 */
-    private fun nudgeIntoTop(view: StatusBarLyricsView) {
-        view.post {
-            if (!ownAdded) return@post
-            val params = ownParams ?: return@post
+    private fun nudgeIntoTop(view: StatusBarLyricsView, delayMs: Long = 0L) {
+        val task = Runnable {
+            if (!ownAdded) return@Runnable
+            val params = ownParams ?: return@Runnable
             val location = IntArray(2)
             view.getLocationOnScreen(location)
             if (location[1] != 0) {
@@ -232,6 +252,7 @@ class StatusBarLyricsService : Service() {
                 runCatching { windowManager.updateViewLayout(view, params) }
             }
         }
+        if (delayMs > 0L) view.postDelayed(task, delayMs) else view.post(task)
     }
 
     private fun maxObscuringOpacity(): Float {

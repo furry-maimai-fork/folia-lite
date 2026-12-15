@@ -41,6 +41,18 @@ class StatusBarLyricsView(context: Context) : View(context) {
     private var accentColor = Color.CYAN
     private var scrollOffsetPx = 0f
     private var tickScheduled = false
+    private var keywordColors: List<WordColor> = emptyList()
+    private var keywordRevision = 0
+    private var cachedRangeText: String? = null
+    private var cachedRangeRevision = -1
+    private var cachedRanges: List<TextColorRange> = emptyList()
+    private var prefixText: String? = null
+    private var prefixSize = -1f
+    private var prefixTypeface: Typeface? = null
+    private var prefixWidths: FloatArray = FloatArray(0)
+
+    private data class WordColor(val word: String, val color: Int)
+    private data class TextColorRange(val start: Int, val end: Int, val color: Int)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -132,14 +144,23 @@ class StatusBarLyricsView(context: Context) : View(context) {
         val avoidActive = fill && holeW > 1f
         val usableWidth = max(40f * density, width - padX * 2f - (if (avoidActive) holeW else 0f))
 
+        val padY = min(6f * density, height * 0.10f)
+        val rowHeight = (height - padY * 2f).coerceAtLeast(1f)
         val baseSize = (Prefs.statusBarLyricsFontSize * density)
-            .coerceAtMost(height * 0.92f)
-            .coerceAtLeast(8f * density)
+            .coerceAtMost(rowHeight)
+            .coerceAtLeast(6f * density)
         textPaint.textSize = baseSize
+        // 只按高度比例裁字号不够：粗体/中文字体的 ascent+descent 往往比字号本身高，
+        // 留在 0.92×高度会切掉上下半截字。这里按字体真实行高再收一次。
+        val initialMetrics = textPaint.fontMetrics
+        val metricHeight = initialMetrics.descent - initialMetrics.ascent
+        if (metricHeight > rowHeight) {
+            textPaint.textSize = (baseSize * rowHeight / metricHeight).coerceAtLeast(6f * density)
+        }
         var measured = textPaint.measureText(text)
         if (measured > usableWidth) {
             val shrink = (usableWidth / measured).coerceAtLeast(0.72f)
-            textPaint.textSize = (baseSize * shrink).coerceAtLeast(8f * density)
+            textPaint.textSize = (textPaint.textSize * shrink).coerceAtLeast(6f * density)
             measured = textPaint.measureText(text)
         }
 
@@ -156,21 +177,26 @@ class StatusBarLyricsView(context: Context) : View(context) {
             scrollOffsetPx + (targetScroll - scrollOffsetPx) * 0.24f
         }
 
-        val x = if (avoidActive) {
+        var x = if (avoidActive) {
             if (measured <= usableWidth) padX + (usableWidth - measured) / 2f else padX - scrollOffsetPx
         } else {
             if (measured <= usableWidth) (width - measured) / 2f else padX - scrollOffsetPx
+        }
+        if (avoidActive) {
+            // 避开区域切成真空洞时，洞边缘必须落在字的边界上，不能把字劈成两半。
+            x = snapToCharBoundary(text, x, holeLeft, measured)
         }
 
         val fm = textPaint.fontMetrics
         val baseline = height / 2f - (fm.ascent + fm.descent) / 2f
         textPaint.setShadowLayer(2.5f * density, 0f, 1f * density, 0x99000000.toInt())
         val baseAlpha = if (opacity > 0f) 1f else 0.92f
+        val ranges = keywordRanges(text)
 
         if (!avoidActive) {
-            paintText(canvas, text, x, baseline, sungWidth, 0f, width.toFloat(), baseAlpha)
+            paintText(canvas, text, x, baseline, sungWidth, 0f, width.toFloat(), baseAlpha, ranges)
         } else {
-            paintText(canvas, text, x, baseline, sungWidth, 0f, holeLeft, baseAlpha)
+            paintText(canvas, text, x, baseline, sungWidth, 0f, holeLeft, baseAlpha, ranges)
             paintText(
                 canvas,
                 text,
@@ -180,6 +206,7 @@ class StatusBarLyricsView(context: Context) : View(context) {
                 holeRight,
                 width.toFloat(),
                 baseAlpha,
+                ranges,
             )
         }
     }
@@ -193,23 +220,123 @@ class StatusBarLyricsView(context: Context) : View(context) {
         clipLeft: Float,
         clipRight: Float,
         alpha: Float,
+        ranges: List<TextColorRange>,
     ) {
-        if (clipRight <= clipLeft) return
+        // 横向超长滚动或避开区域裁切时，裁切边必须落在字与字之间；
+        // 否则窗口边缘会留下半个字（用户看到的「字被切开」）。
+        val visible = charClipBounds(text, x, clipLeft, clipRight) ?: return
+        val visibleLeft = visible.first
+        val visibleRight = visible.second
         val top = 0f
         val bottom = height.toFloat()
         canvas.save()
-        canvas.clipRect(clipLeft, top, clipRight, bottom)
+        canvas.clipRect(visibleLeft, top, visibleRight, bottom)
         textPaint.color = withAlpha(primaryColor, alpha)
         canvas.drawText(text, x, baseline, textPaint)
         val highlightRight = x + sungWidth
-        if (highlightRight > clipLeft) {
+        if (highlightRight > visibleLeft) {
             canvas.save()
-            canvas.clipRect(clipLeft, top, min(clipRight, highlightRight), bottom)
+            canvas.clipRect(visibleLeft, top, min(visibleRight, highlightRight), bottom)
             textPaint.color = withAlpha(accentColor, alpha)
             canvas.drawText(text, x, baseline, textPaint)
+            // AI 主题会给出 wordColors：唱到的关键词用 AI 标出来的关键色，
+            // 未唱部分仍是底色，和播放页/妙控窗的规则一致。
+            if (ranges.isNotEmpty()) {
+                val prefix = prefixWidthsFor(text)
+                for (range in ranges) {
+                    if (range.end <= range.start) continue
+                    textPaint.color = withAlpha(range.color, alpha)
+                    val rangeX = x + prefix[range.start]
+                    canvas.drawText(text, range.start, range.end, rangeX, baseline, textPaint)
+                }
+            }
             canvas.restore()
         }
         canvas.restore()
+    }
+
+    private fun snapToCharBoundary(text: String, x: Float, holeLeft: Float, measured: Float): Float {
+        if (holeLeft <= x || holeLeft >= x + measured) return x
+        val prefix = prefixWidthsFor(text)
+        var best = x
+        var bestDelta = Float.MAX_VALUE
+        for (index in 0..text.length) {
+            val candidate = holeLeft - prefix[index]
+            val delta = abs(candidate - x)
+            if (delta < bestDelta) {
+                bestDelta = delta
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    /**
+     * 把外部裁切范围收进「完整字符」边界。返回的是屏幕坐标下的 [left, right]；
+     * 若这个范围里一个字都放不下就返回 null。
+     */
+    private fun charClipBounds(text: String, x: Float, clipLeft: Float, clipRight: Float): Pair<Float, Float>? {
+        if (clipRight <= clipLeft) return null
+        val prefix = prefixWidthsFor(text)
+        // smallest start >= clipLeft
+        var lo = 0
+        var hi = text.length
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (x + prefix[mid] < clipLeft) lo = mid + 1 else hi = mid
+        }
+        val start = lo
+        // largest end <= clipRight
+        var left = start
+        var right = text.length
+        while (left < right) {
+            val mid = (left + right + 1) ushr 1
+            if (x + prefix[mid] <= clipRight) left = mid else right = mid - 1
+        }
+        val end = left
+        if (end <= start) return null
+        val visibleLeft = max(clipLeft, x + prefix[start])
+        val visibleRight = min(clipRight, x + prefix[end])
+        if (visibleRight <= visibleLeft) return null
+        return visibleLeft to visibleRight
+    }
+
+    private fun prefixWidthsFor(text: String): FloatArray {
+        val size = textPaint.textSize
+        val typeface = textPaint.typeface
+        if (text == prefixText && size == prefixSize && typeface === prefixTypeface) {
+            return prefixWidths
+        }
+        val widths = FloatArray(text.length + 1)
+        for (index in 0..text.length) {
+            widths[index] = textPaint.measureText(text, 0, index)
+        }
+        prefixText = text
+        prefixSize = size
+        prefixTypeface = typeface
+        prefixWidths = widths
+        return widths
+    }
+
+    private fun keywordRanges(text: String): List<TextColorRange> {
+        if (keywordColors.isEmpty()) return emptyList()
+        if (text == cachedRangeText && keywordRevision == cachedRangeRevision) return cachedRanges
+        val found = ArrayList<TextColorRange>()
+        for (entry in keywordColors) {
+            val word = entry.word
+            if (word.isEmpty()) continue
+            var from = 0
+            while (from <= text.length - word.length) {
+                val start = text.indexOf(word, from, ignoreCase = true)
+                if (start < 0) break
+                found.add(TextColorRange(start, start + word.length, entry.color))
+                from = start + max(1, word.length)
+            }
+        }
+        cachedRangeText = text
+        cachedRangeRevision = keywordRevision
+        cachedRanges = found
+        return found
     }
 
     private fun sungWidth(text: String, line: LyricLine, position: Long, measured: Float): Float {
@@ -239,17 +366,36 @@ class StatusBarLyricsView(context: Context) : View(context) {
         val raw = Prefs.activeThemeJson
         if (raw == cachedTheme) return
         cachedTheme = raw
-        val parsed = runCatching { JSONObject(raw.orEmpty()) }.getOrNull() ?: return
+        keywordRevision++
+        val parsed = runCatching { JSONObject(raw.orEmpty()) }.getOrNull()
+        if (parsed == null) {
+            keywordColors = emptyList()
+            return
+        }
         val dual = parsed.optJSONObject("dual") ?: parsed
         val dark = dual.optJSONObject("dark") ?: dual
         backgroundColor = parseColor(dark.optString("backgroundColor"), backgroundColor)
         primaryColor = parseColor(dark.optString("primaryColor"), primaryColor)
         accentColor = parseColor(dark.optString("accentColor"), accentColor)
+        keywordColors = parseWordColors(dark.optJSONArray("wordColors") ?: parsed.optJSONArray("wordColors"))
         textPaint.typeface = when (dark.optString("fontStyle")) {
             "serif" -> Typeface.SERIF
             "mono" -> Typeface.MONOSPACE
             else -> Typeface.DEFAULT_BOLD
         }
+    }
+
+    private fun parseWordColors(array: org.json.JSONArray?): List<WordColor> {
+        if (array == null) return emptyList()
+        val result = ArrayList<WordColor>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val word = item.optString("word").trim()
+            if (word.isEmpty()) continue
+            val color = runCatching { Color.parseColor(item.optString("color")) }.getOrNull() ?: continue
+            result.add(WordColor(word, color))
+        }
+        return result
     }
 
     private fun parseColor(value: String?, fallback: Int): Int = runCatching {
