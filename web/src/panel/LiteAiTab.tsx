@@ -174,7 +174,7 @@ export default function LiteAiTab({ controller, model }: Props) {
                 <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                         <div className="text-[13px] font-semibold text-[color:var(--st-t1)]">{lt("auto.eec8625aee", "云缓存")}</div>
-                        <div className="mt-0.5 text-[10px] leading-4 text-[color:var(--st-t2)]">{lt("auto.34f260df0a", "生成前先查云端，别人算过就直接用，没填密钥也能用")}</div>
+                        <div className="mt-0.5 text-[10px] leading-4 text-[color:var(--st-t2)]">{lt("auto.34f260df0a", "先查云端缓存；别人生成过就直接用，不填密钥也能用")}</div>
                     </div>
                     <Toggle checked={cloudEnabled} onChange={changeCloudEnabled} />
                 </div>
@@ -309,7 +309,7 @@ function AiSettingsModal({ onClose }: { onClose: () => void }) {
                     className="mt-4 h-10 w-full rounded-xl bg-white text-[13px] font-medium text-black"
                 >{lt("auto.3e4d78d551", "保存请求设置")}</button>
                 {saved && <div className="mt-2 text-center text-[10px] text-emerald-300">{lt("auto.cdfab96f75", "已保存")}</div>}
-                <p className="mt-3 text-[10px] leading-4 text-white/35">{lt("auto.c8a1f27ea2", "请求由原生层发出，一样的 prompt 不会重复发")}</p>
+                <p className="mt-3 text-[10px] leading-4 text-white/35">{lt("auto.c8a1f27ea2", "请求由 App 发出，同样的 prompt 只发一次")}</p>
             </div>
         </div>,
         document.body,

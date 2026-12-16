@@ -303,7 +303,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 gate: result.gateLabel ?? '',
             }));
         } else if (result.status === 'missing') {
-            setSearchHint(lt('search.missing', '没搜到，已经帮你切到对应分区了'));
+            setSearchHint(lt('search.missing', '没找到，已经切到对应分区'));
         } else {
             setSearchHint('');
         }
@@ -1946,7 +1946,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     label={lt("auto.1727a144e2", "悬浮窗")}
                     hint={overlayEnabled
                         ? lt("auto.3c5b2c6129", "只留可视化画面 · 点不透")
-                        : lt("auto.5e3bab7435", "在其他应用上叠一层当前歌词舞台")}
+                        : lt("auto.5e3bab7435", "在其他应用上方显示当前歌词")}
                 >
                     <Toggle
                         checked={overlayEnabled}

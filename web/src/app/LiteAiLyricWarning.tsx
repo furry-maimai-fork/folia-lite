@@ -67,7 +67,7 @@ export function LiteAiLyricWarning({ mode = 'enable', onConfirm, onCancel }: Dia
                     </button>
                 </div>
                 <p className="mt-4 text-[12px] leading-5 text-white/70">
-                    {lt('aiLyric.warningBody', '仅对视频平台推荐开启，其他平台只会徒增 AI Token 消耗')}
+                    {lt('aiLyric.warningBody', '建议只在视频平台开启，其他平台会多消耗 AI Token')}
                 </p>
                 <div className="mt-4 flex gap-2">
                     {mode === 'enable' && (

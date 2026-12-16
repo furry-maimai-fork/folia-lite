@@ -186,7 +186,7 @@ export default function LitePermissionGate({ theme, onRecheck, packageName, noti
                         {adbCommand}
                     </code>
                     <p className="mt-2 text-[10.5px] leading-5 text-[color:var(--st-t3)]">
-                        {lt('permission.adbHint', '如果系统里找不到入口，可连电脑执行这条 adb 命令授权：')}
+                        {lt('permission.adbHint', '系统里找不到入口的话，连电脑运行这条 adb 命令授权：')}
                     </p>
                 </div>
 

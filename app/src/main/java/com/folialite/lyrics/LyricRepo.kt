@@ -397,7 +397,7 @@ object LyricRepo {
         matching = true
         val aiEligible = aiLyricEligible(track)
         // AI 平台在通知到达时就显示 AI 状态，不能先显示普通匹配再等 AI。
-        status = if (aiEligible) "AI 正在为你挑选歌词…" else "匹配中…"
+        status = if (aiEligible) "AI 正在挑选歌词…" else "匹配中…"
         doc = null
         revision++
         notifyListeners()

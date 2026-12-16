@@ -243,7 +243,7 @@ export default function LiteAboutTab({ model }: Props) {
                 )}
             </PanelRow>
 
-            <PanelRow label={lt("auto.d1bf0f4018", "下载页")} hint={lt("auto.44d7254775", "内置下载站 · 测线路 · 自动装")}>
+            <PanelRow label={lt("auto.d1bf0f4018", "下载页")} hint={lt("auto.44d7254775", "在应用内下载，自动测线路并安装")}>
                 <PanelIconButton label={lt("auto.90ef710913", "打开下载页")} onClick={() => openDownloadPage()}>
                     <Download size={15} />
                 </PanelIconButton>
@@ -257,7 +257,7 @@ export default function LiteAboutTab({ model }: Props) {
 
             <PanelRow
                 label={lt("about.joinGroup", "加 QQ 群")}
-                hint={lt("auto.fe26dc9aa3", "自动查人数 · 优先挑没满的群")}
+                hint={lt("auto.fe26dc9aa3", "自动查群人数，优先选没满的群")}
             >
                 <PanelIconButton label={lt("about.joinGroup", "加 QQ 群")} onClick={() => setGroupOpen(true)} filled>
                     <Users size={15} />
