@@ -20,7 +20,7 @@ import { lt } from '../i18n/liteT';
 
 // src/panel/LitePanel.tsx
 // 播放页右下那块面板：外壳、歌曲头、页签行、圆形把手全部是原版 panelTab/shell 的组件，
-// 页签是封面 / 设置 / 歌词 / 关于。「控制」页里的设置全部搬进了「设置」页。
+// 页签是封面 / AI / 设置 / 歌词 / 队列 / 模组 / 关于。「控制」页里的设置全部搬进了「设置」页。
 
 export type LitePanelTab = 'cover' | 'ai' | 'settings' | 'lyrics' | 'queue' | 'about' | 'mods';
 
@@ -56,8 +56,8 @@ export default function LitePanel({ model, isOpen, onToggle, onOpenSubtitleSetti
         { id: 'settings' as const, label: t('lite.tab.settings'), icon: Settings },
         { id: 'lyrics' as const, label: t('lite.tab.lyrics'), icon: FileText },
         { id: 'queue' as const, label: t('lite.tab.queue'), icon: ListMusic },
-        { id: 'about' as const, label: t('lite.tab.about'), icon: Info },
         { id: 'mods' as const, label: t('lite.tab.mods'), icon: Boxes },
+        { id: 'about' as const, label: t('lite.tab.about'), icon: Info },
     ];
 
     return (
