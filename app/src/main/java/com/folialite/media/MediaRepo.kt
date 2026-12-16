@@ -33,8 +33,8 @@ object MediaRepo {
     private val lyricInfoListeners = CopyOnWriteArraySet<() -> Unit>()
     private val coverCache = LruCache<String, String>(8)
 
-    /** 唤起后补点播放键的总时长和间隔：有些播放器带开屏广告，要等几秒才有会话。 */
-    private val WAKE_RETRY_MS = 5_000L
+    /** 唤起后补点播放键的总时长和间隔：有些播放器启动慢，要等几十秒才有会话。 */
+    private val WAKE_RETRY_MS = 30_000L
     private val WAKE_RETRY_INTERVAL_MS = 500L
 
     /** 每开始一轮新的唤起就 +1；上一轮的定时重试看到数字变了就停。 */
@@ -345,8 +345,8 @@ object MediaRepo {
     }
 
     /**
-     * 唤起后每 0.5 秒补一次播放键，最多 5 秒；只点这一个目标 App，不再拉起别的 App。
-     * 有开屏广告 / 启动慢的音乐 App 要过几秒才会交出会话，这段时间先别把界面拉回前台。
+     * 唤起后每 0.5 秒补一次播放键，最多 30 秒；只点这一个目标 App，不再拉起别的 App。
+     * 有开屏广告 / 启动慢的音乐 App 要过几十秒才会交出会话，这段时间先别把界面拉回前台。
      */
     private fun scheduleWakeRetries(attempt: Int, packageName: String?) {
         val startedAt = SystemClock.elapsedRealtime()

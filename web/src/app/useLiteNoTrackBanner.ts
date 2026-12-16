@@ -19,8 +19,8 @@ import { bringToFront, openPermission, resumeSystemPlayback } from '../bridge';
 
 /** 多久没人管就自动唤起。 */
 const AUTO_WAKE_MS = 10000;
-/** 唤起后等这么久还没开始播放就算失败（原生会在这段时间里反复点播放）。 */
-const WAKE_TIMEOUT_MS = 6500;
+/** 唤起后等这么久还没开始播放就算失败（原生重试 30 秒，这里多留 2 秒拿到最后一帧）。 */
+const WAKE_TIMEOUT_MS = 32000;
 /** 共用浮层通道。 */
 const CHANNEL = 'playback-load' as const;
 
