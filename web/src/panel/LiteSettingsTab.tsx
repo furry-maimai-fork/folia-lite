@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignJustify, Captions, Check, ChevronRight, Languages, Maximize2, Projector, RotateCcw, Search, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
+import { AlignJustify, Captions, Check, ChevronRight, Languages, Projector, RotateCcw, Search, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { VisualizerBackgroundMode, VisualizerMode } from '@/types';
 import { Segmented } from '@/components/modal/settings/kit';
 import { VISUALIZER_FRAME_RATE_OPTIONS } from '@/utils/frameRateLimiter';
-import { GroupLine } from '@/components/panelTab/shell/GroupLine';
 import { PanelIconButton } from '@/components/panelTab/shell/PanelIconButton';
 import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { QuickControlChip } from '@/components/shared/QuickControlChip';
@@ -44,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openFullMode, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -1255,14 +1254,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     </PanelIconButton>
                 </PanelRow>
 
-                <GroupLine />
-                {/* 全量模式：单向入口，进去就把 WebView 交给 B 站 Toy 的完整版 Folia。
-                    不落盘、不进启动页，所以下次冷启动仍然是 Lite；退出只能重启应用。 */}
-                <PanelRow label={t('lite.settings.fullMode')} hint={t('lite.settings.fullModeHint')}>
-                    <PanelIconButton label={t('lite.settings.fullModeOpen')} onClick={openFullMode}>
-                        <Maximize2 size={15} />
-                    </PanelIconButton>
-                </PanelRow>
             </div>
 
             <div className="lite-settings-col lite-settings-col--settings">
