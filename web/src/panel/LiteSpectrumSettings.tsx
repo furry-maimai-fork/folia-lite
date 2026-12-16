@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, FileAudio, Mic, Radio, RefreshCw, Shuffle, X } from 'lucide-react';
 import {
@@ -28,6 +29,7 @@ export default function LiteSpectrumSettings({ onClose }: { onClose: () => void 
         setSpectrumSettings({ source, enabled: true });
         if (source === 'file') pickSpectrumAudio();
     };
+    const gainFill = Math.min(100, Math.max(0, ((settings.gain - 0.5) / 2.5) * 100));
 
     return createPortal(
         <div className={`lite-overlay fixed inset-0 z-[320] flex items-center justify-center bg-black/60 p-4${closing ? ' lite-overlay-out' : ''}`} onClick={close}>
@@ -129,12 +131,14 @@ export default function LiteSpectrumSettings({ onClose }: { onClose: () => void 
                         </div>
                         <input
                             type="range"
+                            aria-label={lt("auto.b8793a3e9f", "频谱增益")}
                             min={0.5}
                             max={3}
                             step={0.05}
                             value={settings.gain}
                             onChange={event => setSpectrumSettings({ gain: Number(event.target.value) })}
-                            className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--text-accent)]"
+                            className="lite-spectrum-gain w-full cursor-pointer"
+                            style={{ '--lite-gain-fill': `${gainFill}%` } as CSSProperties}
                         />
                         <div className="mt-1 flex justify-between text-[10px] text-white/35">
                             <span>×0.5</span>
@@ -147,6 +151,6 @@ export default function LiteSpectrumSettings({ onClose }: { onClose: () => void 
                 </div>
             </div>
         </div>,
-        document.body,
+        document.querySelector('.lite-app') ?? document.body,
     );
 }
