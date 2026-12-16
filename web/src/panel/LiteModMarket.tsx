@@ -149,7 +149,15 @@ export default function LiteModMarket({ onClose }: Props) {
     };
 
     return (
-        <div className={`lite-page fixed inset-0 z-[500] flex flex-col bg-[var(--st-win)] px-[max(16px,env(safe-area-inset-left))] pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] text-[color:var(--st-t1)]${closing ? ' lite-page-out' : ''}`}>
+        <div
+            className={`lite-page fixed inset-0 z-[500] flex flex-col bg-[var(--st-win)] text-[color:var(--st-t1)]${closing ? ' lite-page-out' : ''}`}
+            style={{
+                paddingTop: 'max(16px, var(--lite-safe-top, env(safe-area-inset-top, 0px)))',
+                paddingRight: 'max(16px, var(--lite-safe-right, env(safe-area-inset-right, 0px)))',
+                paddingBottom: 'max(16px, var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px)))',
+                paddingLeft: 'max(16px, var(--lite-safe-left, env(safe-area-inset-left, 0px)))',
+            }}
+        >
             <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                 <button type="button" onClick={close} className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--st-fill)] text-[color:var(--st-t2)]" aria-label={lt("auto.3000dda0db", "回到模组")}>
                     <ArrowLeft size={15} />

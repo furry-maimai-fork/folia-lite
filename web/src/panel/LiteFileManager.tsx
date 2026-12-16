@@ -316,10 +316,10 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
             className={`lite-page fixed inset-0 z-[320] flex flex-col bg-[var(--st-bg,#111214)] text-[var(--st-t1)]${closing ? ' lite-page-out' : ''}`}
             // 全屏页，四周要避开刘海/状态栏/手势区，否则顶栏会被状态栏压住、底部提示贴到导航条。
             style={{
-                paddingTop: 'env(safe-area-inset-top)',
-                paddingRight: 'env(safe-area-inset-right)',
-                paddingBottom: 'env(safe-area-inset-bottom)',
-                paddingLeft: 'env(safe-area-inset-left)',
+                paddingTop: 'var(--lite-safe-top, env(safe-area-inset-top, 0px))',
+                paddingRight: 'var(--lite-safe-right, env(safe-area-inset-right, 0px))',
+                paddingBottom: 'var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px))',
+                paddingLeft: 'var(--lite-safe-left, env(safe-area-inset-left, 0px))',
             }}
         >
             <div className="flex items-center gap-2 border-b border-[var(--st-line)] px-3 py-2">
@@ -357,7 +357,7 @@ export default function LiteFileManager({ onClose }: { onClose: () => void }) {
             {menu && (
                 <div
                     className="fixed inset-0 z-[340] flex items-end justify-center bg-black/45 px-3 pt-3"
-                    style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
+                    style={{ paddingBottom: 'max(12px, var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
                     onClick={() => setMenu(null)}
                 >
                     <div

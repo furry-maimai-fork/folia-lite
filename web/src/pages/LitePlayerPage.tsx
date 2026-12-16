@@ -389,7 +389,10 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                         onBackToWall();
                     }}
                     className="lite-ui-zoom lite-chrome-item absolute left-4 z-50 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white/75 backdrop-blur-md transition-colors active:bg-black/50"
-                    style={{ top: 'calc(var(--lite-safe-top, 0px) + 12px)' }}
+                    style={{
+                        top: 'calc(var(--lite-safe-top, 0px) + 12px)',
+                        left: 'calc(var(--lite-safe-left, 0px) + 16px)',
+                    }}
                 >
                     <ChevronLeft size={20} />
                 </button>
@@ -455,7 +458,10 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                     tabIndex={uiHidden ? -1 : 0}
                     onClick={() => setHudActive(true)}
                     className="lite-hud-toggle lite-ui-zoom lite-chrome-item absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/60 backdrop-blur-md transition-colors hover:bg-black/50 hover:text-white active:scale-95"
-                    style={{ top: 'calc(var(--lite-safe-top, 0px) + 12px)' }}
+                    style={{
+                        top: 'calc(var(--lite-safe-top, 0px) + 12px)',
+                        right: 'calc(var(--lite-safe-right, 0px) + 16px)',
+                    }}
                 >
                     <Projector size={18} />
                 </button>
@@ -466,7 +472,13 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
                 </div>
             )}
             {!hudActive && sleepLabel && (
-                <div className="lite-chrome-item pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+88px)] right-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md">
+                <div
+                    className="lite-chrome-item pointer-events-none absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md"
+                    style={{
+                        bottom: 'calc(var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px)) + 88px)',
+                        right: 'calc(var(--lite-safe-right, env(safe-area-inset-right, 0px)) + 16px)',
+                    }}
+                >
                     <Timer size={12} />
                     {sleepLabel}
                 </div>

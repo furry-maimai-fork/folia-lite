@@ -125,7 +125,11 @@ const SettingsSection = ({ title, children }: {
             {open && createPortal(
                 <div
                     className={`lite-overlay fixed inset-0 z-[300] flex items-center justify-center p-3${closing ? ' lite-overlay-out' : ''}`}
-                    style={{ background: 'rgba(0,0,0,.58)', backdropFilter: 'blur(8px)' }}
+                    style={{
+                        background: 'rgba(0,0,0,.58)',
+                        backdropFilter: 'blur(8px)',
+                        padding: 'max(12px, var(--lite-safe-top, env(safe-area-inset-top, 0px))) max(12px, var(--lite-safe-right, env(safe-area-inset-right, 0px))) max(12px, var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px))) max(12px, var(--lite-safe-left, env(safe-area-inset-left, 0px)))',
+                    }}
                     onClick={close}
                 >
                     <div
