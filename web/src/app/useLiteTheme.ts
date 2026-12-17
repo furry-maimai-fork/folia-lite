@@ -12,9 +12,12 @@ import {
 } from '@/services/themeCache';
 import {
     applyStoredAnimationIntensityToDualTheme,
+    isThemeAnimationIntensity,
+    readStoredAnimationIntensity,
     readStoredThemeAutoGenerateEnabled,
     readStoredThemeAutoSwitchEnabled,
     readStoredThemeGenerationSource,
+    saveStoredAnimationIntensity,
     saveStoredLastAppliedThemePointer,
     saveStoredThemeAutoGenerateEnabled,
     saveStoredThemeAutoSwitchEnabled,
@@ -26,6 +29,7 @@ import { setStatusMessage } from '@/stores/useStatusMessageStore';
 import { lt, ltp } from '../i18n/liteT';
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
 import { getPlaybackSongKey } from '@/utils/appPlaybackGuards';
+import type { ThemeAnimationIntensity } from '@/services/themePreferences';
 import type { DualTheme, SongResult, Theme, ThemeMode } from '@/types';
 import {
     aiCloudLookupNative,
@@ -127,13 +131,13 @@ export function useLiteTheme(
     positionMs = 0,
     durationMs = 0,
     /**
-     * 局域网联动（电脑版）下电脑的主题：传进来就强制用它，本机不再生成/挑主题。
-     * 这样两边的强调色、关键词高亮色完全一致，也不会出现「手机生成到一半换了个色」。
+     * 远端主题（控制端接受主题 / 被控端被覆盖）：传进来就强制用它，本机不再生成/挑主题。
+     * 这样两边的强调色、关键词高亮色完全一致，也不会出现「生成到一半换了个色」。
      */
     remoteTheme: DualTheme | null = null,
     /**
-     * 电脑版已连接但还没推主题：先等一会儿，别在本机抢先生成 AI 主题。
-     * 过了等待时间电脑仍没推，再按原来的逻辑本机生成。
+     * 控制端已连接但还没收到主题：先等一会儿，别在本机抢先生成 AI 主题。
+     * 过了等待时间仍没收到，再按原来的逻辑本机生成。
      */
     remoteThemePending = false,
 ) {
@@ -145,6 +149,8 @@ export function useLiteTheme(
     const [autoSwitchEnabled, setAutoSwitchEnabled] = useState(readStoredThemeAutoSwitchEnabled);
     const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(readStoredThemeAutoGenerateEnabled);
     const [generationSource, setGenerationSource] = useState<ThemeGenerationSource>(readStoredThemeGenerationSource);
+    // 动画强度存在 themePreferences 的独立键里（不在 dualTheme 持久化内容中）；这里拿一份响应式副本。
+    const [animationIntensity, setAnimationIntensity] = useState<ThemeAnimationIntensity>(readStoredAnimationIntensity);
     const [songHasCache, setSongHasCache] = useState(false);
     const [cacheCheckedKey, setCacheCheckedKey] = useState<string | null>(null);
     const [generating, setGenerating] = useState(false);
@@ -161,6 +167,7 @@ export function useLiteTheme(
     const persist = useCallback((theme: DualTheme, nextMode: ThemeMode, key?: string | null) => {
         const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(theme));
         setDualTheme(normalized);
+        setAnimationIntensity(normalized.dark.animationIntensity);
         setMode(nextMode);
         setCachedName(normalized.dark.name || '自定义主题');
         try {
@@ -199,6 +206,7 @@ export function useLiteTheme(
                 if (!dual.light || !dual.dark) return;
                 const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(dual));
                 setDualTheme(normalized);
+                setAnimationIntensity(normalized.dark.animationIntensity);
                 setMode(parsed.mode === 'custom' ? 'custom' : 'ai');
                 setCachedName(normalized.dark.name || 'AI 主题');
                 setSongHasCache(true);
@@ -235,6 +243,7 @@ export function useLiteTheme(
                 const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(dual));
                 if (!hasKeywordColors(normalized)) return;
                 setDualTheme(normalized);
+                setAnimationIntensity(normalized.dark.animationIntensity);
                 setMode(parsed.mode === 'custom' ? 'custom' : 'ai');
                 setCachedName(normalized.dark.name || 'AI 主题');
                 setSongHasCache(true);
@@ -450,7 +459,7 @@ export function useLiteTheme(
         return () => window.clearTimeout(timer);
     }, [remoteThemePending, remoteTheme, songKey]);
     // 自动生成：当前歌曲没有可用缓存时才请求；主界面和悬浮窗的请求由原生按 prompt 去重。
-    // 电脑版下主题由电脑给，本机不生成；先等电脑推，等不到再自己生成。
+    // 远端主题由对方给，本机不生成；先等对方推，等不到再自己生成。
     useEffect(() => {
         if (remoteTheme) return;
         if (remoteThemePending && !remoteThemeWaitDone) return;
@@ -464,17 +473,47 @@ export function useLiteTheme(
         void generateTheme(source);
     }, [autoGenerateEnabled, cacheCheckedKey, generateTheme, generating, lyricsText, songHasCache, songKey, remoteTheme, remoteThemePending, remoteThemeWaitDone]);
 
+    /*
+     * 动画强度（calm / normal / chaotic）是 themePreferences 里独立存的一项，被控端样式同步会改它。
+     * 改的时候同时更新 dualTheme 里的强度（本机主题生成/保存时也读同一个键），并广播给其它 WebView，
+     * 这样悬浮窗/锁屏下次收到主题推送时也带着新强度。
+     */
+    const changeAnimationIntensity = useCallback((value: string) => {
+        const next: ThemeAnimationIntensity = isThemeAnimationIntensity(value) ? value : 'normal';
+        if (readStoredAnimationIntensity() === next && animationIntensity === next) return;
+        saveStoredAnimationIntensity(next);
+        setAnimationIntensity(next);
+        const current = dualTheme;
+        if (!current) return;
+        const updated: DualTheme = {
+            light: { ...current.light, animationIntensity: next },
+            dark: { ...current.dark, animationIntensity: next },
+        };
+        setDualTheme(updated);
+        try {
+            const serialized = JSON.stringify({ dual: updated, mode, songKey: songKey ?? null });
+            localStorage.setItem(ACTIVE_THEME_KEY, serialized);
+            nativeThemeRef.current = serialized;
+            writeNativeThemeCache(serialized);
+            pushThemeNative(serialized);
+        } catch {
+            // localStorage 不可用时只保留本次运行内的强度。
+        }
+    }, [animationIntensity, dualTheme, mode, songKey]);
+
     const theme = useMemo<Theme>(() => {
         const base = remoteTheme?.dark ?? dualTheme?.dark ?? DEFAULT_THEME;
         return {
             ...base,
+            // 样式同步里的强度优先于主题自带的旧值；主题生成的动画强度与它同源。
+            animationIntensity,
             fontStyle: lyricsFontStyle,
             fontFamily: lyricsCustomFont?.family ?? base.fontFamily,
             fontFamilyStack: lyricsFontFallbackFamilies.length
                 ? lyricsFontFallbackFamilies
                 : base.fontFamilyStack,
         };
-    }, [dualTheme, remoteTheme, lyricsCustomFont?.family, lyricsFontFallbackFamilies, lyricsFontStyle]);
+    }, [dualTheme, remoteTheme, lyricsCustomFont?.family, lyricsFontFallbackFamilies, lyricsFontStyle, animationIntensity]);
 
     const openEditor = useCallback(() => {
         useThemeQuickEditorStore.getState().setContext({
@@ -526,6 +565,11 @@ export function useLiteTheme(
 
     return {
         theme,
+        /** 不含远端覆盖/跟随的本机主题（被控端宿主代理推送 / 控制端“覆盖被控端”用）。 */
+        localTheme: dualTheme?.dark ?? DEFAULT_THEME,
+        /** 当前生效的动画强度（响应式；被控端/控制端样式同步都改它）。 */
+        animationIntensity,
+        changeAnimationIntensity,
         dualTheme: dualTheme ?? FALLBACK_AI_DUAL_THEME,
         hasTheme: songHasCache,
         mode,

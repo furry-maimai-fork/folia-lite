@@ -32,7 +32,7 @@ export type StaticSettingEntry = {
 };
 
 const PLAYBACK: SettingStep[] = [{ row: '播放与屏幕' }];
-const FOLIA_LINK: SettingStep[] = [{ row: 'Folia 联动' }];
+const FOLIA_LINK: SettingStep[] = [{ row: 'Folia 多端同步' }];
 const REMOTE: SettingStep[] = [{ row: '妙控窗与显示' }];
 const OVERLAY: SettingStep[] = [{ row: '悬浮窗与唤醒' }];
 const PERFORMANCE: SettingStep[] = [{ row: '性能与歌词' }];
@@ -51,7 +51,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'background-type', labelKey: 'options.visualizerBackgroundMode', label: '背景类型', path: [], kind: 'stepper' },
     { id: 'subtitle', labelKey: 'lite.settings.subtitles', label: '字幕设置', path: [], kind: 'modal' },
     { id: 'section-playback', labelKey: 'lite.settings.playbackSection', label: '播放与屏幕', path: [], kind: 'modal' },
-    { id: 'section-folia-link', labelKey: 'lite.link.title', label: 'Folia 联动', path: [], kind: 'modal' },
+    { id: 'section-folia-link', labelKey: 'lite.link.title', label: 'Folia 多端同步', path: [], kind: 'modal' },
     { id: 'section-remote-window', labelKey: 'auto.fe9567beee', label: '妙控窗与显示', path: [], kind: 'modal' },
     { id: 'section-overlay', labelKey: 'auto.192d9f2d9a', label: '悬浮窗与唤醒', path: [], kind: 'modal' },
     { id: 'section-performance', labelKey: 'auto.b0c4b91e68', label: '性能与歌词', path: [], kind: 'modal' },
@@ -63,21 +63,51 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'double-tap-pause', labelKey: 'lite.settings.doubleTap', label: '双击暂停/播放', path: PLAYBACK, kind: 'toggle' },
     { id: 'swipe-to-skip', labelKey: 'lite.settings.swipe', label: '左右滑动切歌', path: PLAYBACK, kind: 'toggle' },
 
-    // ── Folia 联动 ────────────────────────────────────────────────
-    { id: 'folia-link-switch', labelKey: 'lite.link.switch', label: 'Folia 专属遥控器', path: FOLIA_LINK, kind: 'toggle' },
-    { id: 'folia-link-target', labelKey: 'lite.link.target', label: '联动目标', path: FOLIA_LINK, kind: 'choice', gate: 'Folia 专属遥控器', gateKey: 'lite.link.switch' },
-    { id: 'folia-link-network', labelKey: 'lite.link.network', label: '局域网', path: FOLIA_LINK, kind: 'row', gate: 'Folia 专属遥控器', gateKey: 'lite.link.switch' },
-    { id: 'folia-link-scan', labelKey: 'lite.link.scan', label: '扫描', path: FOLIA_LINK, inRow: '局域网', kind: 'button', gate: '局域网', gateKey: 'lite.link.network' },
-    { id: 'folia-link-scan-qr', labelKey: 'lite.link.scanQr', label: '相册扫码', path: FOLIA_LINK, inRow: '局域网', kind: 'button', gate: '局域网', gateKey: 'lite.link.network' },
-    { id: 'folia-link-connected', labelKey: 'lite.link.connected', label: '已连接', path: FOLIA_LINK, kind: 'row', gate: '局域网', gateKey: 'lite.link.network' },
-    { id: 'folia-link-disconnect', labelKey: 'lite.link.disconnect', label: '断开', path: FOLIA_LINK, inRow: '已连接', kind: 'button', gate: '已连接', gateKey: 'lite.link.connected' },
-    { id: 'folia-link-volume', labelKey: 'lite.link.volume', label: 'Folia 音量', path: FOLIA_LINK, kind: 'slider', gate: '已连接', gateKey: 'lite.link.connected' },
-    { id: 'folia-link-mute', labelKey: 'lite.link.mute', label: '静音', path: FOLIA_LINK, inRow: 'Folia 音量', kind: 'button', gate: 'Folia 音量', gateKey: 'lite.link.volume' },
-    { id: 'folia-link-open', labelKey: 'auto.7a68345a03', label: '打开 Folia', path: FOLIA_LINK, kind: 'button', gate: '联动目标', gateKey: 'lite.link.target' },
-    { id: 'folia-link-remote-intensity', labelKey: 'ui.animationIntensity', label: '动画强度', path: FOLIA_LINK, kind: 'button', gate: '联动目标', gateKey: 'lite.link.target' },
-    { id: 'folia-link-smart-beat', labelKey: 'auto.5334113a6b', label: '随拍律动', path: FOLIA_LINK, kind: 'toggle', gate: '联动目标', gateKey: 'lite.link.target' },
-    { id: 'folia-link-beat-strength', labelKey: 'auto.dae713bc7d', label: '轻拍强度', path: FOLIA_LINK, kind: 'slider', gate: '联动目标', gateKey: 'lite.link.target' },
-    { id: 'folia-link-downbeat-strength', labelKey: 'auto.f0335307a0', label: '重拍强度', path: FOLIA_LINK, kind: 'slider', gate: '联动目标', gateKey: 'lite.link.target' },
+    // ── Folia 多端同步（被控端 / 控制端 / KT 版） ──────────────────
+    { id: 'folia-link-switch', labelKey: 'lite.link.switch', label: '启用多端同步', path: FOLIA_LINK, kind: 'toggle' },
+    { id: 'folia-link-target', labelKey: 'lite.link.target', label: '同步角色', path: FOLIA_LINK, kind: 'choice', gate: '启用多端同步', gateKey: 'lite.link.switch' },
+    // 被控端：状态 / 设备名 / 二维码与配对码 / 配对窗 / 客户端 / 权限 / 主题覆盖 / 提示
+    { id: 'lan-host-status', labelKey: 'lite.link.hostStatus', label: '被控端状态', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-device-name', labelKey: 'lite.link.deviceName', label: '设备名称', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-qr', labelKey: 'lite.link.qrTitle', label: '配对二维码', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-code', labelKey: 'lite.link.pairCode', label: '配对码', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-rotate', labelKey: 'lite.link.rotate', label: '刷新', path: FOLIA_LINK, inRow: '配对码', kind: 'button', gate: '配对码', gateKey: 'lite.link.pairCode' },
+    { id: 'lan-host-pair-window', labelKey: 'lite.link.pairWindow', label: '允许新设备配对', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-clients', labelKey: 'lite.link.clients', label: '已配对的控制端', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-clear-pair', labelKey: 'lite.link.clearPair', label: '清空配对', path: FOLIA_LINK, inRow: '已配对的控制端', kind: 'button', gate: '已配对的控制端', gateKey: 'lite.link.clients' },
+    { id: 'lan-host-allow-transport', labelKey: 'lite.link.permTransport', label: '播放控制', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-volume', labelKey: 'lite.link.permVolume', label: '音量', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-queue', labelKey: 'lite.link.permQueue', label: '队列', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-lyrics', labelKey: 'lite.link.permLyrics', label: '歌词回写', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-theme', labelKey: 'lite.link.permTheme', label: '主题覆盖', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-style', labelKey: 'lite.link.permStyle', label: '样式修改', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-allow-pair', labelKey: 'lite.link.permPair', label: '允许新配对', path: FOLIA_LINK, kind: 'toggle', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-theme-override', labelKey: 'lite.link.themeOverride', label: '控制端主题覆盖', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    { id: 'lan-host-restore-theme', labelKey: 'lite.link.restoreTheme', label: '恢复本机主题', path: FOLIA_LINK, inRow: '控制端主题覆盖', kind: 'button', gate: '控制端主题覆盖', gateKey: 'lite.link.themeOverride' },
+    { id: 'lan-host-tips', labelKey: 'lite.link.tips', label: '使用提示', path: FOLIA_LINK, kind: 'row', gate: '被控端', gateKey: 'lite.link.host' },
+    // 控制端：局域网 / 扫描 / 二维码 / 设备 / 配对码 / 连接 / 接受开关 / 权限 / 样式 / 音量 / 回写
+    { id: 'lan-control-network', labelKey: 'lite.link.network', label: '局域网', path: FOLIA_LINK, kind: 'row', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-scan', labelKey: 'lite.link.scan', label: '扫描', path: FOLIA_LINK, inRow: '局域网', kind: 'button', gate: '局域网', gateKey: 'lite.link.network' },
+    { id: 'lan-control-scan-qr', labelKey: 'lite.link.scanQr', label: '从相册选二维码', path: FOLIA_LINK, inRow: '局域网', kind: 'button', gate: '局域网', gateKey: 'lite.link.network' },
+    { id: 'lan-control-devices', labelKey: 'lite.link.devices', label: '发现设备', path: FOLIA_LINK, kind: 'row', gate: '局域网', gateKey: 'lite.link.network' },
+    { id: 'lan-control-pair-code', labelKey: 'lite.link.pairCode', label: '配对码', path: FOLIA_LINK, kind: 'row', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-connect', labelKey: 'lite.link.connect', label: '连接', path: FOLIA_LINK, inRow: '配对码', kind: 'button', gate: '配对码', gateKey: 'lite.link.pairCode' },
+    { id: 'lan-control-connected', labelKey: 'lite.link.connected', label: '已连接', path: FOLIA_LINK, kind: 'row', gate: '配对码', gateKey: 'lite.link.pairCode' },
+    { id: 'lan-control-disconnect', labelKey: 'lite.link.disconnect', label: '断开', path: FOLIA_LINK, inRow: '已连接', kind: 'button', gate: '已连接', gateKey: 'lite.link.connected' },
+    { id: 'lan-control-accept-lyrics', labelKey: 'lite.link.acceptLyrics', label: '接受歌词', path: FOLIA_LINK, kind: 'toggle', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-accept-theme', labelKey: 'lite.link.acceptTheme', label: '接受主题', path: FOLIA_LINK, kind: 'toggle', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-accept-style', labelKey: 'lite.link.acceptStyle', label: '同步两端样式', path: FOLIA_LINK, kind: 'toggle', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-permissions', labelKey: 'lite.link.permissionsTitle', label: '被控端权限', path: FOLIA_LINK, kind: 'row', gate: '控制端', gateKey: 'lite.link.control' },
+    { id: 'lan-control-volume', labelKey: 'lite.link.volume', label: '被控端音量', path: FOLIA_LINK, kind: 'slider', gate: '已连接', gateKey: 'lite.link.connected' },
+    { id: 'lan-control-mute', labelKey: 'lite.link.mute', label: '静音', path: FOLIA_LINK, inRow: '被控端音量', kind: 'button', gate: '被控端音量', gateKey: 'lite.link.volume' },
+    { id: 'lan-control-write-lyrics', labelKey: 'lite.link.writeLyrics', label: '本机歌词同步到被控端', path: FOLIA_LINK, kind: 'button', gate: '接受歌词', gateKey: 'lite.link.acceptLyrics' },
+    { id: 'lan-control-write-theme', labelKey: 'lite.link.writeTheme', label: '用本机主题覆盖被控端', path: FOLIA_LINK, kind: 'button', gate: '接受主题', gateKey: 'lite.link.acceptTheme' },
+    { id: 'lan-control-style-intensity', labelKey: 'ui.animationIntensity', label: '动画强度', path: FOLIA_LINK, kind: 'button', gate: '控制端', gateKey: 'lite.link.control' },
+    // KT 版（同一台手机上的 Folia）：保持原有逻辑
+    { id: 'folia-link-open', labelKey: 'auto.7a68345a03', label: '打开 Folia', path: FOLIA_LINK, kind: 'button', gate: 'KT 版', gateKey: 'lite.link.device' },
+    { id: 'folia-link-smart-beat', labelKey: 'auto.5334113a6b', label: '随拍律动', path: FOLIA_LINK, kind: 'toggle', gate: 'KT 版', gateKey: 'lite.link.device' },
+    { id: 'folia-link-beat-strength', labelKey: 'auto.dae713bc7d', label: '轻拍强度', path: FOLIA_LINK, kind: 'slider', gate: 'KT 版', gateKey: 'lite.link.device' },
+    { id: 'folia-link-downbeat-strength', labelKey: 'auto.f0335307a0', label: '重拍强度', path: FOLIA_LINK, kind: 'slider', gate: 'KT 版', gateKey: 'lite.link.device' },
 
     // ── 妙控窗与显示 ──────────────────────────────────────────────
     { id: 'remote-window', labelKey: 'auto.4acf1a0a47', label: '妙控窗', path: REMOTE, kind: 'toggle' },

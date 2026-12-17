@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ListMusic, Shuffle } from 'lucide-react';
 import type { LiteModel } from '../app/useLiteModel';
 import { selectQueueItem, shuffleFoliaQueue } from '../bridge';
+import { isLanControlLinked } from '../app/lanSync';
 
 import { lt } from '../i18n/liteT';
 // src/panel/LiteQueueTab.tsx
@@ -9,8 +10,9 @@ import { lt } from '../i18n/liteT';
 // 专属遥控器模式下，队列由 Folia 的真实队列提供，「打乱」也直接下发给它。
 export default function LiteQueueTab({ model }: { model: LiteModel }) {
     const entries = model.state.queue?.entries ?? [];
-    // 专属遥控器（本机 Folia）和局域网联动（电脑）都有「真实队列」，都能直接下发给对方打乱。
-    const exclusive = model.state.folia?.exclusive === true || model.state.lan?.connected === true;
+    // 专属遥控器（本机 Folia）和控制端（连接被控端）都有「真实队列」，都能直接下发给对方打乱。
+    // 被控端模式下本机就是数据源，不能被旧的「外部源」逻辑接管。
+    const exclusive = model.state.folia?.exclusive === true || isLanControlLinked(model.state.lan);
     // 打乱是跨进程动作，队列要几百毫秒才回来：这段时间里把按钮按住，
     // 免得连点几次把队列打乱三遍。
     const [shuffling, setShuffling] = useState(false);
@@ -40,7 +42,7 @@ export default function LiteQueueTab({ model }: { model: LiteModel }) {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
                 {entries.map((entry, index) => {
-                    // 当前曲：局域网联动的队列按 cursor 认（key 是电脑队列里的绝对位置，
+                    // 当前曲：控制端拿到的被控端队列按 cursor 认（key 是被控端队列里的绝对位置，
                     // 和本地 Track 的 key 不是一回事）；本机 Folia 队列仍按 key 认。
                     const active = entry.key === model.song?.id
                         || index === (model.state.queue?.cursor ?? -1);

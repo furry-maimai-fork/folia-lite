@@ -215,28 +215,25 @@ object StateJson {
     }
 
     /**
-     * 局域网联动状态。
+     * 多端同步状态（SYNC_V2_SPEC 5.4）：直接复用 LanLink.statusJson()，字段与设置页/lanStatus 同形。
      *
-     * `target` 是用户选的「哪块板」：`device` 用本机的 Folia（原来的妙控窗），`lan` 用同一 Wi-Fi
-     * 上的桌面版。扫描结果（`peers`）只在设置页用，条数不会多。
+     * target/role = host（被控端）/ control（控制端）/ device（本机 KT 版）；
+     * host 仍是当前连接被控端 IP；peers 带 id/name/platform/paired；
+     * permissions/capabilities/accept/styles/styleRev/themeRev/volume/muted 都是远程状态缓存；
+     * hostService 是本机被控端服务摘要（运行/端口/配对窗/在线控制端数/权限/主题覆盖）。
+     * 旧字段（enabled/target/connected/scanning/host/port/name/error/styles/volume/muted/peers）全部保留。
      */
-    private fun lanJson(): JSONObject = JSONObject().apply {
-        put("enabled", Prefs.foliaLinkEnabled)
-        put("target", Prefs.lanTarget)
-        put("connected", com.folialite.lan.LanLink.connected)
-        put("scanning", com.folialite.lan.LanLink.scanning)
-        put("host", Prefs.lanHost ?: "")
-        put("port", Prefs.lanPort)
-        put("name", Prefs.lanName ?: "")
-        put("error", com.folialite.lan.LanLink.error ?: "")
-        // 电脑上的歌词样式/背景（含当前选中项），联动设置里的「电脑样式」直接用它。
-        put("styles", com.folialite.lan.LanLink.stylesJson() ?: JSONObject.NULL)
-        put("volume", com.folialite.lan.LanLink.volume().toDouble())
-        put("muted", com.folialite.lan.LanLink.muted())
-        put("peers", JSONArray().apply {
-            com.folialite.lan.LanLink.peers.forEach { peer ->
-                put(JSONObject().put("host", peer.host).put("port", peer.port).put("name", peer.name))
-            }
-        })
+    private fun lanJson(): JSONObject = try {
+        JSONObject(com.folialite.lan.LanLink.statusJson())
+    } catch (_: Exception) {
+        JSONObject().apply {
+            put("enabled", Prefs.foliaLinkEnabled)
+            put("target", Prefs.lanTarget)
+            put("role", Prefs.lanTarget)
+            put("connected", false)
+            put("scanning", false)
+            put("error", "")
+            put("peers", JSONArray())
+        }
     }
 }

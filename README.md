@@ -26,7 +26,7 @@ Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易
 - **锁屏可视化**：支持在锁屏界面独立渲染歌词舞台（可在设置中按需启闭）。
 - **歌词匹配与过滤**：内置手动搜索与逐字/翻译歌词预览，支持时间轴偏移调整、内置歌词过滤规则及前奏留白控制。AI 搜歌词在开启时和已启用用户首次启动时提示仅推荐视频平台，其他平台只会徒增费用的消耗。
 - **歌词 API（需要 root）**：发送歌词给 Lyricon、发送给 SuperLyric、接收 Lyricon、接收 SuperLyric、接收 LyricInfo。
-- **Folia 多端联动**：支持连接同局域网内的 PC 端 Folia（依赖对应版本的 `folia-link` 模组），实现跨端状态同步与远程样式控制。
+- **Folia 多端同步（配合 `folia-link` 0.3.0+）**：电脑和手机都能当被控端或控制端，1 个被控端可同时连接多个控制端，电脑↔电脑、电脑↔手机、手机↔手机都能互控。支持局域网搜索、选择二维码图片（相册 / 粘贴）与 6 位码配对；被控端 7 项权限可单独开关；接受歌词 / 接受主题 / 同步两端样式，同步开启时任一端修改都会同步；Android 样式参数由原生 `StyleSync` 管理，悬浮窗、妙控窗、主界面任一页面修改都会同步；电脑控制端进入 Folia 舞台可显示手机歌词。
 - **自定义与多语言**：支持横竖屏自适应布局、HUD 镜像投影、睡眠定时及全量模式切换；内置简体中文、简体喵文、繁體中文、English、Bahasa Indonesia、Tiếng Việt（喵文只覆盖 Lite 文案，原版组件文案跟随简体中文）。
 
 <p align="center">
@@ -74,7 +74,7 @@ folia.keyPassword=...
 应用内更新检测默认读取当前仓库的公开 GitHub Releases。若部署于私有仓库，可在构建时通过 Gradle 参数指定外部更新源：
 
 - `-PupdateRepo=owner/repo`：指定公开的 Release 仓库
-- `-PupdateManifestUrl=https://example.com/update.json`：指定公开版本清单（格式为 `{"version": "2.2.3", "url": "..."}`）
+- `-PupdateManifestUrl=https://example.com/update.json`：指定公开版本清单（格式为 `{"version": "2.3.0", "url": "..."}`）
 ## 目录结构
 
 ```

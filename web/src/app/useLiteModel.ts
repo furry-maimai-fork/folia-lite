@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLiteTheme } from './useLiteTheme';
+import { useLiteTheme, type LiteThemeController } from './useLiteTheme';
 import { useLiteSegmentation } from './useLiteSegmentation';
+import { useLanSync } from './useLanSync';
+import { flatLanThemeToDual, isLanControlLinked, resolveLanAccept, resolveLanRole } from './lanSync';
 import { useMotionValue, type MotionValue } from 'framer-motion';
 import { PlayerState, type Line, type LyricData, type SongResult, type Theme } from '@/types';
 import { findLatestActiveLineIndex } from '@/utils/appPlaybackHelpers';
@@ -52,6 +54,8 @@ export type LiteModel = {
     lyricTime: MotionValue<number>;
     duration: number;
     theme: Theme;
+    /** 主题控制器（远端主题来源、本机主题快照、动画强度写入都靠它）。 */
+    themeController: LiteThemeController;
     coverUrl: string | null;
     title: string;
     artist: string;
@@ -105,26 +109,17 @@ export function toFoliaLyric(native: NativeLyricData | null, title: string, arti
 }
 
 /**
- * 局域网联动状态：目标、连没连上、扫到几台电脑。设置页靠它刷新，
- * 所以必须进比较，否则扫描结果要等用户手动关掉设置页再打开才看得见。
+ * 多端同步状态：角色、连接、权限、接受开关、样式目录、被控端服务、已配对客户端……
+ * 这一坨没有封面/队列那种大字段，整体比 JSON 就够；任何一项变了设置页和同步 hook 都要看到。
  */
 const sameLan = (x: StateData['lan'], y: StateData['lan']): boolean => {
     if (x === y) return true;
     if (!x || !y) return false;
-    const left = x.peers ?? [];
-    const right = y.peers ?? [];
-    return x.target === y.target
-        && x.connected === y.connected
-        && x.scanning === y.scanning
-        && x.host === y.host
-        && x.port === y.port
-        && x.name === y.name
-        && x.error === y.error
-        && JSON.stringify(x.styles ?? null) === JSON.stringify(y.styles ?? null)
-        && (x.volume ?? 0) === (y.volume ?? 0)
-        && Boolean(x.muted) === Boolean(y.muted)
-        && left.length === right.length
-        && left.every((peer, index) => peer.host === right[index]?.host && peer.port === right[index]?.port);
+    try {
+        return JSON.stringify(x) === JSON.stringify(y);
+    } catch {
+        return false;
+    }
 };
 
 /** 除了播放位置以外，会让界面重画的那几项。位置每 700ms 都在变，但它只喂时钟，不进 React。 */
@@ -312,15 +307,17 @@ export function useLiteModel(): LiteModel {
         // 每 700ms 把它序列化、解析一遍，就是之前发烫和操作慢半拍的来源。
         const previousState = stateRef.current;
         let next = readState(false);
-        // 「队列由对方提供」有两种：本机的 Folia（专属遥控器）和同一 Wi-Fi 上的电脑（局域网联动）。
+        // 「队列由对方提供」有两种：本机的 Folia（专属遥控器）和同一 Wi-Fi 上的被控端（控制端模式）。
+        // 被控端模式下本机就是数据源，绝不能被旧的「外部源」逻辑接管。
         // 两者的队列都在完整状态里，靠 foliaRev 判断要不要重拉；轻量轮询只带版本号。
         const exclusiveLocal = next.folia?.exclusive ?? false;
-        const lanLinked = next.lan?.connected ?? false;
-        const linked = exclusiveLocal || lanLinked;
+        const lanControlLinked = isLanControlLinked(next.lan);
+        const linked = exclusiveLocal || lanControlLinked;
+        const previousLanLinked = previousState ? isLanControlLinked(previousState.lan) : false;
         const canReuseQueue = Boolean(
             previousState
             && linked
-            && (previousState.folia?.exclusive || previousState.lan?.connected)
+            && (previousState.folia?.exclusive || previousLanLinked)
             && previousState.queue
             && next.foliaRev === previousState.foliaRev,
         );
@@ -439,26 +436,30 @@ export function useLiteModel(): LiteModel {
         [lines],
     );
     /*
-     * 电脑版：主题直接套用电脑那份（强调色 + 关键词高亮色），本机不再生成。
-     * 只要求至少有一个颜色，避免模组没给全时把界面刷白。
+     * 远端主题：
+     *   · 控制端且「接受主题」：跟随被控端当前主题（state.lanTheme；被控端有控制端覆盖时它已是覆盖后的有效主题）；
+     *   · 被控端且控制端推了主题覆盖：用覆盖主题（hostService.themeOverride）显示覆盖层，直到恢复本机主题；
+     *   · 其它情况（KT / 正常模式 / 未接受）一律 null，走本机主题与 AI 逻辑。
+     * 只要求至少有一个颜色，避免对方没给全时把界面刷白。
      */
+    const lan = state.lan;
+    const lanRole = resolveLanRole(lan);
+    const lanAccept = resolveLanAccept(lan);
+    const hostThemeOverride = lanRole === 'host' ? (lan?.hostService?.themeOverride ?? null) : null;
+    const controlThemeTheme = lanRole === 'control' && lan?.connected && lanAccept.theme ? state.lanTheme : null;
+    const remoteThemeSource = hostThemeOverride ?? controlThemeTheme ?? null;
+    const remoteThemeSourceKey = JSON.stringify(remoteThemeSource ?? null);
     const remoteTheme = useMemo(() => {
-        const remote = state.lanTheme;
-        if (!remote) return null;
-        if (!remote.accentColor && !remote.primaryColor) return null;
-        const dark = {
-            name: remote.name || '电脑主题',
-            backgroundColor: remote.backgroundColor || '#0b0b10',
-            primaryColor: remote.primaryColor || '#f5f5f7',
-            secondaryColor: remote.secondaryColor || 'rgba(255,255,255,0.62)',
-            accentColor: remote.accentColor || '#8b7bff',
-            wordColors: Array.isArray(remote.wordColors) ? remote.wordColors : [],
-            fontStyle: 'sans',
-            isDaylight: false,
-            animationIntensity: 'normal',
-        } as Theme;
-        return { dark, light: { ...dark, isDaylight: true } };
-    }, [state.lanTheme]);
+        if (!remoteThemeSource) return null;
+        return flatLanThemeToDual(remoteThemeSource, lt('link.remoteThemeName', '被控端主题'));
+        // remoteThemeSourceKey 就是远端主题内容的稳定指纹，避免每次轮询都生成新的 DualTheme。
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [remoteThemeSourceKey]);
+    // 控制端已连上且接受主题、但被控端还没推主题：先等约 6 秒，别急着在本机抢先生成 AI 主题。
+    const remoteThemePending = lanRole === 'control'
+        && Boolean(lan?.connected)
+        && lanAccept.theme
+        && !remoteTheme;
 
     const themeController = useLiteTheme(
         song,
@@ -466,10 +467,21 @@ export function useLiteModel(): LiteModel {
         themeLyricsText,
         state.positionMs,
         song?.durationMs ?? 0,
-        // 局域网只拿电脑的歌词；主题/高亮仍按本机设置和原有 AI 逻辑走。
-        null,
-        false,
+        remoteTheme,
+        remoteThemePending,
     );
+
+    /*
+     * 多端同步副作用（在 useLiteModel 里接一次，所有显示歌词的 WebView 都能跟随/恢复样式）：
+     *   · 控制端：接受样式时快照/应用/回传/回弹；
+     *   · 被控端：Web 宿主代理推送样式+主题、轮询并应用控制端命令（只在主界面启用，避免多 WebView 抢队列）。
+     */
+    useLanSync({
+        lan: state.lan,
+        animationIntensity: themeController.animationIntensity,
+        changeAnimationIntensity: themeController.changeAnimationIntensity,
+        localTheme: themeController.localTheme,
+    });
 
     return {
         state,

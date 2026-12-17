@@ -253,6 +253,7 @@ class LockScreenActivity : AppCompatActivity() {
                 null,
             )
         }
+        runCatching { com.folialite.lan.StyleSync.broadcastPull() }
     }
 
     private fun maybeFinishIfUnlocked() {

@@ -26,6 +26,8 @@ import com.folialite.SpectrumStore
 import com.folialite.StateJson
 import com.folialite.UpdateChecker
 import com.folialite.VideoStore
+import com.folialite.lan.LanHost
+import com.folialite.lan.LanLink
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import com.folialite.media.PlaybackQueue
@@ -74,6 +76,39 @@ class GeckoNativeBridge(private val context: Context) {
                     when (args.optString(0)) {
                         "offset" -> Prefs.lyricOffsetMs = args.optInt(1)
                         "keepScreenOn" -> setKeepScreenOn(args.optBoolean(1))
+                        "smart_beat" -> {
+                            Prefs.smartBeatEnabled = args.optBoolean(1)
+                            com.folialite.media.BeatClock.setEnabled(Prefs.smartBeatEnabled)
+                            com.folialite.media.BeatClock.onMediaStateChanged(context)
+                        }
+                        "beat_strength" -> Prefs.beatStrength = args.optDouble(1, Prefs.beatStrength.toDouble()).toFloat()
+                        "downbeat_strength" -> Prefs.downbeatStrength = args.optDouble(1, Prefs.downbeatStrength.toDouble()).toFloat()
+                        "folia_link" -> {
+                            val enabled = args.optBoolean(1)
+                            Prefs.foliaLinkEnabled = enabled
+                            com.folialite.media.FoliaClient.invalidateStatus()
+                            com.folialite.media.FoliaClient.syncObserver(context, enabled)
+                            LanLink.refresh()
+                        }
+                        "lan_enabled" -> {
+                            Prefs.lanEnabled = args.optBoolean(1)
+                            LanLink.restart()
+                        }
+                        "lan_target" -> {
+                            Prefs.lanTarget = args.optString(1)
+                            LanLink.refresh()
+                        }
+                        "lan_accept_lyrics" -> LanLink.setAcceptLyrics(args.optBoolean(1))
+                        "lan_accept_theme" -> LanLink.setAcceptTheme(args.optBoolean(1))
+                        "lan_accept_style" -> LanLink.setAcceptStyle(args.optBoolean(1))
+                        "lan_allow_transport" -> Prefs.lanAllowTransport = args.optBoolean(1)
+                        "lan_allow_volume" -> Prefs.lanAllowVolume = args.optBoolean(1)
+                        "lan_allow_queue" -> Prefs.lanAllowQueue = args.optBoolean(1)
+                        "lan_allow_lyrics" -> Prefs.lanAllowLyrics = args.optBoolean(1)
+                        "lan_allow_theme" -> Prefs.lanAllowTheme = args.optBoolean(1)
+                        "lan_allow_style" -> Prefs.lanAllowStyle = args.optBoolean(1)
+                        "lan_allow_pair" -> Prefs.lanAllowPair = args.optBoolean(1)
+                        "lan_device_name" -> Prefs.lanDeviceName = args.optString(1)
                     }
                     ""
                 }
@@ -272,6 +307,102 @@ class GeckoNativeBridge(private val context: Context) {
                     com.folialite.remote.RemoteWindowService.refreshOrientation(context)
                     ""
                 }
+                /* ---------------------------------------------------------- 多端同步（与 NativeBridge 对齐） */
+                "lanScan" -> {
+                    LanLink.scan()
+                    LanLink.statusJson()
+                }
+                "lanConnect" -> {
+                    val code = args.optString(0)
+                    Thread {
+                        val message = LanLink.connect(code)
+                        LanLink.reportError(message)
+                    }.start()
+                    ""
+                }
+                "lanDisconnect" -> {
+                    LanLink.disconnect()
+                    LanLink.statusJson()
+                }
+                "lanStatus" -> LanLink.statusJson()
+                "scanQrImage" -> {
+                    (context as? GeckoWebUiActivity)?.pickQrImage()
+                    ""
+                }
+                "lanSelectPeer" -> LanLink.selectPeer(args.optString(0))
+                "lanSetStyle" -> {
+                    LanLink.setStyle(args.optString(0))
+                    ""
+                }
+                "lanSetBackground" -> {
+                    LanLink.setBackground(args.optString(0))
+                    ""
+                }
+                "lanSetIntensity" -> {
+                    LanLink.setIntensity(args.optString(0))
+                    ""
+                }
+                "lanSetTuning" -> {
+                    LanLink.setTuning(args.optString(0), args.optString(1))
+                    ""
+                }
+                "lanResetStyle" -> {
+                    LanLink.resetStyle()
+                    ""
+                }
+                "lanSetVolume" -> {
+                    LanLink.setVolume(args.optDouble(0, 0.0).toFloat())
+                    ""
+                }
+                "lanSetMuted" -> {
+                    LanLink.setMuted(args.optBoolean(0))
+                    ""
+                }
+                "lanHostStatus" -> LanHost.statusJson()
+                "lanHostPairWindow" -> {
+                    LanHost.setPairWindow(args.optBoolean(0))
+                    ""
+                }
+                "lanHostRotate" -> {
+                    LanHost.rotateCode()
+                    ""
+                }
+                "lanHostRevokeAll" -> {
+                    LanHost.revokeAll()
+                    ""
+                }
+                "lanHostRevokeClient" -> {
+                    LanHost.revokeClient(args.optString(0))
+                    ""
+                }
+                "lanHostClearThemeOverride" -> {
+                    LanHost.clearThemeOverride()
+                    ""
+                }
+                "lanHostPush" -> {
+                    LanHost.push(args.optString(0))
+                    ""
+                }
+                "lanHostCommands" -> LanHost.commandsSince(args.optInt(0))
+                "lanHostAck" -> {
+                    LanHost.ack(args.optInt(0))
+                    ""
+                }
+                "lanApplyStyle" -> {
+                    LanLink.applyStyle(args.optString(0))
+                    ""
+                }
+                "lanPushTheme" -> {
+                    LanLink.pushTheme(args.optString(0))
+                    ""
+                }
+                "lanPushLyrics" -> LanLink.pushLyrics()
+                /* 原生 StyleSync（task-10）：Gecko 没有 evaluateJavascript 广播，页面靠 styleSyncHello 轮询兜底。 */
+                "styleSyncHello" -> com.folialite.lan.StyleSync.helloJson()
+                "styleSyncReport" -> {
+                    com.folialite.lan.StyleSync.onLocalReport(args.optString(0))
+                    ""
+                }
                 "setAiLyricMatch" -> {
                     Prefs.aiLyricMatchEnabled = args.optBoolean(0)
                     Prefs.aiLyricPackages = args.optString(1)
@@ -370,6 +501,11 @@ class GeckoNativeBridge(private val context: Context) {
                 "themeCache" -> Prefs.activeThemeJson.orEmpty()
                 "setThemeCache" -> {
                     Prefs.activeThemeJson = args.optString(0)
+                    com.folialite.lan.StyleSync.onLocalThemeSerialized(args.optString(0))
+                    ""
+                }
+                "pushTheme" -> {
+                    com.folialite.ThemePush.push(context, args.optString(0))
                     ""
                 }
                 "cappellaAssets" -> CappellaStore.list(context, args.optString(0)).toString()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlignJustify, Captions, Check, ChevronRight, Languages, Projector, RotateCcw, Search, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanScan, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -61,10 +61,15 @@ import { openLiteLyricFilter } from './LiteLyricFilterHost';
 import SceneRow from '@/components/scenes/settings/SceneRow';
 import SceneWindow from '@/components/scenes/settings/SceneWindow';
 import { LiteCollapse } from './LiteCollapse';
+import LanHostSection from './LanHostSection';
+import LiteCheckRow from './LiteCheckRow';
+import { useOptimisticSetting } from '../app/useOptimisticSetting';
+import { flatThemeFromLocal, lanPlatformLabel, resolveLanAccept, resolveLanPermissions, resolveLanRole } from '../app/lanSync';
 import { openSetting, searchSettings, type LiteSettingEntry } from './liteSettingsIndex';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
 
 import { lt, ltp } from '../i18n/liteT';
+import { localizeLanError } from '../i18n/lanErrorI18n';
 import { setStatusMessage } from '@/stores/useStatusMessageStore';
 // src/panel/LiteSettingsTab.tsx
 // 面板的「设置」页：字幕设置、HUD 投影、歌词样式、动画参数、背景与背景参数、帧率限制、常亮和歌词字号。
@@ -208,15 +213,37 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const currentLanguageLabel = t(`lite.language.${languageKeyByCode[i18n.language] ?? 'en'}`);
     const [backgroundParamsOpen, setBackgroundParamsOpen] = useState(false);
     const [keepAwake, setKeepAwake] = useState(model.state.keepScreenOn);
-    const [foliaLink, setFoliaLinkState] = useState(Boolean(model.state.folia?.switchOn));
     /*
-     * 局域网联动（电脑版）：目标、扫描结果、配对码都是原生状态的一部分，这里只留一个受控输入框。
-     * 扫描是后台跑的，界面靠 state().lan 刷新——所以不要自己另存一份「找到了几台」。
+     * 多端同步（v2）：角色（被控端 / 控制端 / KT 版）、扫描结果、权限、接受开关、配对码都来自 state().lan。
+     * 被控端的二维码 / 6 位码 / 客户端由 LanHostSection 在配对区打开时单独轮询 lanHostStatus；
+     * 扫描是后台跑的，界面靠 state().lan 刷新——不要自己另存一份「找到了几台」。
+     *
+     * 可改的设置统一走 useOptimisticSetting：点击即回显，原生回读确认；在途旧轮询不弹回；超时回滚并短提示。
      */
     const lan = model.state.lan;
-    const lanConnected = Boolean(lan?.connected);
-    const peers = lan?.peers ?? [];
-    const [lanTarget, setLanTarget] = useState<'device' | 'lan'>(lan?.target === 'lan' ? 'lan' : 'device');
+    const lanRoleConfirmed = resolveLanRole(lan);
+    const lanTarget = lanRoleConfirmed === 'host' ? 'host' : lanRoleConfirmed === 'control' ? 'control' : 'device';
+    const lanConnected = lanTarget === 'control' && Boolean(lan?.connected);
+    const peers: LanPeer[] = lan?.peers ?? [];
+    // 旧原生没有 lanHostStatus（= 没有 v2 被控端 / 接受开关 / 设备名）：对应开关禁用，保留旧 target='lan' 路径。
+    const hostSupported = hasLanHostBridge();
+    const notifyNotApplied = (text: string) => setStatusMessage({ type: 'error', text });
+
+    // 总开关：新原生里 folia.switchOn 与 lan.enabled 同源；旧原生两者都有或只有 folia.switchOn，依次兜底。
+    const confirmedSwitch = typeof lan?.enabled === 'boolean' ? lan.enabled : Boolean(model.state.folia?.switchOn);
+    const switchOpt = useOptimisticSetting(confirmedSwitch, {
+        timeoutMs: 2600,
+        onTimeout: () => { notifyNotApplied(lt('link.notApplied', '设置没有生效，已恢复原值')); model.refresh(); },
+    });
+    const foliaLink = switchOpt.value;
+
+    // 角色（Segmented）：点选后先切到目标角色；原生回读角色后确认；超时回到原角色并提示。
+    const targetOpt = useOptimisticSetting(lanTarget, {
+        timeoutMs: 4200,
+        onTimeout: () => { notifyNotApplied(lt('link.roleNotApplied', '角色没有切换成功，已恢复')); model.refresh(); },
+    });
+    const roleTarget = targetOpt.value;
+
     const [lanCode, setLanCode] = useState('');
     const [lanVolumeDraft, setLanVolumeDraft] = useState(0.6);
     const lanVolumeTouchedAt = useRef(0);
@@ -224,18 +251,71 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     useEffect(() => {
         if (Date.now() - lanVolumeTouchedAt.current > 1200) setLanVolumeDraft(lan?.volume ?? 0.6);
     }, [lan?.volume]);
-    useEffect(() => () => {
-        if (lanVolumeTimer.current !== null) window.clearTimeout(lanVolumeTimer.current);
-    }, []);
-    useEffect(() => {
-        setLanTarget(lan?.target === 'lan' ? 'lan' : 'device');
-    }, [lan?.target]);
+
+    // 控制端：接受开关（默认歌词开 / 主题开 / 样式关）。旧原生不支持这三项，禁用并保留默认值。
+    const confirmedAccept = resolveLanAccept(lan);
+    const acceptTimeout = () => notifyNotApplied(lt('link.notApplied', '设置没有生效，已恢复原值'));
+    const acceptLyricsOpt = useOptimisticSetting(confirmedAccept.lyrics, { timeoutMs: 2600, onTimeout: acceptTimeout });
+    const acceptThemeOpt = useOptimisticSetting(confirmedAccept.theme, { timeoutMs: 2600, onTimeout: acceptTimeout });
+    const acceptStyleOpt = useOptimisticSetting(confirmedAccept.style, { timeoutMs: 2600, onTimeout: acceptTimeout });
+    const acceptDraft: LanAccept = {
+        lyrics: acceptLyricsOpt.value,
+        theme: acceptThemeOpt.value,
+        style: acceptStyleOpt.value,
+    };
+    const updateAccept = (key: keyof LanAccept, value: boolean) => {
+        if (!hostSupported) return;
+        const opt = key === 'lyrics' ? acceptLyricsOpt : key === 'theme' ? acceptThemeOpt : acceptStyleOpt;
+        opt.set(value);
+        setPref(`lan_accept_${key}`, value);
+    };
+
+    // 控制端：被控端当前权限（旧原生缺 permissions 时按全开兜底）。
+    const controlPermissions = resolveLanPermissions(lan);
+    const allowTransport = controlPermissions?.allowTransport !== false;
+    const allowVolume = controlPermissions?.allowVolume !== false;
+    const allowQueue = controlPermissions?.allowQueue !== false;
+    const allowLyrics = controlPermissions?.allowLyrics !== false;
+    const allowTheme = controlPermissions?.allowTheme !== false;
+    const allowStyle = controlPermissions?.allowStyle !== false;
+    const allowPair = controlPermissions?.allowPair !== false;
+
+    // 选中的设备：v2 用 selectedPeerId（乐观选中）；旧原生没有 id / 选择，回到「第一台」的旧行为。
+    const hasPeerIds = peers.some(peer => Boolean(peer.id));
+    const peerOpt = useOptimisticSetting(hostSupported ? (lan?.selectedPeerId ?? '') : '', {
+        timeoutMs: 2400,
+        onTimeout: () => { notifyNotApplied(lt('link.peerSelectFailed', '设备没有选中，已恢复')); model.refresh(); },
+    });
+    const selectedPeerId = hasPeerIds ? peerOpt.value : '';
+    const selectedPeer = useMemo<LanPeer | null>(() => {
+        if (!peers.length) return null;
+        if (hasPeerIds) return peers.find(peer => Boolean(peer.id) && peer.id === selectedPeerId) ?? null;
+        return peers[0];
+    }, [peers, hasPeerIds, selectedPeerId]);
+
+    // 连接中 / 回写 / 主题覆盖：不是持久设置项，用 pending + 超时收尾，失败/断开/切角色/关总开关时清掉。
+    const [connectPending, setConnectPending] = useState(false);
+    const connectTimerRef = useRef<number | null>(null);
+    const connectErrorBaselineRef = useRef('');
+    const [lyricsPushPending, setLyricsPushPending] = useState(false);
+    const [themePushPending, setThemePushPending] = useState(false);
+    const [themeOverrideLocal, setThemeOverrideLocal] = useState(false);
+    const writebackTokenRef = useRef(0);
+    const themePushTimerRef = useRef<number | null>(null);
+    const themePushTargetRef = useRef<LanTheme | null>(null);
+    const themePushErrorBaselineRef = useRef('');
+    const lastThemeOverrideRef = useRef<LanTheme | null>(null);
+    const lanErrorRef = useRef(lan?.error ?? '');
+    lanErrorRef.current = lan?.error ?? '';
+    const lanThemeRef = useRef(model.state.lanTheme);
+    lanThemeRef.current = model.state.lanTheme;
     /*
-     * 电脑样式的参数（动画参数）：拖动时只改本地草稿，松手才发给电脑。
+     * 被控端样式的参数（动画参数）：拖动时只改本地草稿，松手才发给被控端。
      *
-     * 以前滑杆每动一像素就发一条 tuning，电脑改完再广播回来，界面又按回传值重画，
+     * 以前滑杆每动一像素就发一条 tuning，对方改完再广播回来，界面又按回传值重画，
      * 两边互相打架，滑杆就「拖不动」。现在拖动期间只更新草稿（面板立刻跟手），
      * 松手（pointerup / keyup）才把攒下的这几次改动一次发出去；回传值对上了就把草稿清掉。
+     * 没有 allowStyle 权限时只读：不改草稿、不发命令。
      */
     const [lanTuningDraft, setLanTuningDraft] = useState<Record<string, number | boolean | string>>({});
     const lanTuningPending = useRef<Record<string, number | boolean | string>>({});
@@ -251,16 +331,17 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         });
     }, [lan?.styles?.tuningValues]);
     useEffect(() => {
-        // 换样式/断开电脑：草稿作废，免得把上一种样式的参数带到新样式上。
+        // 换样式/断开/切角色/失去样式权限：草稿作废，免得把上一种样式的参数带到新样式上或越权发送。
         setLanTuningDraft({});
         lanTuningPending.current = {};
         setLanTuningDirty(false);
-    }, [lan?.styles?.mode, lanConnected]);
+    }, [lan?.styles?.mode, lanConnected, roleTarget, allowStyle]);
     const flushLanTuning = () => {
         const pending = lanTuningPending.current;
         lanTuningPending.current = {};
         setLanTuningDirty(false);
         if (Object.keys(pending).length === 0) return;
+        if (roleTarget !== 'control' || !lanConnected || !allowStyle) return;
         const mode = (lan?.styles?.mode ?? '') as string;
         if (!mode) return;
         setLanTuning(mode, pending);
@@ -278,7 +359,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             document.removeEventListener('keyup', flush, true);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [lanTuningDirty, lan?.styles?.mode]);
+    }, [lanTuningDirty, lan?.styles?.mode, roleTarget, lanConnected, allowStyle]);
     useEffect(() => {
         // 收起参数面板时把没发出去的改动补发一次。
         if (!remoteStyleParamsOpen) flushLanTuning();
@@ -318,10 +399,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const lanHint = (() => {
         if (lanConnected) return t('lite.link.connectedHint');
         if (lan?.scanning) return t('lite.link.scanningHint');
-        if (lan?.error) return lan.error;
-        if (peers.length > 0) return t('lite.link.peersFound', { count: peers.length, hosts: peers.map(peer => peer.host).join(', ') });
+        if (lan?.error) return localizeLanError(lan.error);
+        if (peers.length > 0) return t('lite.link.peersFound', { count: peers.length });
         return t('lite.link.scanHint');
     })();
+    const lanTargetHint = roleTarget === 'host'
+        ? t('lite.link.targetHostHint')
+        : roleTarget === 'control'
+            ? t('lite.link.targetControlHint')
+            : t('lite.link.deviceHint');
     useEffect(() => {
         if (!foliaLink) return;
         // 动感是联动的一部分，打开联动就自动打开；不额外要求用户再找一个开关。
@@ -517,7 +603,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
     // 原生每次轮询会把它读回来；本地先翻转，开关不等 700ms。
     useEffect(() => setKeepAwake(model.state.keepScreenOn), [model.state.keepScreenOn]);
-    useEffect(() => setFoliaLinkState(Boolean(model.state.folia?.switchOn)), [model.state.folia?.switchOn]);
     useEffect(() => {
         setShowSystemBars(Boolean(model.state.systemBarsAlwaysVisible));
     }, [model.state.systemBarsAlwaysVisible]);
@@ -947,10 +1032,11 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     };
 
     /*
-     * 电脑版：把「设置」页最上面这套外观行直接当成电脑的控制面板——数据换成电脑的，
-     * 选/步进/动画强度/更多设置全部发命令回去。UI 一行都不另画，和本地样式完全同一套组件。
+     * 控制端：把「被控端样式」这套外观行直接当成被控端的控制面板——数据换成被控端的，
+     * 选/步进/动画强度/更多设置全部发命令回去。UI 沿用本地样式同一套组件；
+     * 没有 allowStyle 权限时整块只读（不打开选择器、不发命令），本机样式也不跟着变。
      */
-    const remoteStyles = lanTarget === 'lan' && lanConnected && lan?.styles ? lan.styles : null;
+    const remoteStyles = roleTarget === 'control' && lanConnected && lan?.styles ? lan.styles : null;
     const remoteMode = (remoteStyles?.mode ?? '') as VisualizerMode;
     const remoteStyleBackground = (remoteStyles?.background ?? '') as VisualizerBackgroundMode;
     const remoteModeItems = remoteStyles?.modes ?? [];
@@ -966,8 +1052,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         : backgroundOptions;
     const remoteStyleEntry = remoteStyles ? getVisualizerRegistryEntry(remoteMode) : null;
     /*
-     * 参数面板要的是「整套」参数：电脑那边给的是它当前的完整 tuning，但老模组/新加键可能少项，
-     * 所以先铺一层本机的默认值（同一次 read 归一化），再把电脑的值盖上去，面板不会因为缺键崩掉。
+     * 参数面板要的是「整套」参数：被控端给的是它当前的完整 tuning，但老模组/新加键可能少项，
+     * 所以先铺一层本机的默认值（同一次 read 归一化），再把被控端的值盖上去，面板不会因为缺键崩掉。
      */
     const remoteTuning = remoteStyles
         ? {
@@ -985,6 +1071,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         rangeInputClass: '',
         tuning: remoteTuning as VisualizerSettingsPanelProps['tuning'],
         onTuningChange: (patch: object) => {
+            if (!allowStyle || !lanConnected) return;
             const values = patch as Record<string, number | boolean | string>;
             if (!Object.keys(values).length) return;
             lanTuningPending.current = { ...lanTuningPending.current, ...values };
@@ -994,22 +1081,275 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         settings: settingsWithAvatarApply,
     } : null;
     const stepRemoteMode = (direction: -1 | 1) => {
-        if (remoteModeItems.length < 2) return;
+        if (!allowStyle || remoteModeItems.length < 2) return;
         const index = remoteModeItems.findIndex(item => item.id === remoteMode);
         const next = remoteModeItems[(index + direction + remoteModeItems.length) % remoteModeItems.length];
         if (next) setLanStyle(next.id);
     };
     const stepRemoteBackground = (direction: -1 | 1) => {
-        if (remoteBackgroundItems.length < 2) return;
+        if (!allowStyle || remoteBackgroundItems.length < 2) return;
         const index = remoteBackgroundItems.findIndex(item => item.id === remoteStyleBackground);
         const next = remoteBackgroundItems[(index + direction + remoteBackgroundItems.length) % remoteBackgroundItems.length];
         if (next) setLanBackground(next.id);
     };
     const cycleRemoteIntensity = () => {
+        if (!allowStyle) return;
         const order = ['calm', 'normal', 'chaotic'];
         const next = order[(order.indexOf(remoteIntensity) + 1) % order.length];
         setLanIntensity(next);
     };
+    /* ---------------------------------------------------------- 多端同步：乐观动作 / 失败回滚 / pending 清理 */
+
+    const themeFlatMatches = (flat: LanTheme | null | undefined, target: LanTheme): boolean => {
+        if (!flat || typeof flat !== 'object') return false;
+        const norm = (value: unknown) => String(value ?? '').trim().toLowerCase();
+        return norm(flat.accentColor) === norm(target.accentColor)
+            && norm(flat.primaryColor) === norm(target.primaryColor)
+            && norm(flat.backgroundColor) === norm(target.backgroundColor);
+    };
+    const clearConnectPending = () => {
+        if (connectTimerRef.current !== null) {
+            window.clearTimeout(connectTimerRef.current);
+            connectTimerRef.current = null;
+        }
+        setConnectPending(false);
+    };
+    const clearThemePush = () => {
+        if (themePushTimerRef.current !== null) {
+            window.clearTimeout(themePushTimerRef.current);
+            themePushTimerRef.current = null;
+        }
+        themePushTargetRef.current = null;
+        themePushErrorBaselineRef.current = '';
+        setThemePushPending(false);
+    };
+    const clearWriteback = () => {
+        // 令牌 +1：已排队但还没返回的歌词回写回调直接失效（断连/切角色后不再弹提示）。
+        writebackTokenRef.current += 1;
+        clearThemePush();
+        setLyricsPushPending(false);
+        setThemeOverrideLocal(false);
+        lastThemeOverrideRef.current = null;
+    };
+    const clearAcceptPending = () => {
+        acceptLyricsOpt.clear();
+        acceptThemeOpt.clear();
+        acceptStyleOpt.clear();
+    };
+
+    const selectPeer = (peer: LanPeer) => {
+        if (!peer.id || lanConnected) return;
+        if (peerOpt.pending && peerOpt.value === peer.id) return;
+        peerOpt.set(peer.id);
+        lanSelectPeer(peer.id);
+        window.setTimeout(() => model.refresh(), 140);
+    };
+    const startConnect = () => {
+        if (!canConnect || connectPending || lanConnected) return;
+        connectErrorBaselineRef.current = lan?.error ?? '';
+        if (connectTimerRef.current !== null) window.clearTimeout(connectTimerRef.current);
+        setConnectPending(true);
+        lanConnect(lanCode);
+        connectTimerRef.current = window.setTimeout(() => {
+            connectTimerRef.current = null;
+            setConnectPending(false);
+            setStatusMessage({ type: 'error', text: lt('link.connectTimeout', '连接超时，请检查两台设备是否在同一局域网') });
+        }, 5000);
+    };
+    const disconnectLan = () => {
+        clearConnectPending();
+        clearAcceptPending();
+        peerOpt.clear();
+        clearWriteback();
+        setLanCode('');
+        lanDisconnect();
+    };
+    const confirmThemePush = (target: LanTheme) => {
+        if (themePushTimerRef.current !== null) {
+            window.clearTimeout(themePushTimerRef.current);
+            themePushTimerRef.current = null;
+        }
+        themePushTargetRef.current = null;
+        setThemePushPending(false);
+        setThemeOverrideLocal(true);
+        lastThemeOverrideRef.current = target;
+        setStatusMessage({ type: 'success', text: lt('link.writeThemeDone', '本机主题已覆盖到被控端') });
+    };
+    const pushLocalLyrics = () => {
+        if (roleTarget !== 'control' || !lanConnected || lyricsPushPending) return;
+        const token = ++writebackTokenRef.current;
+        setLyricsPushPending(true);
+        // 先让按钮进入「同步中」，再调用原生（同步返回结果）。
+        window.setTimeout(() => {
+            if (token !== writebackTokenRef.current) return;
+            const raw = lanPushLyrics();
+            let ok = false;
+            let error = '';
+            if (raw) {
+                try {
+                    const parsed = JSON.parse(raw) as { ok?: boolean; error?: string };
+                    ok = parsed.ok === true;
+                    error = String(parsed.error ?? '');
+                } catch {
+                    error = raw.slice(0, 120);
+                }
+            }
+            if (token !== writebackTokenRef.current) return;
+            setLyricsPushPending(false);
+            if (ok) {
+                setStatusMessage({ type: 'success', text: lt('link.writeLyricsDone', '本机歌词已同步到被控端') });
+                model.refresh();
+                return;
+            }
+            setStatusMessage({
+                type: 'error',
+                text: error
+                    ? ltp('link.writeLyricsFailed', '同步歌词失败：{{error}}', { error: localizeLanError(error) })
+                    : lt('link.writeLyricsUnsupported', '当前原生版本不支持歌词回写'),
+            });
+        }, 0);
+    };
+    const pushLocalTheme = () => {
+        if (roleTarget !== 'control' || !lanConnected || !allowTheme || themePushPending) return;
+        const target = flatThemeFromLocal(model.themeController.localTheme);
+        // 被控端当前主题已经等于本机主题：直接确认，不用等回传。
+        if (themeFlatMatches(lanThemeRef.current, target)) {
+            lanPushTheme(target);
+            confirmThemePush(target);
+            return;
+        }
+        themePushTargetRef.current = target;
+        themePushErrorBaselineRef.current = lan?.error ?? '';
+        setThemePushPending(true);
+        lanPushTheme(target);
+        if (themePushTimerRef.current !== null) window.clearTimeout(themePushTimerRef.current);
+        themePushTimerRef.current = window.setTimeout(() => {
+            themePushTimerRef.current = null;
+            const sent = themePushTargetRef.current;
+            if (!sent) return;
+            themePushTargetRef.current = null;
+            setThemePushPending(false);
+            if (themeFlatMatches(lanThemeRef.current, sent)) {
+                setThemeOverrideLocal(true);
+                lastThemeOverrideRef.current = sent;
+                setStatusMessage({ type: 'success', text: lt('link.writeThemeDone', '本机主题已覆盖到被控端') });
+                return;
+            }
+            setThemeOverrideLocal(false);
+            setStatusMessage({ type: 'error', text: lt('link.writeThemeFailed', '主题覆盖没有生效，已恢复') });
+        }, 3200);
+    };
+
+    // 切角色 / 连接状态变化 / 总开关变化：清掉旧角色与连接相关的 pending，避免过期回滚或误提示。
+    const linkStateRef = useRef({ connected: lanConnected, role: roleTarget, folia: foliaLink });
+    useEffect(() => {
+        const previous = linkStateRef.current;
+        const roleChanged = previous.role !== roleTarget;
+        const disconnected = previous.connected && !lanConnected;
+        const connectedNow = !previous.connected && lanConnected;
+        const switchChanged = previous.folia !== foliaLink;
+        linkStateRef.current = { connected: lanConnected, role: roleTarget, folia: foliaLink };
+        if (!roleChanged && !disconnected && !connectedNow && !switchChanged) return;
+        clearAcceptPending();
+        peerOpt.clear();
+        clearConnectPending();
+        clearWriteback();
+        setLanCode('');
+        if (!foliaLink) targetOpt.clear();
+        if (roleChanged || disconnected || switchChanged) {
+            setRemoteStylePickerOpen(false);
+            setRemoteBackgroundPickerOpen(false);
+            setRemoteStyleParamsOpen(false);
+        }
+        // 仅依赖这 3 个状态；清理函数每次渲染重建但只操作 ref/稳定 setter。
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lanConnected, roleTarget, foliaLink]);
+
+    // 连接失败：原生把错误写进 lan.error；和发起时的错误不同才当作这次连接的失败。
+    useEffect(() => {
+        if (!connectPending) return;
+        const error = lan?.error ?? '';
+        if (error && error !== connectErrorBaselineRef.current) {
+            clearConnectPending();
+            setStatusMessage({ type: 'error', text: lt('link.connectFailed', '连接失败'), subtitle: localizeLanError(error) });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lan?.error, connectPending]);
+
+    // 主题回写：被控端回传的主题等于刚推的本机主题 → 确认；被控端恢复/换成别的主题 → 「已覆盖」失效。
+    useEffect(() => {
+        const target = themePushTargetRef.current;
+        const remote = model.state.lanTheme;
+        if (target && themeFlatMatches(remote, target)) {
+            confirmThemePush(target);
+            return;
+        }
+        if (!target && themeOverrideLocal && lastThemeOverrideRef.current && !themeFlatMatches(remote, lastThemeOverrideRef.current)) {
+            setThemeOverrideLocal(false);
+            lastThemeOverrideRef.current = null;
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [model.state.lanTheme]);
+
+    // 主题覆盖失败：原生写 lan.error（和发起时不同）→ 清 pending、回滚并提示。
+    useEffect(() => {
+        if (!themePushPending) return;
+        const error = lan?.error ?? '';
+        if (error && error !== themePushErrorBaselineRef.current) {
+            clearThemePush();
+            setThemeOverrideLocal(false);
+            lastThemeOverrideRef.current = null;
+            setStatusMessage({ type: 'error', text: lt('link.writeThemeFailed', '主题覆盖没有生效，已恢复'), subtitle: localizeLanError(error) });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lan?.error, themePushPending]);
+
+    // 权限被关 / 接受主题打开 / 断连 / 切角色：收起主题回写状态。
+    useEffect(() => {
+        if (allowTheme && !acceptDraft.theme && lanConnected && roleTarget === 'control') return;
+        clearThemePush();
+        if (themeOverrideLocal || lastThemeOverrideRef.current) {
+            setThemeOverrideLocal(false);
+            lastThemeOverrideRef.current = null;
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [allowTheme, acceptDraft.theme, lanConnected, roleTarget]);
+
+    const changeRole = (next: 'host' | 'control' | 'device') => {
+        if (next === roleTarget || next === 'host' && !hostSupported) return;
+        clearAcceptPending();
+        peerOpt.clear();
+        clearConnectPending();
+        clearWriteback();
+        setLanCode('');
+        setRemoteStylePickerOpen(false);
+        setRemoteBackgroundPickerOpen(false);
+        setRemoteStyleParamsOpen(false);
+        targetOpt.set(next);
+        // 旧原生只认 'lan' / 'device'：控制端发旧值 'lan'；新原生也会把 'lan' 归一成 control。
+        setPref('lan_target', next === 'control' && !hostSupported ? 'lan' : next);
+    };
+    const changeSwitch = (value: boolean) => {
+        if (value === foliaLink) return;
+        switchOpt.set(value);
+        setPref('folia_link', value);
+        if (value) return;
+        // 关总开关：清掉其它 pending 与临时状态，过期的超时回滚不再提示。
+        clearAcceptPending();
+        peerOpt.clear();
+        clearConnectPending();
+        clearWriteback();
+        targetOpt.clear();
+        setLanCode('');
+        setRemoteStylePickerOpen(false);
+        setRemoteBackgroundPickerOpen(false);
+        setRemoteStyleParamsOpen(false);
+    };
+    /*
+     * 连接按钮门控：有 6 位码就能连；选中的设备已配对（存过 token）可免码直连；
+     * 旧原生没有 peer.id / paired，沿用旧行为：扫描出设备后允许直接点连接（由原生决定用 token 还是报缺码）。
+     */
+    const canConnect = Boolean(lanCode.length === 6 || selectedPeer?.paired || (!hasPeerIds && peers.length > 0));
 
     return (
         <div className="lite-settings-content">
@@ -1305,52 +1645,50 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 </PanelRow>
             </SettingsSection>
 
-            {/* Folia 联动：默认关，Lite 仍是通用遥控器。
-                「电脑版」= 同一 Wi-Fi 上的桌面版 Folia（数据从电脑来）；
-                「KT 版」= 同一台手机上的 Folia（妙控窗、专属遥控器原来的用法）。
-                只有数据来源不同，控制界面一律用原来那套。 */}
+            {/* 多端同步（v2）：默认关；角色决定数据来源与控制方向。
+                「被控端」= 本机提供播放/队列/歌词/主题/样式，显示二维码和 6 位配对码；
+                「控制端」= 连接另一台设备（电脑或手机），可选接受哪些内容，并按权限改被控端；
+                「KT 版」= 同一台手机上的 Folia（妙控窗、专属遥控器原来的用法，保持不动）。 */}
             <SettingsSection title={t('lite.link.title')}>
                 <PanelRow label={t('lite.link.switch')} hint={t('lite.link.switchHint')}>
-                    <Toggle
-                        checked={foliaLink}
-                        onChange={value => {
-                            setFoliaLinkState(value);
-                            setPref('folia_link', value);
-                        }}
-                    />
+                    {/* 总开关用和其它设置同款的滑动 Toggle，放在 PanelRow 右槽里与下面控件右对齐；乐观回显/回滚仍由 switchOpt 管。 */}
+                    <span data-lite-switch="master" aria-busy={switchOpt.pending || undefined} className="inline-flex shrink-0">
+                        <Toggle checked={foliaLink} onChange={changeSwitch} />
+                    </span>
                 </PanelRow>
                 <PanelRow
                     label={t('lite.link.target')}
-                    hint={lanTarget === 'lan'
-                        ? t('lite.link.targetHint')
-                        : t('lite.link.deviceHint')}
+                    hint={!hostSupported ? lt('link.hostNeedsUpdate', '当前原生版本不支持被控端，请更新 Lite') : lanTargetHint}
                 >
                     <Segmented
-                        value={lanTarget}
+                        value={roleTarget}
                         options={[
-                            { value: 'lan', label: t('lite.link.lan') },
+                            { value: 'host', label: t('lite.link.host'), disabled: !hostSupported },
+                            { value: 'control', label: t('lite.link.control') },
                             { value: 'device', label: t('lite.link.device') },
                         ]}
-                        onChange={value => {
-                            const next = value === 'lan' ? 'lan' : 'device';
-                            setLanTarget(next);
-                            setPref('lan_target', next);
-                        }}
+                        onChange={value => changeRole(value === 'host' ? 'host' : value === 'control' ? 'control' : 'device')}
                     />
                 </PanelRow>
-                <LiteCollapse open={foliaLink && lanTarget === 'lan'}>
+
+                {/* 被控端：配对区打开时挂载 LanHostSection（自动开配对窗 + 轮询 lanHostStatus），
+                    离开 / 切角色 / 关弹层时卸载并关配对窗；已配对的控制端不受影响。 */}
+                <LiteCollapse open={foliaLink && roleTarget === 'host'}>
+                    <LanHostSection model={model} />
+                </LiteCollapse>
+
+                {/* 控制端：扫描 / 选设备 / 二维码 / 6 位码兜底、接受开关、权限状态、被控端样式/音量、显式回写。 */}
+                <LiteCollapse open={foliaLink && roleTarget === 'control'}>
                     <>
-                        <PanelRow
-                            label={t('lite.link.network')}
-                            hint={lanHint}
-                        >
+                        <PanelRow label={t('lite.link.network')} hint={lanHint}>
                             <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
                                 {lanConnected ? (lan?.name || lan?.host) : (lan?.scanning ? t('lite.link.scanning') : t('lite.link.unpaired'))}
                             </span>
                             <button
                                 type="button"
                                 onClick={() => lanScan()}
-                                className="ml-2 rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
+                                disabled={Boolean(lan?.scanning)}
+                                className="ml-2 rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)] disabled:opacity-50"
                             >
                                 {lan?.scanning ? t('lite.link.scanning') : t('lite.link.scan')}
                             </button>
@@ -1362,7 +1700,64 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 {t('lite.link.scanQr')}
                             </button>
                         </PanelRow>
+                        {!lanConnected && (
+                            <div className="mx-1 mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[10px] leading-4 text-[color:var(--st-t2)]">
+                                {t('lite.link.controlPairHint')}
+                            </div>
+                        )}
+                        {lan?.error && (
+                            <div className="mx-1 mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[10px] leading-4 text-amber-500/90">
+                                {localizeLanError(lan.error)}
+                            </div>
+                        )}
                         {peers.length > 0 && !lanConnected && (
+                            <>
+                                <PanelRow
+                                    label={t('lite.link.devices')}
+                                    hint={t('lite.link.peersFound', { count: peers.length })}
+                                >
+                                    <span className="max-w-[180px] truncate rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                                        {selectedPeer ? (selectedPeer.name || selectedPeer.host) : t('lite.link.noDeviceSelected')}
+                                    </span>
+                                </PanelRow>
+                                <div className="mx-1 mb-1 overflow-hidden rounded-xl bg-[var(--st-fill)]">
+                                    {peers.map((peer, index) => {
+                                        const peerKey = peer.id || (peer.host + ':' + peer.port + ':' + index);
+                                        const selected = selectedPeer
+                                            ? (peer.id
+                                                ? peer.id === selectedPeer.id
+                                                : peer.host === selectedPeer.host && peer.port === selectedPeer.port)
+                                            : false;
+                                        return (
+                                            <button
+                                                key={peerKey}
+                                                type="button"
+                                                onClick={() => selectPeer(peer)}
+                                                className={'flex w-full items-center gap-2 border-b border-[var(--st-line)] px-3 py-2 text-left last:border-b-0 ' + (selected ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill2)]')}
+                                            >
+                                                <span className={'grid h-4 w-4 shrink-0 place-items-center rounded-full border ' + (selected ? 'border-[var(--st-accent)] bg-[var(--st-accent)] text-[var(--st-on-accent)]' : 'border-[var(--st-track)] text-transparent')}>
+                                                    <Check size={10} />
+                                                </span>
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block truncate text-[12px] text-[color:var(--st-t1)]">
+                                                        {peer.name || peer.host}
+                                                    </span>
+                                                    <span className="mt-0.5 flex items-center gap-1.5 text-[9px] text-[color:var(--st-t3)]">
+                                                        <span>{lanPlatformLabel(peer.platform) || '—'}</span>
+                                                        <span>·</span>
+                                                        <span>{peer.host + (peer.port ? ':' + peer.port : '')}</span>
+                                                    </span>
+                                                </span>
+                                                <span className={'shrink-0 rounded-md px-1.5 py-0.5 text-[9px] ' + (peer.paired ? 'bg-[var(--st-fill2)] text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]')}>
+                                                    {peer.paired ? t('lite.link.devicePaired') : t('lite.link.deviceUnpaired')}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+                        {!lanConnected && (
                             <PanelRow label={t('lite.link.pairCode')} hint={t('lite.link.pairCodeHint')}>
                                 <input
                                     value={lanCode}
@@ -1373,31 +1768,118 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 />
                                 <button
                                     type="button"
-                                    onClick={() => lanConnect(lanCode)}
-                                    className="ml-2 rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
+                                    disabled={!canConnect || connectPending}
+                                    onClick={startConnect}
+                                    className="ml-2 inline-flex min-w-[64px] items-center justify-center gap-1 rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)] disabled:opacity-40"
                                 >
-                                    {t('lite.link.connect')}
+                                    {connectPending ? lt('link.connecting', '连接中…') : t('lite.link.connect')}
                                 </button>
                             </PanelRow>
                         )}
                         {lanConnected && (
-                            <PanelRow label={t('lite.link.connected')} hint={t('lite.link.connectedAt', { host: `${lan?.host}:${lan?.port}` })}>
+                            <PanelRow label={t('lite.link.connected')} hint={t('lite.link.connectedAt', { host: (lan?.host || '') + ':' + (lan?.port || '') })}>
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        lanDisconnect();
-                                        setLanCode('');
-                                    }}
+                                    onClick={disconnectLan}
                                     className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]"
                                 >
                                     {t('lite.link.disconnect')}
                                 </button>
                             </PanelRow>
                         )}
+
+                        {/* 接受开关：方形勾选行（与「限帧」同款），点击即回显；原生回读确认，超时回滚并短提示。 */}
+                        <PanelRow
+                            label={lt('link.acceptTitle', '接受内容')}
+                            hint={!hostSupported
+                                ? lt('link.acceptNeedsUpdate', '当前原生版本不支持接受开关，请更新 Lite')
+                                : lanConnected
+                                    ? lt('link.acceptHint', '选择跟随被控端的内容；关闭后使用本机内容')
+                                    : lt('link.acceptDisconnected', '连接后可调整接受项')}
+                        >
+                            <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                                {[acceptDraft.lyrics, acceptDraft.theme, acceptDraft.style].filter(Boolean).length}/3
+                            </span>
+                        </PanelRow>
+                        <LiteCheckRow
+                            label={lt('link.acceptLyrics', '接受歌词')}
+                            hint={lt('link.acceptLyricsHint', '用被控端当前歌词；关闭后本机自行匹配')}
+                            checked={acceptDraft.lyrics}
+                            pending={acceptLyricsOpt.pending}
+                            disabled={!lanConnected || !hostSupported}
+                            onChange={value => updateAccept('lyrics', value)}
+                            checkKey="lan-accept-lyrics"
+                        />
+                        <LiteCheckRow
+                            label={lt('link.acceptTheme', '接受主题')}
+                            hint={lt('link.acceptThemeHint', '跟随被控端主题；关闭后使用本机主题')}
+                            checked={acceptDraft.theme}
+                            pending={acceptThemeOpt.pending}
+                            disabled={!lanConnected || !hostSupported}
+                            onChange={value => updateAccept('theme', value)}
+                            checkKey="lan-accept-theme"
+                        />
+                        <LiteCheckRow
+                            label={lt('link.acceptStyle', '同步两端样式')}
+                            hint={lt('link.acceptStyleHint', '开：两端样式保持一致，本机修改会回写被控端；关：本机样式独立')}
+                            checked={acceptDraft.style}
+                            pending={acceptStyleOpt.pending}
+                            disabled={!lanConnected || !hostSupported}
+                            onChange={value => updateAccept('style', value)}
+                            checkKey="lan-accept-style"
+                        />
+
+                        {/* 被控端权限状态：只读展示远程 permissions，未开启的项在控制端只读。 */}
+                        {lanConnected && (
+                            <>
+                                <PanelRow
+                                    label={lt('link.permissionsTitle', '被控端权限')}
+                                    hint={lt('link.permissionsControlHint', '被控端当前允许的操作；未开启的项目在这里只读')}
+                                >
+                                    <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
+                                        {[allowTransport, allowVolume, allowQueue, allowLyrics, allowTheme, allowStyle, allowPair].filter(Boolean).length}/7
+                                    </span>
+                                </PanelRow>
+                                {/* 被控端权限只读回显：同款紧凑勾选块（允许=主题色，关闭=灰），不可点击。 */}
+                                <div className="mx-1 mb-2 flex flex-wrap gap-1.5 px-2" data-lite-perm-group="readonly" data-lite-perm-view="readonly">
+                                    {([
+                                        ['allowTransport', lt('link.permTransport', '播放控制'), allowTransport],
+                                        ['allowVolume', lt('link.permVolume', '音量'), allowVolume],
+                                        ['allowQueue', lt('link.permQueue', '队列'), allowQueue],
+                                        ['allowLyrics', lt('link.permLyrics', '歌词回写'), allowLyrics],
+                                        ['allowTheme', lt('link.permTheme', '主题覆盖'), allowTheme],
+                                        ['allowStyle', lt('link.permStyle', '样式修改'), allowStyle],
+                                        ['allowPair', lt('link.permPair', '允许新配对'), allowPair],
+                                    ] as Array<[string, string, boolean]>).map(([key, label, allowed]) => (
+                                        <span
+                                            key={key}
+                                            role="checkbox"
+                                            aria-checked={allowed}
+                                            aria-disabled="true"
+                                            data-lite-perm={key}
+                                            className={
+                                                'rounded-lg px-2.5 py-1.5 text-[11px] '
+                                                + (allowed
+                                                    ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                                                    : 'bg-[var(--st-fill)] text-[color:var(--st-t3)] opacity-60')
+                                            }
+                                        >
+                                            {label}
+                                        </span>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+
+                        {/* 被控端样式：沿用本地样式那一套 ModeStepperRow / 预览 / 参数面板；allowStyle=false 时只读。 */}
                         {lanConnected && remoteStyles && (
                             <>
                                 <div className="mx-1 mt-2 mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[10px] leading-4 text-[color:var(--st-t2)]">
-                                    {t('lite.link.styleHint')}
+                                    {!allowStyle
+                                        ? lt('link.styleReadonly', '没有修改被控端样式的权限，当前为只读')
+                                        : acceptDraft.style
+                                            ? lt('link.styleHintFollow', '修改会同步到被控端；开启「同步两端样式」后两端保持一致')
+                                            : lt('link.styleHint', '只改被控端的样式和背景，本机仍用自己的设置')}
                                 </div>
                                 <LyricPreviewProvider
                                     clock={previewClock}
@@ -1407,23 +1889,23 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                     background={backgroundConfig}
                                     making={making}
                                 >
-                                    <div data-ponder="lan-lyric-style">
+                                    <div data-ponder="lan-lyric-style" className={allowStyle ? '' : 'pointer-events-none select-none opacity-60'}>
                                         <ModeStepperRow<VisualizerMode>
                                             value={remoteMode}
                                             options={remoteStyleOptions}
-                                            onSelect={next => setLanStyle(next)}
+                                            onSelect={next => { if (allowStyle) setLanStyle(next); }}
                                             onStep={stepRemoteMode}
                                             renderGlyph={drawLyricStyleChoiceGlyph}
                                             renderPicture={drawLyricStyleChoice}
                                             caption={t('ui.animationMode')}
                                             moreLabel={t('ui.moreSettings')}
-                                            onOpenMore={() => setRemoteStyleParamsOpen(open => !open)}
+                                            onOpenMore={() => { if (allowStyle) setRemoteStyleParamsOpen(open => !open); }}
                                             open={remoteStylePickerOpen}
-                                            onOpenChange={setRemoteStylePickerOpen}
+                                            onOpenChange={next => { if (allowStyle) setRemoteStylePickerOpen(next); }}
                                             aside={(
                                                 <QuickControlChip
                                                     label={t(remoteIntensityKey)}
-                                                    title={`${t('ui.animationIntensity')}: ${t(remoteIntensityKey)}`}
+                                                    title={t('ui.animationIntensity') + ': ' + t(remoteIntensityKey)}
                                                     onClick={cycleRemoteIntensity}
                                                 />
                                             )}
@@ -1436,7 +1918,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                         <ModeStepperRow<VisualizerBackgroundMode>
                                             value={remoteStyleBackground}
                                             options={remoteBackgroundOptions}
-                                            onSelect={next => setLanBackground(next)}
+                                            onSelect={next => { if (allowStyle) setLanBackground(next); }}
                                             onStep={stepRemoteBackground}
                                             renderGlyph={mode => <BackgroundModeGlyph mode={mode} size={18} />}
                                             renderPicture={(mode, state) => <BackgroundPicture mode={mode} {...state} />}
@@ -1444,12 +1926,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                             moreLabel={t('ui.moreSettings')}
                                             onOpenMore={() => undefined}
                                             open={remoteBackgroundPickerOpen}
-                                            onOpenChange={setRemoteBackgroundPickerOpen}
+                                            onOpenChange={next => { if (allowStyle) setRemoteBackgroundPickerOpen(next); }}
                                             params={null}
                                         />
                                     </div>
                                 </LyricPreviewProvider>
-                                <LiteCollapse open={remoteStyleParamsOpen}>
+                                <LiteCollapse open={remoteStyleParamsOpen && allowStyle}>
                                     <div className="st-card mt-2 px-3 pb-2">
                                         <div className="flex items-center gap-2 py-2 text-[13px] text-[color:var(--st-t2)]">
                                             <AlignJustify size={14} />
@@ -1457,6 +1939,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                             <button
                                                 type="button"
                                                 onClick={() => {
+                                                    if (!allowStyle) return;
                                                     setLanTuningDraft({});
                                                     lanTuningPending.current = {};
                                                     setLanTuningDirty(false);
@@ -1468,26 +1951,31 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                             </button>
                                         </div>
                                         {remoteCurrentMode?.kind === 'mod' ? (
-                                            <div className="py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">{lt("auto.6b0253998b", "模组样式参数要在电脑上调，手机只能换样式和强度")}</div>
+                                            <div className="py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">{lt('link.styleModHint', '模组样式参数要在被控端上调，这里只能换样式和强度')}</div>
                                         ) : remoteStyleEntry?.renderSettingsPanel && remoteStyleParamsProps ? (
                                             remoteStyleEntry.renderSettingsPanel(remoteStyleParamsProps)
                                         ) : (
-                                            <div className="py-2 text-[11px] text-[color:var(--st-t2)]">{lt("auto.2f28db05a0", "这个样式没有可调参数")}</div>
+                                            <div className="py-2 text-[11px] text-[color:var(--st-t2)]">{lt('auto.2f28db05a0', '这个样式没有可调参数')}</div>
                                         )}
                                     </div>
                                 </LiteCollapse>
                             </>
                         )}
+
+                        {/* 被控端音量：allowVolume=false 时只读回显。 */}
                         {lanConnected && (
                             <PanelRow
                                 label={t('lite.link.volume')}
-                                hint={lan?.muted ? t('lite.link.muted') : t('lite.link.volumeValue', { percent: Math.round(lanVolumeDraft * 100) })}
+                                hint={!allowVolume
+                                    ? lt('link.volumeNoPermission', '没有调节被控端音量的权限')
+                                    : lan?.muted ? t('lite.link.muted') : t('lite.link.volumeValue', { percent: Math.round(lanVolumeDraft * 100) })}
                             >
                                 <button
                                     type="button"
+                                    disabled={!allowVolume}
                                     aria-label={lan?.muted ? t('lite.link.unmute') : t('lite.link.mute')}
-                                    onClick={() => setLanMuted(!lan?.muted)}
-                                    className="mr-1 rounded-lg p-1.5 text-[color:var(--st-t2)] hover:bg-[var(--st-fill)]"
+                                    onClick={() => { if (allowVolume) setLanMuted(!lan?.muted); }}
+                                    className="mr-1 rounded-lg p-1.5 text-[color:var(--st-t2)] hover:bg-[var(--st-fill)] disabled:opacity-40"
                                 >
                                     {lan?.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                                 </button>
@@ -1497,17 +1985,58 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                         min={0}
                                         max={1}
                                         step={0.01}
+                                        disabled={!allowVolume}
                                         onChange={value => {
+                                            if (!allowVolume) return;
                                             lanVolumeTouchedAt.current = Date.now();
                                             setLanVolumeDraft(value);
                                             if (lanVolumeTimer.current !== null) window.clearTimeout(lanVolumeTimer.current);
                                             lanVolumeTimer.current = window.setTimeout(() => setLanVolume(value), 220);
                                         }}
-                                        format={value => `${Math.round(value * 100)}%`}
+                                        format={value => Math.round(value * 100) + '%'}
                                     />
                                 </div>
                             </PanelRow>
                         )}
+
+                        {/* 显式回写：只在对应权限开着、且没有接受被控端对应内容时出现，避免自动/显式互相打架。 */}
+                        {lanConnected && allowLyrics && !acceptDraft.lyrics && (
+                            <PanelRow
+                                label={lt('link.writeLyrics', '把本机歌词同步到被控端')}
+                                hint={lyricsPushPending
+                                    ? lt('link.writeLyricsPending', '同步中…')
+                                    : lt('link.writeLyricsHint', '被控端临时显示本机当前歌词')}
+                            >
+                                <button
+                                    type="button"
+                                    disabled={lyricsPushPending}
+                                    onClick={pushLocalLyrics}
+                                    className="min-w-[68px] rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t1)] hover:bg-[var(--st-fill)] disabled:opacity-50"
+                                >
+                                    {lyricsPushPending ? lt('link.writeLyricsPending', '同步中…') : lt('link.writeLyricsBtn', '同步歌词')}
+                                </button>
+                            </PanelRow>
+                        )}
+                        {lanConnected && allowTheme && !acceptDraft.theme && (
+                            <PanelRow
+                                label={lt('link.writeTheme', '用本机主题覆盖被控端')}
+                                hint={themePushPending
+                                    ? lt('link.writeThemePending', '正在覆盖…')
+                                    : themeOverrideLocal
+                                        ? lt('link.writeThemeOverridden', '本机主题已覆盖到被控端')
+                                        : lt('link.writeThemeHint', '被控端以覆盖层显示本机主题，直到恢复本机主题或切换角色')}
+                            >
+                                <button
+                                    type="button"
+                                    disabled={themePushPending}
+                                    onClick={pushLocalTheme}
+                                    className="min-w-[68px] rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t1)] hover:bg-[var(--st-fill)] disabled:opacity-50"
+                                >
+                                    {themePushPending ? lt('link.writeThemePendingBtn', '覆盖中…') : lt('link.writeThemeBtn', '覆盖主题')}
+                                </button>
+                            </PanelRow>
+                        )}
+
                         {!lanConnected && (
                             <div className="mx-1 mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[10px] leading-4 text-[color:var(--st-t2)]">
                                 {t('lite.link.guide')}
@@ -1515,8 +2044,9 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         )}
                     </>
                 </LiteCollapse>
-                {/* 以下是 KT 版（同一台手机上的 Folia）专属：选电脑版时全部收起，免得看一堆用不上的开关。 */}
-                <LiteCollapse open={foliaLink && lanTarget === 'device'}>
+                {/* 以下是 KT 版（同一台手机上的 Folia）专属：选被控端/控制端时全部收起；KT 逻辑与文案保持原样。 */}
+                <LiteCollapse open={foliaLink && roleTarget === 'device'}>
+
                     <>
                 <PanelRow label={lt("auto.045859e792", "当前状态")} hint={model.state.folia?.error || lt('settings.linkNeedsBoth', '两边都得打开，而且签名要一致')}>
                     <span className="rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)]">
@@ -2313,12 +2843,13 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         <Activity size={15} />
                     </PanelIconButton>
                 </PanelRow>
-                <PanelRow label={lt("auto.0eec16c845", "限帧")} hint={lt("auto.e26e0704fd", "整套界面一起降帧，更省电、少发热")}>
-                    <Toggle
-                        checked={frameRateLimited}
-                        onChange={enabled => setFrameRate(enabled ? 60 : 'off')}
-                    />
-                </PanelRow>
+                <LiteCheckRow
+                    label={lt("auto.0eec16c845", "限帧")}
+                    hint={lt("auto.e26e0704fd", "整套界面一起降帧，更省电、少发热")}
+                    checked={frameRateLimited}
+                    onChange={enabled => setFrameRate(enabled ? 60 : 'off')}
+                    checkKey="fps-limit"
+                />
                 <LiteCollapse open={frameRateLimited}>
                     <PanelRow label={lt("auto.dc812f3998", "帧率上限")} hint={`${frameRate} FPS`}>
                         <Segmented

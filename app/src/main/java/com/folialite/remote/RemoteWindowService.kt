@@ -134,6 +134,8 @@ class RemoteWindowService : Service() {
                     "window.__foliaRemoteRefresh && window.__foliaRemoteRefresh();",
                     null,
                 )
+                // 妙控窗显示时让各页面拉一次原生样式权威状态（后台冻结期间可能漏了广播）。
+                view.postDelayed({ runCatching { com.folialite.lan.StyleSync.broadcastPull() } }, 120)
             }
         }
         visibilityAnimator?.cancel()

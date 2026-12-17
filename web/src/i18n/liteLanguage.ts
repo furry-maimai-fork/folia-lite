@@ -1,5 +1,5 @@
 // src/i18n/liteLanguage.ts
-// Lite 的界面语言偏好：默认跟随系统；连上电脑后由联动状态里的电脑语言覆盖。
+// Lite 的界面语言偏好：默认跟随系统；连上被控端后由多端同步状态里的语言覆盖。
 // 支持宿主五种语言（en / zh-CN / zh-TW / in / vi），外加 Lite 自己的 miao（简体喵文）。
 
 import i18n from 'i18next';

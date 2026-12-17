@@ -39,9 +39,10 @@ class App : Application() {
         if (Prefs.foliaLinkEnabled && FoliaClient.isInstalled(this)) {
             FoliaClient.syncObserver(this, true)
         }
-        // 局域网联动：目标是「电脑」时，启动就把外部播放源接上（连上之前不影响任何原有行为）。
+        // 多端同步：按角色/总开关收敛——控制端起轮询并接上外部播放源（连上之前不影响原有行为），
+        // 被控端起前台服务（Android 12+ 若被系统拒绝，SyncHostService 会退化成进程内直起）。
         com.folialite.lan.LanLink.attach(this)
-        com.folialite.lan.LanLink.startIfEnabled()
+        com.folialite.lan.LanLink.refresh()
         UpdateChecker.check(false)
     }
 }

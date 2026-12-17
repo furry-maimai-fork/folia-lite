@@ -38,13 +38,16 @@ export default function LiteLyricsTab({ model }: Props) {
                     : /LRCLIB/i.test(sourceName)
                         ? 'lrclib'
                         : null;
-    const sourceLabel = sourceName === '电脑'
-        ? t('lite.link.lan')
-        : sourceName === '未找到歌词'
-            ? lt('toast.noLyrics', '没找到歌词')
-            : sourceKey
-                ? t(`liteLyrics.${sourceKey}`)
-                : (sourceName || t('localMusic.statusNone'));
+    // 被控端传来的歌词：旧原生叫「电脑」，v2 可能叫「被控端/host」；统一显示当前角色名。
+    const sourceLabel = (sourceName === '电脑' || sourceName === '被控端' || sourceName === 'host')
+        ? t('lite.link.host')
+        : (sourceName === '控制端' || sourceName === 'control')
+            ? t('lite.link.control')
+            : sourceName === '未找到歌词'
+                ? lt('toast.noLyrics', '没找到歌词')
+                : sourceKey
+                    ? t(`liteLyrics.${sourceKey}`)
+                    : (sourceName || t('localMusic.statusNone'));
     const wordLevel = model.nativeLyric.wordLevel || rawSource.includes('逐字');
     const hasTranslation = rawSource.includes('翻译')
         || (model.nativeLyric.lines ?? []).some(line => Boolean(line.tr));

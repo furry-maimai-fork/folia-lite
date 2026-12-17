@@ -329,6 +329,8 @@ class MainActivity : AppCompatActivity() {
             com.folialite.remote.RemoteWindowService.start(this)
         }
         com.folialite.statusbar.StatusBarLyricsService.sync(this)
+        // 回到前台：补拉多端同步被控端前台服务（上次若因 Android 12+ 后台限制只起了进程内服务）。
+        com.folialite.lan.SyncHostService.sync(this)
         if (Prefs.lockScreenVisualizer) LockScreenService.start(this)
         com.folialite.overlay.AppFilterWatchService.sync(this)
         applyKeepScreenOn()
@@ -339,6 +341,14 @@ class MainActivity : AppCompatActivity() {
                 web.evaluateJavascript("window.__foliaResume && window.__foliaResume()", null)
             }
         }
+        // 回到前台/各 WebView 可能刚解冻：让所有页面主动拉一次原生 StyleSync 权威样式。
+        runCatching { com.folialite.lan.StyleSync.broadcastPull() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 离开页面/进后台：被控端配对窗立即关闭（已配对的控制端不受影响，继续轮询）。
+        com.folialite.lan.LanHost.closePairWindow()
     }
 
     fun evaluateJs(script: String) {

@@ -164,6 +164,16 @@
                 android:value="status bar lyrics overlay" />
         </service>
 
+        <!-- 多端同步被控端：HTTP 45871..45880 + UDP 45870 发现，后台保持可被控制端访问。 -->
+        <service
+            android:name=".lan.SyncHostService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local network music sync host and discovery responder" />
+        </service>
+
         <service
             android:name=".media.MediaNotificationListener"
             android:exported="true"

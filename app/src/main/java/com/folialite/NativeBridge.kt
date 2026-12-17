@@ -72,8 +72,8 @@ class NativeBridge(private val activity: MainActivity) {
                 com.folialite.media.FoliaClient.invalidateStatus()
                 // 队列/特征的变更通知只在开关打开时才有意义，跟着一起注册/注销。
                 com.folialite.media.FoliaClient.syncObserver(activity, value == "true")
-                // 总开关也管局域网联动。
-                com.folialite.lan.LanLink.restart()
+                // 总开关也管多端同步：按角色起/停控制端轮询与被控端前台服务。
+                com.folialite.lan.LanLink.refresh()
             }
             // 智能动感：开关落在原生（决定要不要去 Folia 反查），强度由网页直接读 state 后
             // 交给原版表现层（`setBeatFxIntensities`），原生不需要再存一份。
@@ -91,9 +91,23 @@ class NativeBridge(private val activity: MainActivity) {
                 com.folialite.lan.LanLink.restart()
             }
             "lan_target" -> {
-                // 切换「哪块板」：device = 本机 Folia 妙控窗，lan = 同一 Wi-Fi 上的电脑。
+                // 角色：host = 被控端，control = 控制端（旧值 lan 自动归一），device = 本机 KT 版。
                 Prefs.lanTarget = value
-                com.folialite.lan.LanLink.restart()
+                com.folialite.lan.LanLink.refresh()
+            }
+            "lan_accept_lyrics" -> com.folialite.lan.LanLink.setAcceptLyrics(value == "true")
+            "lan_accept_theme" -> com.folialite.lan.LanLink.setAcceptTheme(value == "true")
+            "lan_accept_style" -> com.folialite.lan.LanLink.setAcceptStyle(value == "true")
+            "lan_allow_transport" -> Prefs.lanAllowTransport = value == "true"
+            "lan_allow_volume" -> Prefs.lanAllowVolume = value == "true"
+            "lan_allow_queue" -> Prefs.lanAllowQueue = value == "true"
+            "lan_allow_lyrics" -> Prefs.lanAllowLyrics = value == "true"
+            "lan_allow_theme" -> Prefs.lanAllowTheme = value == "true"
+            "lan_allow_style" -> Prefs.lanAllowStyle = value == "true"
+            "lan_allow_pair" -> Prefs.lanAllowPair = value == "true"
+            "lan_device_name" -> {
+                Prefs.lanDeviceName = value
+                // 被控端名字变了：已连控制端下次轮询即可看到新名字，无需重启服务。
             }
             "downbeat_strength" -> {
                 Prefs.downbeatStrength = value.toFloatOrNull() ?: Prefs.downbeatStrength
@@ -258,7 +272,7 @@ class NativeBridge(private val activity: MainActivity) {
         // 局域网联动：key 里带的是电脑队列的位置，直接让它播那一条。
         if (com.folialite.lan.LanLink.connected) {
             val ok = com.folialite.lan.LanLink.selectQueueItem(key)
-            dispatchQueueResult(ok, "电脑上没有这条队列")
+            dispatchQueueResult(ok, "被控端上没有这条队列")
             return
         }
         // 专属模式：一次精确定位（Provider select_track）；否则沿用原来的 prev/next 步进。
@@ -283,7 +297,7 @@ class NativeBridge(private val activity: MainActivity) {
     fun shuffleFoliaQueue() {
         if (com.folialite.lan.LanLink.connected) {
             val ok = com.folialite.lan.LanLink.shuffle()
-            dispatchQueueResult(ok, "电脑没能打乱队列")
+            dispatchQueueResult(ok, "被控端没能打乱队列")
             return
         }
         val status = com.folialite.media.FoliaClient.status(activity)
@@ -386,9 +400,82 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun lanSetVolume(value: Double) = com.folialite.lan.LanLink.setVolume(value.toFloat())
 
-    /** 电脑静音开关。 */
+    /** 被控端静音开关。 */
     @JavascriptInterface
     fun lanSetMuted(muted: Boolean) = com.folialite.lan.LanLink.setMuted(muted)
+
+    /* ---------------------------------------------------------- 多端同步 v2 */
+
+    /** 在扫描列表里选中一台设备（之后 lanConnect(code) 连它）；返回状态 JSON。 */
+    @JavascriptInterface
+    fun lanSelectPeer(id: String): String = com.folialite.lan.LanLink.selectPeer(id)
+
+    /**
+     * 被控端状态：{running,port,id,name,code,codeExpiresInMs,linkUrl,qrDataUrl,addresses[],
+     * pairWindowOpen,pairBlockedUntil,clients[],permissions,themeOverride}。二维码为 zxing PNG data URL。
+     */
+    @JavascriptInterface
+    fun lanHostStatus(): String = com.folialite.lan.LanHost.statusJson()
+
+    /** 打开/关闭被控端配对窗（进/离被控端设置页、页面隐藏时调用；Android 后台也会强制关）。 */
+    @JavascriptInterface
+    fun lanHostPairWindow(open: Boolean) = com.folialite.lan.LanHost.setPairWindow(open)
+
+    /** 手动换一个 6 位配对码（新码 5 分钟有效，清空错误计数）。 */
+    @JavascriptInterface
+    fun lanHostRotate() = com.folialite.lan.LanHost.rotateCode()
+
+    /** 撤销全部已配对控制端。 */
+    @JavascriptInterface
+    fun lanHostRevokeAll() = com.folialite.lan.LanHost.revokeAll()
+
+    /** 按设备撤销某个控制端。 */
+    @JavascriptInterface
+    fun lanHostRevokeClient(id: String) = com.folialite.lan.LanHost.revokeClient(id)
+
+    /** 被控端「恢复本机主题」：清掉控制端写入的主题覆盖。 */
+    @JavascriptInterface
+    fun lanHostClearThemeOverride() = com.folialite.lan.LanHost.clearThemeOverride()
+
+    /** 被控端 Web 宿主代理推送本机样式/主题：{"styles":{...},"theme":{...flat...}|null}。 */
+    @JavascriptInterface
+    fun lanHostPush(json: String) = com.folialite.lan.LanHost.push(json)
+
+    /** 取未 ack 的样式类命令：[{seq,cmd,value,at}]。 */
+    @JavascriptInterface
+    fun lanHostCommands(since: Int): String = com.folialite.lan.LanHost.commandsSince(since)
+
+    /** 确认命令已应用。 */
+    @JavascriptInterface
+    fun lanHostAck(seq: Int) = com.folialite.lan.LanHost.ack(seq)
+
+    /** 控制端：把本机当前样式/{mode?,background?,intensity?,tuning?} 合并成 applyStyle 发给被控端。 */
+    @JavascriptInterface
+    fun lanApplyStyle(json: String) = com.folialite.lan.LanLink.applyStyle(json)
+
+    /** 控制端：用本机主题覆盖被控端（flat theme，也兼容 {theme:{...}}）。 */
+    @JavascriptInterface
+    fun lanPushTheme(json: String) = com.folialite.lan.LanLink.pushTheme(json)
+
+    /** 控制端：把本机当前歌词同步到被控端；返回 {"ok":true} 或 {"ok":false,"error":"..."}。 */
+    @JavascriptInterface
+    fun lanPushLyrics(): String = com.folialite.lan.LanLink.pushLyrics()
+
+    /* ---------------------------------------------------------- 原生 StyleSync（task-10） */
+
+    /**
+     * 页面挂载/恢复/轮询时取当前权威样式状态（同步返回）：
+     * {active, ready, rev, role, acceptStyle, connected, source, styles:{mode,background,intensity,tuningValues}|null, theme}。
+     */
+    @JavascriptInterface
+    fun styleSyncHello(): String = com.folialite.lan.StyleSync.helloJson()
+
+    /**
+     * 页面上报本机样式（origin=local 用户改动 / origin=applied 应用原生样式后的实际快照）：
+     * {origin, mode, background, intensity, tuning, tuningDefaults, catalog:{modes,backgrounds}}。
+     */
+    @JavascriptInterface
+    fun styleSyncReport(json: String) = com.folialite.lan.StyleSync.onLocalReport(json)
 
     /** 局域网联动状态（给设置页显示「为什么不是专属模式」）。 */
     @JavascriptInterface
@@ -621,6 +708,7 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setThemeCache(json: String) {
         Prefs.activeThemeJson = json
+        runCatching { com.folialite.lan.StyleSync.onLocalThemeSerialized(json) }
     }
 
     @JavascriptInterface

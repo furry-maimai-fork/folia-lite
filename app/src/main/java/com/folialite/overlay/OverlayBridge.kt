@@ -206,7 +206,30 @@ class OverlayBridge(
     @JavascriptInterface
     fun setThemeCache(json: String) {
         Prefs.activeThemeJson = json
+        runCatching { com.folialite.lan.StyleSync.onLocalThemeSerialized(json) }
     }
+
+    /* ---------------------------------------------------------- 原生 StyleSync（task-10） */
+
+    // 悬浮窗/妙控窗/锁屏与主界面共用同一份权威样式：上报本地改动、拉取权威状态、接收原生广播。
+    @JavascriptInterface
+    fun styleSyncHello(): String = com.folialite.lan.StyleSync.helloJson()
+
+    @JavascriptInterface
+    fun styleSyncReport(json: String) = com.folialite.lan.StyleSync.onLocalReport(json)
+
+    /* ---------------------------------------------------------- LAN 写回（旧 web bundle / 设置面板兜底） */
+
+    // 以前只有主界面 NativeBridge 有这些方法，悬浮窗/妙控窗里改样式时写回静默失败再回弹；
+    // 现在这里也转发到同一套 LanLink（原生 StyleSync 就绪时由原生统一做，不走这些）。
+    @JavascriptInterface
+    fun lanApplyStyle(json: String) = com.folialite.lan.LanLink.applyStyle(json)
+
+    @JavascriptInterface
+    fun lanPushTheme(json: String) = com.folialite.lan.LanLink.pushTheme(json)
+
+    @JavascriptInterface
+    fun lanPushLyrics(): String = com.folialite.lan.LanLink.pushLyrics()
 
     @JavascriptInterface
     fun aiSettings(): String = AiClient.settingsJson()

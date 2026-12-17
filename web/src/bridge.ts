@@ -23,9 +23,124 @@ export type QueueData = {
     error?: string;
 };
 
-export type LanPeer = { host: string; port: number; name: string };
+/** 同一局域网里发现的一台设备（控制端扫描结果；老模组只有 host/port/name）。 */
+export type LanPeer = {
+    /** 设备身份（v2）；老模组没有。 */
+    id?: string;
+    host: string;
+    port: number;
+    name: string;
+    /** android | win32 | darwin | linux；老模组没有。 */
+    platform?: string;
+    /** 本机是否已存了这台设备的 token；老模组没有。 */
+    paired?: boolean;
+};
 
-/** 电脑上的一个歌词样式/背景选项。 */
+/** 被控端允许控制端做的操作（默认全开）。 */
+export type LanPermissions = {
+    allowTransport: boolean;
+    allowVolume: boolean;
+    allowQueue: boolean;
+    allowLyrics: boolean;
+    allowTheme: boolean;
+    allowStyle: boolean;
+    allowPair: boolean;
+};
+
+/** 被控端对各项写操作的能力；控制端按它禁用控件。 */
+export type LanCapabilities = {
+    transport: boolean;
+    seek: boolean;
+    volume: boolean;
+    loop: boolean;
+    like: boolean;
+    queuePlayIndex: boolean;
+    queueShuffle: boolean;
+    styleWrite: boolean;
+    themeWrite: boolean;
+    lyricsWrite: boolean;
+};
+
+/** 控制端选择接受哪些被控端内容；播放/进度/队列/音量始终镜像，不在这里。 */
+export type LanAccept = {
+    lyrics: boolean;
+    theme: boolean;
+    style: boolean;
+};
+
+/** 联动角色：被控端 / 控制端 / KT 版（同一台手机上的 Folia）。 */
+export type LanRole = 'host' | 'control' | 'device';
+export type LanTarget = LanRole;
+
+export type LanWordColor = { word: string; color: string };
+
+/** 主题的扁平形状：state.lanTheme / lanPushTheme / hostService.themeOverride 同形。 */
+export type LanTheme = {
+    name?: string;
+    accentColor?: string;
+    primaryColor?: string;
+    secondaryColor?: string;
+    backgroundColor?: string;
+    isDaylight?: boolean;
+    wordColors?: LanWordColor[];
+};
+
+/** 被控端上已配对的控制端（lanHostStatus.clients）。 */
+export type LanHostClient = {
+    id: string;
+    name?: string;
+    platform?: string;
+    online?: boolean;
+    lastSeen?: number;
+};
+
+/** `lanHostStatus()` 的返回：被控端自己的运行状态；二维码/6 位码按需生成。 */
+export type LanHostStatusData = {
+    running: boolean;
+    port: number;
+    id: string;
+    name: string;
+    code: string;
+    codeExpiresInMs: number;
+    linkUrl: string;
+    qrDataUrl: string;
+    addresses: string[];
+    pairWindowOpen: boolean;
+    pairBlockedUntil: number;
+    clients: LanHostClient[];
+    permissions: LanPermissions;
+    themeOverride: LanTheme | null;
+};
+
+/** state.lan.hostService：被控端的轻量镜像（不带宽高二维码）。 */
+export type LanHostServiceState = {
+    running: boolean;
+    port: number;
+    id: string;
+    name: string;
+    pairWindowOpen: boolean;
+    clientsOnline: number;
+    permissions?: LanPermissions | null;
+    themeOverride?: LanTheme | null;
+};
+
+/** 控制端回传给被控端的样式补丁（applyStyle 的 value；与 PC 协议同形）。 */
+export type LanStylePatch = {
+    mode?: string;
+    background?: string;
+    intensity?: string;
+    tuning?: Record<string, unknown>;
+};
+
+/** 被控端命令队列里的一条；cmd/value 形状与 PC 协议一致（setTuning 的 value 是 {mode,patch}）。 */
+export type LanHostCommand = {
+    seq: number;
+    cmd: 'setStyle' | 'setBackground' | 'setIntensity' | 'setTuning' | 'resetStyle' | 'applyStyle' | string;
+    value?: unknown;
+    at?: number;
+};
+
+/** 被控端/控制端上的一个歌词样式/背景选项。 */
 export type LanStyleItem = {
     id: string;
     label: string;
@@ -35,7 +150,7 @@ export type LanStyleItem = {
     tuningCount?: number;
 };
 
-/** 电脑上全部可选的歌词样式/背景，以及当前选中项（模组从 folium.visualizer 读出）。 */
+/** 被控端全部可选的歌词样式/背景，以及当前选中项。 */
 export type LanStyles = {
     mode: string;
     modes: LanStyleItem[];
@@ -43,28 +158,44 @@ export type LanStyles = {
     backgrounds: LanStyleItem[];
     /** 动画强度：calm / normal / chaotic；老模组没有就是空串。 */
     intensity?: 'calm' | 'normal' | 'chaotic' | '';
-    /** 当前样式此刻的参数值（内置样式才有），和电脑「更多设置」里的滑杆一一对应。 */
-    tuningValues?: Record<string, number | boolean | string>;
+    /** 当前样式此刻的参数值（内置样式才有），和被控端「更多设置」里的滑杆一一对应。 */
+    tuningValues?: Record<string, unknown>;
 };
 
 /** 局域网联动状态，原生 `StateJson.lanJson()` 原样给过来。 */
 export type LanState = {
     /** 联动总开关（关掉后完全不碰局域网）。 */
     enabled: boolean;
-    /** `device` = 本机 Folia 妙控窗；`lan` = 同一 Wi-Fi 上的桌面版 Folia。 */
-    target: 'device' | 'lan';
+    /** 联动角色：host=被控端，control=控制端，device=KT 版（旧原生只有 'lan'，读取时归一化成 control）。 */
+    target: LanRole;
+    role?: LanRole;
     connected: boolean;
     scanning: boolean;
     host: string;
     port: number;
+    /** 当前连接/本机被控端的设备名。 */
     name: string;
+    /** 当前连接的控制端所连被控端 id；旧原生没有。 */
+    hostId?: string;
     error: string;
     peers: LanPeer[];
-    /** 电脑端能改的样式；老模组/没连上是 null。 */
+    /** 控制端选中的设备 id（lanSelectPeer 写入）。 */
+    selectedPeerId?: string;
+    /** 被控端权限：控制端读远程权限；被控端读本机权限。旧原生可能没有。 */
+    permissions?: LanPermissions | null;
+    /** 被控端能力（控制端读）；旧原生可能没有。 */
+    capabilities?: LanCapabilities | null;
+    /** 控制端接受开关；缺省按 true/true/false 处理。 */
+    accept?: LanAccept;
+    /** 被控端的样式（目录 + 当前值）；老模组/没连上是 null。 */
     styles?: LanStyles | null;
-    /** 电脑音量 0..1 和静音（联动设置里的音量条回显）。 */
+    styleRev?: number;
+    themeRev?: number;
+    /** 被控端音量 0..1 和静音（联动设置里的音量条回显）。 */
     volume?: number;
     muted?: boolean;
+    /** 被控端服务状态（角色 host 时有效）；旧原生没有。 */
+    hostService?: LanHostServiceState | null;
 };
 
 export type StateData = {
@@ -90,15 +221,15 @@ export type StateData = {
     playing: boolean;
     buffering?: boolean;
     /**
-     * 局域网联动状态：目标（device = 本机妙控窗 / lan = 同一 Wi-Fi 上的电脑）、
-     * 连接情况，以及上次扫描到的电脑。
+     * 多端同步状态：角色（被控端 / 控制端 / KT 版）、连接情况、扫描到的设备，
+     * 以及被控端/控制端的权限、接受开关与样式目录。
      */
     lan?: LanState;
     position: number;
     speed?: number;
     /**
-     * 电脑正在用的主题（电脑版下强制套用）：强调色、关键词高亮色。
-     * 老版本模组/没连上时是 null。
+     * 远端正在用的主题（控制端接受主题时套用；被控端有覆盖时是覆盖后的主题）：
+     * 强调色、关键词高亮色。老版本模组/没连上时是 null。
      */
     lanTheme?: {
         name?: string;
@@ -277,6 +408,31 @@ type NativeBridge = {
     lanResetStyle?: () => void;
     lanSetVolume?: (value: number) => void;
     lanSetMuted?: (muted: boolean) => void;
+    /** v2：控制端选中扫描到的设备（之后 lanConnect(code) 连它）。 */
+    lanSelectPeer?: (id: string) => string;
+    /** v2：被控端自己的状态（含二维码 data URL、6 位码、客户端）；旧原生没有。 */
+    lanHostStatus?: () => string;
+    /** v2：开关被控端配对窗口。 */
+    lanHostPairWindow?: (open: boolean) => void;
+    lanHostRotate?: () => void;
+    lanHostRevokeAll?: () => void;
+    lanHostRevokeClient?: (id: string) => void;
+    lanHostClearThemeOverride?: () => void;
+    /** v2：被控端 Web 宿主代理推送本机样式/主题。 */
+    lanHostPush?: (json: string) => void;
+    /** v2：取被控端待执行的样式命令（since 之后未 ack 的），返回 JSON 数组。 */
+    lanHostCommands?: (since: number) => string;
+    lanHostAck?: (seq: number) => void;
+    /** v2：控制端把样式补丁回传给被控端。 */
+    lanApplyStyle?: (json: string) => void;
+    /** v2：控制端用本机主题覆盖被控端。 */
+    lanPushTheme?: (json: string) => void;
+    /** v2：控制端把本机当前歌词推到被控端，返回 {"ok":...} JSON。 */
+    lanPushLyrics?: () => string;
+    /** task-10：原生 StyleSync 握手（同步返回 hello JSON）；旧原生没有。 */
+    styleSyncHello?: () => string;
+    /** task-10：页面把本页样式快照 / 应用结果上报给原生 StyleSync。 */
+    styleSyncReport?: (json: string) => void;
     scanQrImage?: () => void;
     getFoliaFeatures?: (trackId: string) => string | null;
     getFoliaBeats?: (title: string, artist: string, album: string, durationMs: number) => string | null;
@@ -492,6 +648,80 @@ const demoState: StateData = {
 
 let demoTick = 0;
 
+const LAN_ROLE_VALUES: readonly LanRole[] = ['host', 'control', 'device'];
+
+/** 原生/旧版字段归一化成角色：旧 "lan" 视作控制端；缺省回退 device（KT）。 */
+export const normalizeLanRole = (value: unknown, fallback: LanRole = 'device'): LanRole => {
+    if (value === 'host' || value === 'control' || value === 'device') return value;
+    if (value === 'lan') return 'control';
+    return fallback;
+};
+
+/** 把可能来自旧原生或半截 JSON 的权限对象补全：缺的键用 fallback。 */
+export const normalizeLanPermissions = (value: unknown, fallback = true): LanPermissions => {
+    const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    const pick = (key: string) => (typeof raw[key] === 'boolean' ? raw[key] as boolean : fallback);
+    return {
+        allowTransport: pick('allowTransport'),
+        allowVolume: pick('allowVolume'),
+        allowQueue: pick('allowQueue'),
+        allowLyrics: pick('allowLyrics'),
+        allowTheme: pick('allowTheme'),
+        allowStyle: pick('allowStyle'),
+        allowPair: pick('allowPair'),
+    };
+};
+
+/** 扁平主题：接受对象或 JSON 字符串；一个颜色/名字都没有就当作没有。 */
+export const normalizeLanTheme = (value: unknown): LanTheme | null => {
+    let raw: unknown = value;
+    if (typeof raw === 'string') {
+        try {
+            raw = JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+    if (!raw || typeof raw !== 'object') return null;
+    const record = raw as Record<string, unknown>;
+    const text = (key: string) => (typeof record[key] === 'string' ? record[key] as string : undefined);
+    const theme: LanTheme = {
+        name: text('name'),
+        accentColor: text('accentColor'),
+        primaryColor: text('primaryColor'),
+        secondaryColor: text('secondaryColor'),
+        backgroundColor: text('backgroundColor'),
+        isDaylight: typeof record.isDaylight === 'boolean' ? record.isDaylight : undefined,
+        wordColors: Array.isArray(record.wordColors)
+            ? record.wordColors
+                .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+                .map(item => ({ word: String(item.word ?? ''), color: String(item.color ?? '') }))
+                .filter(item => item.word && item.color)
+            : undefined,
+    };
+    if (!theme.name && !theme.accentColor && !theme.primaryColor && !theme.backgroundColor) return null;
+    return theme;
+};
+
+/** 旧 StateJson 没有 role/accept：在这里统一补成 v2 形状，旧字段尽量保留。 */
+const normalizeLanState = (lan: LanState | undefined): LanState | undefined => {
+    if (!lan || typeof lan !== 'object') return lan;
+    const role = normalizeLanRole(lan.role, normalizeLanRole(lan.target, 'device'));
+    const acceptRaw = lan.accept && typeof lan.accept === 'object' ? lan.accept : null;
+    const accept: LanAccept = {
+        lyrics: acceptRaw?.lyrics !== false,
+        theme: acceptRaw?.theme !== false,
+        style: acceptRaw?.style === true,
+    };
+    return {
+        ...lan,
+        target: role,
+        role,
+        peers: Array.isArray(lan.peers) ? lan.peers : [],
+        accept,
+    };
+};
+
 /**
  * 读一份状态。
  *
@@ -509,7 +739,9 @@ export function readState(includeQueue = false): StateData {
     }
     try {
         const raw = includeQueue ? (bridge.stateFull?.() ?? bridge.state?.() ?? '{}') : bridge.state();
-        return JSON.parse(raw) as StateData;
+        const parsed = JSON.parse(raw) as StateData;
+        if (parsed && parsed.lan) parsed.lan = normalizeLanState(parsed.lan);
+        return parsed;
     } catch (_) {
         return { ...demoState, notificationAccess: true };
     }
@@ -1506,9 +1738,9 @@ export function bringToFront() {
     }
 }
 
-/* ---------------------------------------------------------------- 局域网联动 */
+/* ---------------------------------------------------------------- 多端同步（LAN 联动） */
 
-/** 扫同一 Wi-Fi 上的电脑；扫描在原生后台跑，结果从 state().lan 里读。 */
+/** 扫同一局域网里的设备；扫描在原生后台跑，结果从 state().lan 里读。 */
 export function lanScan(): string {
     try {
         return bridge?.lanScan?.() ?? '';
@@ -1517,7 +1749,16 @@ export function lanScan(): string {
     }
 }
 
-/** 用上次扫描到的电脑 + 6 位配对码连接。连没连上看 state().lan.connected。 */
+/** 选中扫描到的设备（v2）；之后用 6 位配对码或已存 token 连接。 */
+export function lanSelectPeer(id: string): string {
+    try {
+        return bridge?.lanSelectPeer?.(id) ?? '';
+    } catch (_) {
+        return '';
+    }
+}
+
+/** 连接选中的设备（v2）；旧原生只认 6 位码并连第一台。连没连上看 state().lan.connected。 */
 export function lanConnect(code: string) {
     try {
         bridge?.lanConnect?.(code);
@@ -1552,7 +1793,215 @@ export function scanQrImage() {
     }
 }
 
-/** 让电脑切歌词样式（id 来自 state().lan.styles.modes）。 */
+/** 旧版原生是否带被控端状态接口（缺了就在设置页显示「需要更新」并退回 state 里的轻量信息）。 */
+export function hasLanHostBridge(): boolean {
+    return typeof bridge?.lanHostStatus === 'function';
+}
+
+/** 旧版原生是否带被控端宿主代理接口（推送 + 命令队列）；缺失时宿主代理静默停用。 */
+export function hasLanHostProxy(): boolean {
+    return typeof bridge?.lanHostCommands === 'function' && typeof bridge?.lanHostPush === 'function';
+}
+
+/* ---------------------------------------------------------------- 原生 StyleSync（task-10） */
+
+export type StyleSyncHello = {
+    active?: boolean;
+    ready?: boolean;
+    rev?: number;
+    role?: 'host' | 'control' | 'device' | string;
+    acceptStyle?: boolean;
+    connected?: boolean;
+    source?: string;
+    styles?: {
+        mode?: string;
+        background?: string;
+        intensity?: string;
+        tuningValues?: Record<string, unknown>;
+    } | null;
+    theme?: unknown;
+};
+
+/** 新原生是否带 StyleSync 握手（有则样式同步交给原生；旧原生继续走 useLanSync 的旧逻辑）。 */
+export function hasStyleSync(): boolean {
+    return typeof bridge?.styleSyncHello === 'function';
+}
+
+/** 取原生 StyleSync 当前状态（hello）；缺失/解析失败返回 null。 */
+export function styleSyncHello(): StyleSyncHello | null {
+    try {
+        const raw = bridge?.styleSyncHello?.();
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as unknown;
+        return parsed && typeof parsed === 'object' ? parsed as StyleSyncHello : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/** 上报本页样式快照（origin='local' 用户改动 / origin='applied' 应用原生样式后的实际值）。 */
+export function styleSyncReport(report: Record<string, unknown>): void {
+    try {
+        bridge?.styleSyncReport?.(JSON.stringify(report));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 被控端自己的运行状态（含二维码 data URL、6 位码、已配对客户端）；缺失/解析失败返回 null。 */
+export function lanHostStatus(): LanHostStatusData | null {
+    try {
+        const raw = bridge?.lanHostStatus?.();
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object') return null;
+        const clients = Array.isArray(parsed.clients)
+            ? parsed.clients
+                .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+                .map(item => ({
+                    id: String(item.id ?? ''),
+                    name: String(item.name ?? ''),
+                    platform: String(item.platform ?? ''),
+                    online: Boolean(item.online),
+                    lastSeen: Number(item.lastSeen) || 0,
+                }))
+                .filter(item => item.id)
+            : [];
+        return {
+            running: Boolean(parsed.running),
+            port: Number(parsed.port) || 0,
+            id: String(parsed.id ?? ''),
+            name: String(parsed.name ?? ''),
+            code: String(parsed.code ?? ''),
+            codeExpiresInMs: Number(parsed.codeExpiresInMs) || 0,
+            linkUrl: String(parsed.linkUrl ?? ''),
+            qrDataUrl: String(parsed.qrDataUrl ?? ''),
+            addresses: Array.isArray(parsed.addresses) ? parsed.addresses.map(item => String(item)) : [],
+            pairWindowOpen: Boolean(parsed.pairWindowOpen),
+            pairBlockedUntil: Number(parsed.pairBlockedUntil) || 0,
+            clients,
+            permissions: normalizeLanPermissions(parsed.permissions, true),
+            themeOverride: normalizeLanTheme(parsed.themeOverride),
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+/** 开/关被控端配对窗口（只在被控端配对页打开时放行 /api/pair）。 */
+export function lanHostPairWindow(open: boolean) {
+    try {
+        bridge?.lanHostPairWindow?.(open);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 换一个 6 位配对码；5 分钟有效、配对成功也会自动换。 */
+export function lanHostRotate() {
+    try {
+        bridge?.lanHostRotate?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 清空全部已配对的控制端（token 全部作废）。 */
+export function lanHostRevokeAll() {
+    try {
+        bridge?.lanHostRevokeAll?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 单独移除一个已配对的控制端。 */
+export function lanHostRevokeClient(id: string) {
+    try {
+        if (id) bridge?.lanHostRevokeClient?.(id);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 被控端恢复本机主题（清掉控制端推来的主题覆盖）。 */
+export function lanHostClearThemeOverride() {
+    try {
+        bridge?.lanHostClearThemeOverride?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 被控端宿主代理推送：payload = { styles?: LanStyles; theme?: LanTheme | null }。 */
+export function lanHostPush(payload: { styles?: LanStyles; theme?: LanTheme | null }) {
+    try {
+        if (typeof bridge?.lanHostPush !== 'function') return;
+        bridge.lanHostPush(JSON.stringify(payload));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 取被控端待执行的样式命令；返回 {seq,cmd,value} 数组，应用后必须 lanHostAck(seq)。 */
+export function lanHostCommands(since = 0): LanHostCommand[] {
+    try {
+        const raw = bridge?.lanHostCommands?.(since);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw) as unknown;
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+            .map(item => ({
+                seq: Number(item.seq),
+                cmd: String(item.cmd ?? ''),
+                value: item.value,
+                at: Number(item.at) || 0,
+            }))
+            .filter(item => Number.isFinite(item.seq) && item.cmd);
+    } catch (_) {
+        return [];
+    }
+}
+
+/** 确认某条被控端命令已处理（无论应用成功还是忽略，都要 ack，避免队列卡死）。 */
+export function lanHostAck(seq: number) {
+    try {
+        if (Number.isFinite(seq)) bridge?.lanHostAck?.(seq);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 控制端把本机样式改动回传给被控端：patch = {mode?,background?,intensity?,tuning?}。 */
+export function lanApplyStyle(patch: LanStylePatch) {
+    try {
+        if (!patch || !Object.keys(patch).length) return;
+        bridge?.lanApplyStyle?.(JSON.stringify(patch));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 控制端用本机主题覆盖被控端（被控端以覆盖层显示，直到恢复本机主题/切角色/关闭）。 */
+export function lanPushTheme(theme: LanTheme) {
+    try {
+        bridge?.lanPushTheme?.(JSON.stringify(theme));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 控制端把本机当前歌词推到被控端；返回原生给的 {"ok":...} JSON（旧原生返回空串）。 */
+export function lanPushLyrics(): string {
+    try {
+        return bridge?.lanPushLyrics?.() ?? '';
+    } catch (_) {
+        return '';
+    }
+}
+
+/** 让被控端切歌词样式（id 来自 state().lan.styles.modes）。 */
 export function setLanStyle(id: string) {
     try {
         bridge?.lanSetStyle?.(id);
@@ -1561,7 +2010,7 @@ export function setLanStyle(id: string) {
     }
 }
 
-/** 让电脑切背景（id 来自 state().lan.styles.backgrounds）。 */
+/** 让被控端切背景（id 来自 state().lan.styles.backgrounds）。 */
 export function setLanBackground(id: string) {
     try {
         bridge?.lanSetBackground?.(id);
@@ -1570,7 +2019,7 @@ export function setLanBackground(id: string) {
     }
 }
 
-/** 让电脑改动画强度（calm / normal / chaotic）。 */
+/** 让被控端改动画强度（calm / normal / chaotic）。 */
 export function setLanIntensity(value: string) {
     try {
         bridge?.lanSetIntensity?.(value);
@@ -1579,7 +2028,7 @@ export function setLanIntensity(value: string) {
     }
 }
 
-/** 改电脑当前样式参数；patch 只带变了的键。 */
+/** 改被控端当前样式参数；patch 只带变了的键。 */
 export function setLanTuning(mode: string, patch: Record<string, number | boolean | string>) {
     try {
         if (!mode || Object.keys(patch).length === 0) return;
@@ -1589,7 +2038,7 @@ export function setLanTuning(mode: string, patch: Record<string, number | boolea
     }
 }
 
-/** 让电脑把当前样式参数恢复默认、动画强度回到「标准」。 */
+/** 让被控端把当前样式参数恢复默认、动画强度回到「标准」。 */
 export function resetLanStyle() {
     try {
         bridge?.lanResetStyle?.();
@@ -1598,7 +2047,7 @@ export function resetLanStyle() {
     }
 }
 
-/** 调电脑音量（0..1）；拖完松手再发，别每一帧都打一次局域网。 */
+/** 调被控端音量（0..1）；拖完松手再发，别每一帧都打一次局域网。 */
 export function setLanVolume(value: number) {
     try {
         bridge?.lanSetVolume?.(Math.min(1, Math.max(0, value)));
@@ -1607,7 +2056,7 @@ export function setLanVolume(value: number) {
     }
 }
 
-/** 电脑静音开关。 */
+/** 被控端静音开关。 */
 export function setLanMuted(muted: boolean) {
     try {
         bridge?.lanSetMuted?.(muted);

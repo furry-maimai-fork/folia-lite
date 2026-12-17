@@ -2,7 +2,9 @@ package com.folialite
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import org.json.JSONArray
+import java.util.UUID
 
 /**
  * Lite 自己的少量偏好：面板里的歌词时间轴偏移、手动匹配的歌词来源。
@@ -394,18 +396,119 @@ object Prefs {
         set(value) = sp.edit().putString("remote_next_line_mode", value).apply()
 
     /**
-     * 联动目标：`device` 用同一台手机上的 Folia（原来的妙控窗），
-     * `lan` 用同一 Wi-Fi 上的桌面版 Folia（见 lan/LanLink）。
+     * 联动角色：`host` 被控端（把本机播放/歌词共享出去）、`control` 控制端（连到别的被控端）、
+     * `device` 本机 KT 版（同一台手机上的 Folia 妙控窗）。
+     *
+     * 旧版本只有 `device` / `lan` 两个值，读取时把 `lan` 归一到 `control`，写入也做归一化；
+     * 默认保持 `device`，不改变 KT 版旧行为。
      */
-    /** 联动总开关：关掉后完全不碰局域网（也不接管 MediaRepo），回到通用遥控器。 */
+    var lanTarget: String
+        get() = normalizeLanTarget(sp.getString("lan_target", "device"))
+        set(value) = sp.edit().putString("lan_target", normalizeLanTarget(value)).apply()
+
+    fun normalizeLanTarget(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        "host" -> "host"
+        "control", "lan" -> "control"
+        "device", "kt" -> "device"
+        else -> "device"
+    }
+
+    /** 联动总开关：关掉后完全不碰局域网（也不接管 MediaRepo、停掉被控端服务），回到通用遥控器。 */
     var lanEnabled: Boolean
         get() = sp.getBoolean("lan_enabled", true)
         set(value) = sp.edit().putBoolean("lan_enabled", value).apply()
-    var lanTarget: String
-        get() = sp.getString("lan_target", "device") ?: "device"
-        set(value) = sp.edit().putString("lan_target", if (value == "lan") "lan" else "device").apply()
 
-    /** 上一次连上的电脑。换网络后重新扫描会覆盖。 */
+    /** 设备身份：首次访问生成并持久化，二维码/发现/配对都用它。 */
+    val lanDeviceId: String
+        get() {
+            sp.getString("lan_device_id", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            synchronized(this) {
+                sp.getString("lan_device_id", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+                val fresh = UUID.randomUUID().toString()
+                sp.edit().putString("lan_device_id", fresh).apply()
+                return fresh
+            }
+        }
+
+    /** 设备名：默认机型名，去控制字符、最长 32 字符。 */
+    var lanDeviceName: String
+        get() = sanitizeDeviceName(sp.getString("lan_device_name", null))
+        set(value) = sp.edit().putString("lan_device_name", sanitizeDeviceName(value)).apply()
+
+    fun sanitizeDeviceName(raw: String?): String {
+        val fallback = sanitizeRawDeviceName(Build.MODEL).ifBlank { "Android" }
+        return sanitizeRawDeviceName(raw).ifBlank { fallback }
+    }
+
+    private fun sanitizeRawDeviceName(raw: String?): String =
+        raw.orEmpty().replace(Regex("[\\p{Cntrl}]"), "").trim().take(32)
+
+    /** 控制端接受：歌词/主题默认接受，样式默认不接受（本机样式独立）。 */
+    var lanAcceptLyrics: Boolean
+        get() = sp.getBoolean("lan_accept_lyrics", true)
+        set(value) = sp.edit().putBoolean("lan_accept_lyrics", value).apply()
+
+    var lanAcceptTheme: Boolean
+        get() = sp.getBoolean("lan_accept_theme", true)
+        set(value) = sp.edit().putBoolean("lan_accept_theme", value).apply()
+
+    var lanAcceptStyle: Boolean
+        get() = sp.getBoolean("lan_accept_style", false)
+        set(value) = sp.edit().putBoolean("lan_accept_style", value).apply()
+
+    /** 被控端权限：默认全开。allowControl = allowTransport && allowVolume && allowQueue（旧端兼容）。 */
+    var lanAllowTransport: Boolean
+        get() = sp.getBoolean("lan_allow_transport", true)
+        set(value) = sp.edit().putBoolean("lan_allow_transport", value).apply()
+
+    var lanAllowVolume: Boolean
+        get() = sp.getBoolean("lan_allow_volume", true)
+        set(value) = sp.edit().putBoolean("lan_allow_volume", value).apply()
+
+    var lanAllowQueue: Boolean
+        get() = sp.getBoolean("lan_allow_queue", true)
+        set(value) = sp.edit().putBoolean("lan_allow_queue", value).apply()
+
+    var lanAllowLyrics: Boolean
+        get() = sp.getBoolean("lan_allow_lyrics", true)
+        set(value) = sp.edit().putBoolean("lan_allow_lyrics", value).apply()
+
+    var lanAllowTheme: Boolean
+        get() = sp.getBoolean("lan_allow_theme", true)
+        set(value) = sp.edit().putBoolean("lan_allow_theme", value).apply()
+
+    var lanAllowStyle: Boolean
+        get() = sp.getBoolean("lan_allow_style", true)
+        set(value) = sp.edit().putBoolean("lan_allow_style", value).apply()
+
+    var lanAllowPair: Boolean
+        get() = sp.getBoolean("lan_allow_pair", true)
+        set(value) = sp.edit().putBoolean("lan_allow_pair", value).apply()
+
+    /** 被控端已发出的 token 记录：token -> {id,name,platform,at,lastSeen}。最多 10 台。 */
+    var lanHostTokensJson: String
+        get() = sp.getString("lan_host_tokens_json", "{}") ?: "{}"
+        set(value) = sp.edit().putString("lan_host_tokens_json", value).apply()
+
+    /** 被控端的主题覆盖（flat JSON）；空表示用本机主题。 */
+    var lanHostThemeOverride: String?
+        get() = sp.getString("lan_host_theme_override", null)?.takeIf { it.isNotBlank() }
+        set(value) = sp.edit().putString("lan_host_theme_override", value?.takeIf { it.isNotBlank() }).apply()
+
+    /**
+     * 原生 StyleSync 的持久化状态（本机权威样式/样式目录/tuning 默认值/本机 flat 主题）。
+     * 重启后先按它恢复权威样式，页面 hello 时再对齐；控制端接受样式期间它保存的是「本机快照」。
+     */
+    var styleSyncStateJson: String
+        get() = sp.getString("style_sync_state_json", "{}") ?: "{}"
+        set(value) = sp.edit().putString("style_sync_state_json", value).apply()
+
+    /** 当前连接（或最近连接）的被控端设备 id，用于二维码/列表匹配与已配对判断。 */
+    var lanHostId: String?
+        get() = sp.getString("lan_host_id", null)?.takeIf { it.isNotBlank() }
+        set(value) = sp.edit().putString("lan_host_id", value?.takeIf { it.isNotBlank() }).apply()
+
+    /** 上一次连上的被控端 IP。换网络后重新扫描会覆盖。 */
     var lanHost: String?
         get() = sp.getString("lan_host", null)
         set(value) = sp.edit().putString("lan_host", value).apply()

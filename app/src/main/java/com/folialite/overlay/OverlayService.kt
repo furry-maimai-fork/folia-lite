@@ -536,6 +536,8 @@ class OverlayService : Service() {
                     "window.__foliaOverlayRefresh && window.__foliaOverlayRefresh();",
                     null,
                 )
+                // 悬浮窗显示时让各页面拉一次原生样式权威状态（后台冻结期间可能漏了广播）。
+                view.postDelayed({ runCatching { com.folialite.lan.StyleSync.broadcastPull() } }, 120)
                 view.postDelayed({ applyOverlayBottomInset() }, 60)
             }
         }

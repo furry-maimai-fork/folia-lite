@@ -801,6 +801,9 @@ object MediaRepo {
         }
     }
 
+    /** 被控端能力查询：能不能对系统媒体会话做精确 seek（有绑定的 controller 才可靠）。 */
+    fun supportsSeek(): Boolean = !externalActive && controller != null
+
     fun control(action: String, seekMs: Long = -1) {
         if (externalActive) {
             if (externalSource == ExternalSource.SUPERLYRIC || externalSource == ExternalSource.LYRICON) {

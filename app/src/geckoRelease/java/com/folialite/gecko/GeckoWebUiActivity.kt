@@ -21,6 +21,10 @@ import com.folialite.ModStore
 import com.folialite.Prefs
 import com.folialite.SpectrumStore
 import com.folialite.VideoStore
+import com.folialite.lan.LanHost
+import com.folialite.lan.LanLink
+import com.folialite.lan.QrImage
+import com.folialite.lan.SyncHostService
 import com.folialite.overlay.OverlayService
 import com.folialite.remote.RemoteWindowService
 import org.json.JSONObject
@@ -125,6 +129,23 @@ class GeckoWebUiActivity : AppCompatActivity() {
             val json = SpectrumStore.savePickedAudio(applicationContext, uri)
             runOnUiThread {
                 storeCallback("__spectrum__", json)
+            }
+        }.start()
+    }
+
+    /** 相册选二维码配对（与 WebView 版 MainActivity 一致）：解码后交给 LanLink 切控制端并连接。 */
+    private val qrPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val text = QrImage.decode(applicationContext, uri)
+            val ok = text != null && LanLink.connectFromLinkText(text)
+            if (!ok) {
+                LanLink.reportError("这张图里没认出配对二维码")
+                runOnUiThread {
+                    runCatching {
+                        android.widget.Toast.makeText(this@GeckoWebUiActivity, "这张图里没认出配对二维码", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }.start()
     }
@@ -321,6 +342,17 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { spectrumPicker.launch("audio/*") }
     }
 
+    /** 相册选二维码图片配对；相机扫码交给系统相机/App Link。 */
+    fun pickQrImage() {
+        runCatching { qrPicker.launch("image/*") }.onFailure {
+            runOnUiThread {
+                runCatching {
+                    android.widget.Toast.makeText(this, "没有可用的相册", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     fun consumeCallback(id: String): String = callbackResults.remove(id).orEmpty()
 
     /**
@@ -359,6 +391,10 @@ class GeckoWebUiActivity : AppCompatActivity() {
         }
         hasResumed = true
         OverlayService.setAppForeground(true)
+        // 回到前台：补拉多端同步被控端前台服务（上次若受 Android 12+ 后台限制只起了进程内服务）。
+        runCatching { SyncHostService.sync(this) }
+        // 页面解冻后拉一次原生 StyleSync 权威样式（Gecko 没有 evaluateJavascript 广播）。
+        runCatching { com.folialite.lan.StyleSync.broadcastPull() }
         runCatching { com.folialite.ModMarketClient.prefetch(this) }
         if (Prefs.overlayEnabled && Settings.canDrawOverlays(this)) {
             runCatching { OverlayService.start(this) }
@@ -374,6 +410,8 @@ class GeckoWebUiActivity : AppCompatActivity() {
     override fun onPause() {
         session?.setFocused(false)
         session?.setActive(false)
+        // 离开页面/进后台：关闭被控端配对窗（已配对控制端不受影响）。
+        runCatching { LanHost.closePairWindow() }
         OverlayService.setAppForeground(false)
         if (Prefs.overlayEnabled) runCatching { OverlayService.start(this) }
         if (Prefs.remoteWindowEnabled) runCatching { RemoteWindowService.start(this) }

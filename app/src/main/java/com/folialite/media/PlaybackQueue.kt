@@ -28,7 +28,8 @@ object PlaybackQueue {
     )
 
     private val main = Handler(Looper.getMainLooper())
-    private val entries = ArrayList<Entry>()
+    // 主线程改、被控端 HTTP 线程读：写时复制列表，读侧不用加锁也不会撞上并发修改。
+    private val entries = java.util.concurrent.CopyOnWriteArrayList<Entry>()
     private var cursor = 0
     private var jumpStreak = 0
     private var switching = false
@@ -43,6 +44,9 @@ object PlaybackQueue {
      */
     private var cachedSnapshot: JSONObject? = null
     private var snapshotDirty = true
+
+    /** 队列版本号：内容/当前曲变化就 +1（被控端 /api/state 与 /api/queue 用）。 */
+    @Volatile private var rev = 1
 
     fun init(ctx: Context) {
         if (initialized) return
@@ -156,6 +160,38 @@ object PlaybackQueue {
         return result
     }
 
+    /** 被控端队列摘要：{rev,index,length,kind}（不含条目/封面）。 */
+    fun hostSummary(): JSONObject = JSONObject()
+        .put("rev", rev)
+        .put("length", entries.size)
+        .put("index", cursor)
+        .put("kind", "native")
+
+    /** 被控端队列条目：每行 {index,title,artist,key}，不带封面 base64。 */
+    fun hostItems(): JSONArray = JSONArray().apply {
+        entries.forEachIndexed { index, entry ->
+            put(
+                JSONObject().apply {
+                    put("index", index)
+                    put("title", entry.title)
+                    put("artist", entry.artist)
+                    put("key", entry.key)
+                },
+            )
+        }
+    }
+
+    /** 按队列下标取曲目 key（被控端 playIndex 命令把 index 换算成 key）。 */
+    fun keyAt(index: Int): String? = entries.getOrNull(index)?.key
+
+    /** 当前队列里某首的下标；不在队列返回 -1。 */
+    fun indexOfKey(key: String): Int = entries.indexOfFirst { it.key == key }
+
+    /** 被控端 HTTP 线程点歌：切回主线程执行（队列状态由主线程串行维护）。 */
+    fun selectOnMain(key: String) {
+        main.post { select(key) }
+    }
+
     /** 用户从队列里点一首：连续发 prev/next，最后只校验落点；失败按实际位置对齐。 */
     fun select(targetKey: String, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
         if (switching) {
@@ -177,7 +213,7 @@ object PlaybackQueue {
         }
         if (currentIndex == targetIndex) {
             cursor = targetIndex
-            snapshotDirty = true
+            persist()
             onDone(true, "")
             return
         }
@@ -303,6 +339,7 @@ object PlaybackQueue {
 
     private fun persist() {
         snapshotDirty = true
+        rev += 1
         // 队列不落盘：只活在运行内存里，进程结束就清空。封面单独走磁盘缓存。
     }
 }

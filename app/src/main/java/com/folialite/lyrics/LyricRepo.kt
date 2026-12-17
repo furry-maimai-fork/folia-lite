@@ -89,6 +89,8 @@ object LyricRepo {
                 pendingClear = null
                 val previous = currentTrack
                 currentTrack = track
+                // 歌词覆盖只对推送时那一首有效：换歌就清掉锁，让新歌按正常流程匹配。
+                if (hostOverrideKey.isNotEmpty() && hostOverrideKey != track.key) hostOverrideKey = ""
                 // 换歌就原生查一次精确云缓存；接收模式只等 API，不主动查在线服务。
                 if (!LyricApi.isReceiving() || isApiFallbackActive()) {
                     Thread {
@@ -152,12 +154,19 @@ object LyricRepo {
         // 文档没了就不算「远端已套用」：否则 LanLink 的自愈重试会以为这首已经用上电脑歌词，
         // 再也不去重拉，界面就永远停在「没有歌词」的音符上，只能重启 App。
         remoteKey = ""
+        hostOverrideKey = ""
         revision++
         notifyListeners()
     }
 
-    /** 电脑发来的歌词用这个 source 标记，用来判断「这份是远端锁定的，别被本地匹配盖掉」。 */
-    private const val REMOTE_SOURCE = "电脑"
+    /**
+     * 被控端（远端）发来的歌词用这个 source 标记：判断「这份是远端锁定的，别被本地匹配盖掉」，
+     * 也作为控制端歌词来源显示。LanLink 解析远端歌词时也用它做 sourceOverride。
+     */
+    const val REMOTE_SOURCE = "被控端"
+
+    /** 被控端：控制端显式「把本机歌词同步到被控端」推来的歌词用这个 source 标记。 */
+    private const val HOST_OVERRIDE_SOURCE = "同步覆盖"
 
     /** 电脑版下等电脑发歌词最多等这么久，超时就自己匹配（否则切歌太快会一直空着）。 */
     private const val REMOTE_LYRICS_WAIT_MS = 6_000L
@@ -176,6 +185,9 @@ object LyricRepo {
 
     /** 已经锁定为远端歌词的曲目 key（空 = 没有）。 */
     @Volatile private var remoteKey = ""
+
+    /** 被控端：控制端推来的歌词覆盖锁定的曲目 key（空 = 没有覆盖）；本机手动/自动匹配时清掉。 */
+    @Volatile private var hostOverrideKey = ""
 
     /** 这一首是否**真的**已经在用电脑发来的歌词：光有 key 不算，文档被清掉之后要能重拉。 */
     fun remoteApplied(trackKey: String): Boolean =
@@ -218,6 +230,8 @@ object LyricRepo {
         pendingClear?.let { mainHandler.removeCallbacks(it) }
         pendingClear = null
         remoteKey = ""
+        // 外部接收源接管当前歌词：控制端推来的宿主覆盖作废。
+        hostOverrideKey = ""
         matchedKey = actualKey
         val applied = setDoc(context, result, actualKey, false)
         return applied && doc?.source == source
@@ -233,6 +247,7 @@ object LyricRepo {
         if (current != null && current.source != source) return
         val track = MediaRepo.current
         pendingTrack = track
+        hostOverrideKey = ""
         doc = null
         rawDoc = null
         manual = false
@@ -252,6 +267,7 @@ object LyricRepo {
         pendingClear?.let { mainHandler.removeCallbacks(it) }
         pendingClear = null
         pendingTrack = track
+        hostOverrideKey = ""
         doc = null
         rawDoc = null
         manual = false
@@ -273,6 +289,7 @@ object LyricRepo {
         rawDoc = null
         manual = false
         remoteKey = ""
+        hostOverrideKey = ""
         pendingTrack = track
         matchedKey = ""
         matchAuto(track)
@@ -313,6 +330,192 @@ object LyricRepo {
         matchAuto(track)
     }
 
+    /**
+     * 控制端接受开关变化（lan_accept_lyrics）：清远端锁并重新走一遍匹配。
+     *
+     * 关掉接受时 old 远端歌词不再显示，改回本机在线匹配；打开时若被控端有这一首的歌词，
+     * matchAuto 会再次进入「等待电脑发送歌词」并立刻重拉。被控端角色不受影响。
+     */
+    fun onLanAcceptChanged() {
+        remoteKey = ""
+        val track = MediaRepo.current ?: return
+        if (doc?.source == REMOTE_SOURCE) {
+            doc = null
+            rawDoc = null
+            manual = false
+            matching = true
+            status = "匹配中…"
+            revision++
+            notifyListeners()
+        }
+        matchedKey = ""
+        matchAuto(track)
+    }
+
+    /** 当前显示的歌词是不是控制端推来的宿主覆盖。 */
+    fun hostOverrideActive(): Boolean =
+        hostOverrideKey.isNotEmpty() && hostOverrideKey == MediaRepo.current?.key && doc != null
+
+    /**
+     * 被控端：控制端显式「把本机歌词同步到被控端」。
+     *
+     * 与自动匹配不同，这是用户明确操作，直接盖过本机当前歌词并锁定这一首；
+     * 之后本机手动换歌词/自动匹配/换歌都会清掉这份覆盖。只对当前曲生效。
+     * 返回是否真的套上了。
+     */
+    fun applyHostSync(context: Context, result: LyricDoc, trackKey: String? = null): Boolean {
+        val track = MediaRepo.current ?: return false
+        if (!trackKey.isNullOrBlank() && track.key != trackKey && !sameSong(track, result)) return false
+        val clean = decodeDoc(result)
+        if (clean.lines.isEmpty() || clean.lines.size < 2) return false
+        val actualKey = track.key
+        pendingClear?.let { mainHandler.removeCallbacks(it) }
+        pendingClear = null
+        currentTrack = track
+        pendingTrack = track
+        hostOverrideKey = actualKey
+        remoteKey = ""
+        matchedKey = actualKey
+        rawDoc = clean
+        doc = LyricFilter.apply(clean, filterSettings)
+        manual = false
+        matching = false
+        status = if (clean.source.isNotBlank()) "$HOST_OVERRIDE_SOURCE · ${clean.source}" else HOST_OVERRIDE_SOURCE
+        revision++
+        notifyListeners()
+        return true
+    }
+
+    /** 被控端：清掉控制端推来的歌词覆盖，回到本机自己的歌词（本机换歌词/切角色/关闭服务时也会清）。 */
+    fun clearHostSync(context: Context) {
+        val wasOverride = hostOverrideKey.isNotEmpty()
+        hostOverrideKey = ""
+        if (!wasOverride) return
+        val track = MediaRepo.current
+        doc = null
+        rawDoc = null
+        manual = false
+        matchedKey = ""
+        pendingTrack = track
+        matching = track != null
+        status = if (track == null) "等待播放" else "匹配中…"
+        revision++
+        notifyListeners()
+        if (track != null) matchAuto(track)
+    }
+
+    /* ------------------------------------------------------------ 线上歌词文档（秒） */
+
+    private fun toWireLines(lines: List<LyricLine>): JSONArray = JSONArray().apply {
+        lines.forEach { line ->
+            put(
+                JSONObject().apply {
+                    put("s", line.startMs / 1000.0)
+                    put("e", line.endMs / 1000.0)
+                    put("t", line.text)
+                    line.translation?.let { put("tr", it) }
+                    line.romanization?.let { put("ro", it) }
+                    if (line.words.size > 1) {
+                        put(
+                            "w",
+                            JSONArray().apply {
+                                line.words.forEach { word ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("t", word.text)
+                                            put("s", word.startMs / 1000.0)
+                                            put("e", word.endMs / 1000.0)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * 当前歌词文档的线上形状：{key,title,artist,source,lines:[{s,e,t,tr?,ro?,w?:[{t,s,e}]}]}。
+     *
+     * 时间统一用秒（与 PC 模组 / 旧 LanLink 的 /api/lyrics 一致）；key 是宿主曲目原始 key
+     * （控制端本机 key 带 "lan:" 前缀，回推时去掉）。被控端 /api/lyrics 与 lanPushLyrics 共用。
+     */
+    fun wireDocJson(trackKey: String? = null): JSONObject {
+        val currentDoc = doc
+        val rawKey = (trackKey ?: currentTrack?.key ?: MediaRepo.current?.key ?: "").removePrefix("lan:")
+        return JSONObject().apply {
+            put("rev", revision)
+            put("key", rawKey)
+            put("title", currentDoc?.title?.takeIf { it.isNotBlank() } ?: currentTrack?.title.orEmpty())
+            put("artist", currentDoc?.artist?.takeIf { it.isNotBlank() } ?: currentTrack?.artist.orEmpty())
+            put("source", currentDoc?.source ?: "")
+            put("wordLevel", currentDoc?.wordLevel ?: false)
+            put("lines", if (currentDoc == null) JSONArray() else toWireLines(currentDoc.lines))
+        }
+    }
+
+    /**
+     * 解析线上歌词文档（秒）为 [LyricDoc]；兼容毫秒（若时间值明显是毫秒则按毫秒处理）。
+     * 被控端 setLyrics 与 LanLink 拉取宿主歌词共用。
+     */
+    fun parseWireDoc(json: JSONObject, sourceOverride: String? = null): LyricDoc? {
+        val items = json.optJSONArray("lines") ?: return null
+        if (items.length() == 0) return null
+        var maxTime = 0.0
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            maxTime = maxOf(maxTime, item.optDouble("s", 0.0), item.optDouble("e", 0.0))
+            val words = item.optJSONArray("w") ?: continue
+            for (wordIndex in 0 until words.length()) {
+                val word = words.optJSONObject(wordIndex) ?: continue
+                maxTime = maxOf(maxTime, word.optDouble("s", 0.0), word.optDouble("e", 0.0))
+            }
+        }
+        // 秒为单位时正常歌曲不超过几分钟；毫秒为单位时随便一首歌都远大于 6000。
+        val millis = maxTime > 6000.0
+        fun toMs(value: Double): Long = if (millis) value.toLong() else (value * 1000).toLong()
+        val lines = ArrayList<LyricLine>(items.length())
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val wordsJson = item.optJSONArray("w")
+            val words = ArrayList<LyricWord>()
+            if (wordsJson != null) {
+                for (wordIndex in 0 until wordsJson.length()) {
+                    val word = wordsJson.optJSONObject(wordIndex) ?: continue
+                    words.add(
+                        LyricWord(
+                            text = word.optString("t"),
+                            startMs = toMs(word.optDouble("s", 0.0)),
+                            endMs = toMs(word.optDouble("e", 0.0)),
+                        ),
+                    )
+                }
+            }
+            lines.add(
+                LyricLine(
+                    text = item.optString("t"),
+                    startMs = toMs(item.optDouble("s", 0.0)),
+                    endMs = toMs(item.optDouble("e", 0.0)),
+                    translation = item.optString("tr").takeIf { it.isNotBlank() },
+                    romanization = item.optString("ro").takeIf { it.isNotBlank() },
+                    words = words,
+                ),
+            )
+        }
+        if (lines.isEmpty()) return null
+        val source = sourceOverride?.takeIf { it.isNotBlank() }
+            ?: json.optString("source").takeIf { it.isNotBlank() }
+            ?: "推送歌词"
+        return LyricDoc(
+            source = source,
+            title = json.optString("title"),
+            artist = json.optString("artist"),
+            lines = lines,
+        )
+    }
+
     private fun matchAuto(track: Track) {
         if (LyricApi.isReceiving() && !isApiFallbackActive()) {
             // 收到外部模式时即使有重试/手动触发，也不去请求任何在线平台。
@@ -327,25 +530,27 @@ object LyricRepo {
             return
         }
         val ctx = appContext ?: return
-        // 局域网联动：歌词由电脑整份发过来（就是电脑屏幕上那份），比按歌名/歌手搜准，
-        // 所以这里不再自己匹配，先亮一个「等待电脑」的状态，等 applyRemote 送文档。
-        // 只对「电脑发来的曲目」这样等：电脑没在放时手机自己的播放器要照常匹配。
-        // 电脑那边没有这首的歌词（状态里 lines<=1）时不要干等，直接自己匹配。
-        if (com.folialite.lan.LanLink.connected && track.key.startsWith("lan:") &&
-            com.folialite.lan.LanLink.hasRemoteLyricsFor(track.key)
-        ) {
+        // 控制端且「接受歌词」：歌词由被控端整份发过来（就是它屏幕上那份），比按歌名/歌手搜准，
+        // 所以这里先亮一个「等待被控端」的状态，等 applyRemote 送文档。
+        // 只对「被控端发来的曲目」这样等：被控端没在放时手机自己的播放器要照常匹配。
+        // 被控端暂时没有这首的歌词（lines<=1）也先等约 6 秒——它可能稍后才匹配到；
+        // 超时后本机在线匹配，之后被控端补到歌词会再切回被控端的（applyRemote 优先于本地结果）。
+        // 关掉「接受歌词」后 Prefs.lanAcceptLyrics=false，这里不等待，直接本机匹配。
+        if (Prefs.lanAcceptLyrics && com.folialite.lan.LanLink.connected && track.key.startsWith("lan:")) {
             lastMatchAt = SystemClock.elapsedRealtime()
             pendingTrack = track
             matchedKey = track.key
             doc = null
             manual = false
             matching = true
-            status = "等待电脑发送歌词…"
+            status = "等待被控端发送歌词…"
             revision++
             notifyListeners()
-            // 别等下一轮自愈：让轮询线程立刻重拉一次（很多时候文档就躺在电脑上）。
-            com.folialite.lan.LanLink.requestLyricsNow()
-            // 电脑那边没有歌词（纯音乐、没匹配上）、或者切歌太快把推送吞了：6 秒还没等到就自己匹配。
+            // 别等下一轮自愈：让轮询线程立刻重拉一次（很多时候文档就躺在被控端上）。
+            if (com.folialite.lan.LanLink.hasRemoteLyricsFor(track.key)) {
+                com.folialite.lan.LanLink.requestLyricsNow()
+            }
+            // 被控端没有歌词（纯音乐、没匹配上）、或者切歌太快把推送吞了：约 6 秒还没等到就自己匹配。
             val waitingKey = track.key
             mainHandler.postDelayed({
                 if (remoteKey != waitingKey && MediaRepo.current?.key == waitingKey) {
@@ -362,6 +567,8 @@ object LyricRepo {
     /** 本机按歌名/歌手匹配（原来的逻辑）。局域网「等待电脑」超时后也走这里兜底。 */
     private fun matchAutoLocal(track: Track) {
         val ctx = appContext ?: return
+        // 本机自动匹配开始：清掉控制端推来的歌词覆盖（本机换歌词优先）。
+        hostOverrideKey = ""
         lastMatchAt = SystemClock.elapsedRealtime()
         pendingTrack = track
         matchedKey = track.key
@@ -876,6 +1083,9 @@ object LyricRepo {
             if (!manualMatch && manual && result.source != REMOTE_SOURCE) return false
             // 电脑发来的那份更准：本地在线匹配的迟到结果不许盖掉它。
             if (!manualMatch && remoteKey == trackKey && result.source != REMOTE_SOURCE) return false
+            // 被控端收到控制端推来的歌词覆盖后，本地自动匹配的迟到结果不许盖掉它；
+            // 本机手动匹配/自动匹配开始时已先清锁（见 applyCandidate / matchAutoLocal），不会被这里挡住。
+            if (!manualMatch && hostOverrideKey == trackKey && result.source != HOST_OVERRIDE_SOURCE) return false
         }
         val clean = decodeDoc(result)
         // 空歌词/只有一行不能覆盖当前歌词，否则手动选择会把屏幕清空；外部源允许单行。
@@ -1020,6 +1230,8 @@ object LyricRepo {
             else -> return false
         }
         val track = MediaRepo.current ?: return false
+        // 本机手动换歌词优先：清掉控制端推来的覆盖。
+        hostOverrideKey = ""
         manual = true
         matching = true
         status = "匹配中…"
@@ -1049,6 +1261,7 @@ object LyricRepo {
             // 否则 autoSearch 读缓存又把刚清掉的手动结果装回来。
             runCatching { cacheFile(track).delete() }
         }
+        hostOverrideKey = ""
         doc = null
         manual = false
         matchedKey = ""
