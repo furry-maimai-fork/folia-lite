@@ -151,7 +151,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
 
     // ── 性能与歌词 ────────────────────────────────────────────────
     { id: 'lyric-api', labelKey: 'lite.settings.lyricApi', label: '歌词API开关', path: PERFORMANCE, kind: 'toggle' },
-    { id: 'lyric-filter', labelKey: 'lite.settings.lyricFilter', label: '歌词过滤', path: PERFORMANCE, kind: 'modal' },
+    { id: 'lyric-filter', labelKey: 'lite.settings.lyricFilter', label: '歌词过滤', path: PERFORMANCE, kind: 'modal', gate: '歌词API开关', gateKey: 'lite.settings.lyricApi' },
     { id: 'spectrum', labelKey: 'auto.75c6d62b5d', label: '频谱', path: PERFORMANCE, inRow: '频谱', action: '频谱设置', kind: 'button', gate: '频谱', gateKey: 'auto.75c6d62b5d' },
     { id: 'frame-rate-limit', labelKey: 'auto.0eec16c845', label: '限制帧率', path: PERFORMANCE, kind: 'toggle' },
     { id: 'frame-rate-cap', labelKey: 'auto.dc812f3998', label: '帧率上限', path: PERFORMANCE, kind: 'choice', gate: '限制帧率', gateKey: 'auto.0eec16c845' },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlignJustify, Captions, Check, ChevronRight, Languages, Projector, RotateCcw, Search, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +62,6 @@ import SceneRow from '@/components/scenes/settings/SceneRow';
 import SceneWindow from '@/components/scenes/settings/SceneWindow';
 import { LiteCollapse } from './LiteCollapse';
 import LanHostSection from './LanHostSection';
-import LiteCheckRow from './LiteCheckRow';
 import { useOptimisticSetting } from '../app/useOptimisticSetting';
 import { flatThemeFromLocal, lanPlatformLabel, resolveLanAccept, resolveLanPermissions, resolveLanRole } from '../app/lanSync';
 import { openSetting, searchSettings, type LiteSettingEntry } from './liteSettingsIndex';
@@ -185,6 +184,30 @@ const SettingsSection = ({ title, children }: {
                 host(),
             )}
         </>
+    );
+};
+
+type LiteSwitchRowProps = {
+    label: React.ReactNode;
+    hint?: React.ReactNode;
+    checked: boolean;
+    onChange: (next: boolean) => void;
+    disabled?: boolean;
+    pending?: boolean;
+    /** 测试/自动化定位用（写到 data-lite-switch）。 */
+    switchKey?: string;
+};
+
+// 设置页的滑条开关行：和全站其它设置一样用 Toggle。Toggle 的 aria-labelledby 要自己给，
+// PanelRow 不是 settings kit 的 Row，读不到它的 RowNamingContext。
+const LiteSwitchRow = ({ label, hint, checked, onChange, disabled = false, pending = false, switchKey }: LiteSwitchRowProps) => {
+    const labelId = useId();
+    return (
+        <PanelRow label={<span id={labelId}>{label}</span>} hint={hint}>
+            <span data-lite-switch={switchKey} aria-busy={pending || undefined} className="inline-flex shrink-0">
+                <Toggle checked={checked} onChange={onChange} disabled={disabled} labelledBy={labelId} />
+            </span>
+        </PanelRow>
     );
 };
 
@@ -1788,7 +1811,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             </PanelRow>
                         )}
 
-                        {/* 接受开关：方形勾选行（与「限帧」同款），点击即回显；原生回读确认，超时回滚并短提示。 */}
+                        {/* 接受开关：和其它设置同款的滑条 Toggle；原生回读确认，超时回滚并短提示。 */}
                         <PanelRow
                             label={lt('link.acceptTitle', '接受内容')}
                             hint={!hostSupported
@@ -1801,32 +1824,32 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 {[acceptDraft.lyrics, acceptDraft.theme, acceptDraft.style].filter(Boolean).length}/3
                             </span>
                         </PanelRow>
-                        <LiteCheckRow
+                        <LiteSwitchRow
                             label={lt('link.acceptLyrics', '接受歌词')}
                             hint={lt('link.acceptLyricsHint', '用被控端当前歌词；关闭后本机自行匹配')}
                             checked={acceptDraft.lyrics}
                             pending={acceptLyricsOpt.pending}
                             disabled={!lanConnected || !hostSupported}
                             onChange={value => updateAccept('lyrics', value)}
-                            checkKey="lan-accept-lyrics"
+                            switchKey="lan-accept-lyrics"
                         />
-                        <LiteCheckRow
+                        <LiteSwitchRow
                             label={lt('link.acceptTheme', '接受主题')}
                             hint={lt('link.acceptThemeHint', '跟随被控端主题；关闭后使用本机主题')}
                             checked={acceptDraft.theme}
                             pending={acceptThemeOpt.pending}
                             disabled={!lanConnected || !hostSupported}
                             onChange={value => updateAccept('theme', value)}
-                            checkKey="lan-accept-theme"
+                            switchKey="lan-accept-theme"
                         />
-                        <LiteCheckRow
+                        <LiteSwitchRow
                             label={lt('link.acceptStyle', '同步两端样式')}
                             hint={lt('link.acceptStyleHint', '开：两端样式保持一致，本机修改会回写被控端；关：本机样式独立')}
                             checked={acceptDraft.style}
                             pending={acceptStyleOpt.pending}
                             disabled={!lanConnected || !hostSupported}
                             onChange={value => updateAccept('style', value)}
-                            checkKey="lan-accept-style"
+                            switchKey="lan-accept-style"
                         />
 
                         {/* 被控端权限状态：只读展示远程 permissions，未开启的项在控制端只读。 */}
@@ -2798,39 +2821,41 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                 >
                     <Toggle checked={lyricApiEnabled} onChange={applyLyricApi} />
                 </PanelRow>
-                <PanelRow label={t('lite.settings.lyricApiMode')}>
-                    <Segmented
-                        value={lyricApiMode}
-                        options={[
-                            { value: 'send_lyricon', label: t('lite.settings.lyricApiSendLyricon') },
-                            { value: 'send_superlyric', label: t('lite.settings.lyricApiSendSuperLyric') },
-                            { value: 'recv_lyricon', label: t('lite.settings.lyricApiRecvLyricon') },
-                            { value: 'recv_superlyric', label: t('lite.settings.lyricApiRecvSuperLyric') },
-                            { value: 'recv_lyricinfo', label: t('lite.settings.lyricApiRecvLyricInfo') },
-                        ]}
-                        onChange={applyLyricApiMode}
-                    />
-                </PanelRow>
-                {!batteryIgnored && (
-                    <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
-                        <span>{t('lite.settings.batteryWhitelist')}</span>
-                        <button
-                            type="button"
-                            onClick={requestIgnoreBatteryOptimization}
-                            className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
-                        >
-                            {t('lite.settings.batteryWhitelistAction')}
-                        </button>
-                    </div>
-                )}
-                <PanelRow
-                    label={t('lite.settings.lyricFilter')}
-                    hint={t('lite.settings.lyricFilterHint')}
-                >
-                    <PanelIconButton label={t('lite.settings.lyricFilter')} onClick={() => openLiteLyricFilter()}>
-                        <SlidersHorizontal size={15} />
-                    </PanelIconButton>
-                </PanelRow>
+                <LiteCollapse open={lyricApiEnabled}>
+                    <PanelRow label={t('lite.settings.lyricApiMode')}>
+                        <Segmented
+                            value={lyricApiMode}
+                            options={[
+                                { value: 'send_lyricon', label: t('lite.settings.lyricApiSendLyricon') },
+                                { value: 'send_superlyric', label: t('lite.settings.lyricApiSendSuperLyric') },
+                                { value: 'recv_lyricon', label: t('lite.settings.lyricApiRecvLyricon') },
+                                { value: 'recv_superlyric', label: t('lite.settings.lyricApiRecvSuperLyric') },
+                                { value: 'recv_lyricinfo', label: t('lite.settings.lyricApiRecvLyricInfo') },
+                            ]}
+                            onChange={applyLyricApiMode}
+                        />
+                    </PanelRow>
+                    {!batteryIgnored && (
+                        <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                            <span>{t('lite.settings.batteryWhitelist')}</span>
+                            <button
+                                type="button"
+                                onClick={requestIgnoreBatteryOptimization}
+                                className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
+                            >
+                                {t('lite.settings.batteryWhitelistAction')}
+                            </button>
+                        </div>
+                    )}
+                    <PanelRow
+                        label={t('lite.settings.lyricFilter')}
+                        hint={t('lite.settings.lyricFilterHint')}
+                    >
+                        <PanelIconButton label={t('lite.settings.lyricFilter')} onClick={() => openLiteLyricFilter()}>
+                            <SlidersHorizontal size={15} />
+                        </PanelIconButton>
+                    </PanelRow>
+                </LiteCollapse>
                 <PanelRow
                     label={lt("auto.75c6d62b5d", "频谱")}
                     hint={spectrum.linked
@@ -2843,12 +2868,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         <Activity size={15} />
                     </PanelIconButton>
                 </PanelRow>
-                <LiteCheckRow
+                <LiteSwitchRow
                     label={lt("auto.0eec16c845", "限帧")}
                     hint={lt("auto.e26e0704fd", "整套界面一起降帧，更省电、少发热")}
                     checked={frameRateLimited}
                     onChange={enabled => setFrameRate(enabled ? 60 : 'off')}
-                    checkKey="fps-limit"
+                    switchKey="fps-limit"
                 />
                 <LiteCollapse open={frameRateLimited}>
                     <PanelRow label={lt("auto.dc812f3998", "帧率上限")} hint={`${frameRate} FPS`}>
