@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale , setAutoWakeOnStart, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -201,7 +201,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [settingResults, setSettingResults] = useState<LiteSettingEntry[]>([]);
     const [searchHint, setSearchHint] = useState('');
     const [languagePref, setLanguagePref] = useState<LiteLanguagePreference>(readLiteLanguagePreference());
-    const [autoWakeOnStart, setAutoWakeOnStartState] = useState(Boolean(model.state.autoWakeOnStart));
     const languageKeyByCode: Record<string, string> = {
         'zh-CN': 'zhCN',
         miao: 'miao',
@@ -1598,15 +1597,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
             <div className="lite-settings-col lite-settings-col--settings">
             <SettingsSection title={t('lite.settings.playbackSection')}>
-                <PanelRow label={t('lite.settings.autoWakeOnStart')} hint={t('lite.settings.autoWakeOnStartHint')}>
-                    <Toggle
-                        checked={autoWakeOnStart}
-                        onChange={value => {
-                            setAutoWakeOnStartState(value);
-                            setAutoWakeOnStart(value);
-                        }}
-                    />
-                </PanelRow>
                 <PanelRow label={t('lite.settings.keepAwake')} hint={t('lite.settings.keepAwakeHint')}>
                     <Toggle
                         checked={keepAwake}

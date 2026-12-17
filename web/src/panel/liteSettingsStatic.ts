@@ -57,7 +57,6 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'section-performance', labelKey: 'auto.b0c4b91e68', label: '性能与歌词', path: [], kind: 'modal' },
 
     // ── 播放与屏幕 ────────────────────────────────────────────────
-    { id: 'auto-wake-on-start', labelKey: 'lite.settings.autoWakeOnStart', label: '进入后自动拉起播放', path: PLAYBACK, kind: 'toggle' },
     { id: 'keep-awake', labelKey: 'lite.settings.keepAwake', label: '保持屏幕常亮', path: PLAYBACK, kind: 'toggle' },
     { id: 'lock-screen-visualizer', labelKey: 'lite.settings.lockVisualizer', label: '锁屏显示可视化', path: PLAYBACK, kind: 'toggle' },
     { id: 'double-tap-pause', labelKey: 'lite.settings.doubleTap', label: '双击暂停/播放', path: PLAYBACK, kind: 'toggle' },

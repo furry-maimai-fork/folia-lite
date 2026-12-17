@@ -32,9 +32,12 @@ export default function LiteStatusToast() {
     const toastKey = message.activityId !== undefined
         ? `activity:${message.activityId}`
         : `${message.type}:${message.text}:${message.nonce ?? 0}`;
+    // 没歌/等授权的提示必须一直留着：只保留内容与按钮，去掉右上角的关闭按钮；
+    // 取消按钮本身也不关闭（见 useLiteNoTrackBanner），有歌后由 hook 收起。
+    const stickyNoTrack = message.channel === 'playback-load' && Boolean(message.persistent) && !message.activity;
 
     return createPortal(
-        <div className="pointer-events-none fixed inset-x-0 top-[30px] z-[600] grid justify-items-center px-4">
+        <div data-lite-no-track={stickyNoTrack ? 'true' : undefined} className="pointer-events-none fixed inset-x-0 top-[30px] z-[600] grid justify-items-center px-4">
             <AnimatePresence>
                 <StatusToast
                     key={toastKey}
