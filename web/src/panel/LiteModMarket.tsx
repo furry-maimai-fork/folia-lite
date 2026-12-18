@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Boxes, RefreshCw } from 'lucide-react';
-import { fetchModMarketCatalog, installMarketMod, listMods, removeMod, type InstalledMod } from '../bridge';
+import { AlertTriangle, ArrowLeft, Boxes, RefreshCw, Search } from 'lucide-react';
+import { settingsTokens } from '@/components/modal/settings/kit/kitTheme';
+import type { Theme } from '@/types';
+import { fetchModMarketCatalog, installMarketMod, listMods, removeMod, type InstalledMod, type ModInstallProgress } from '../bridge';
 import { loadLiteMods } from '../app/liteMods';
 import { useAndroidBack } from '../app/androidBack';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
 
-import { lt } from '../i18n/liteT';
-type MarketMod = {
+import { lt, ltp } from '../i18n/liteT';
+export type MarketMod = {
     id: string;
     name: string;
     version: string;
@@ -52,7 +54,7 @@ const versionParts = (value: string): number[] => value
     .map(part => Number(part) || 0);
 
 /** Market versions are plain dotted numbers; anything missing counts as 0. */
-const isNewerVersion = (candidate: string, current: string): boolean => {
+export const isNewerVersion = (candidate: string, current: string): boolean => {
     const next = versionParts(candidate);
     const held = versionParts(current);
     const length = Math.max(next.length, held.length);
@@ -71,10 +73,54 @@ const isWanted = (mod: MarketMod) => {
     return tags.some(tag => WANTED.has(tag)) || WANTED.has(category);
 };
 
-type Props = { onClose: () => void };
+const formatBytes = (bytes: number): string => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${Math.round(bytes)} B`;
+};
+
+export function InstallProgressBar({ progress }: { progress: ModInstallProgress }) {
+    const total = progress.total ?? 0;
+    const received = progress.received ?? 0;
+    const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : null;
+    const label = progress.phase === 'install'
+        ? lt('modMarket.installing', '正在安装…')
+        : progress.phase === 'verify'
+            ? lt('modMarket.verifying', '正在校验…')
+            : progress.phase === 'error'
+                ? (progress.error || lt('modMarket.installFailed', '安装失败'))
+                : lt('modMarket.downloading', '正在下载…');
+    const detail = progress.phase === 'download'
+        ? (percent != null ? `${percent}% · ${formatBytes(received)} / ${formatBytes(total)}` : formatBytes(received))
+        : '';
+    return (
+        <div className="rounded-lg bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+            <div className="flex items-center justify-between gap-2">
+                <span>{label}</span>
+                {detail && <span className="tabular-nums">{detail}</span>}
+            </div>
+            {progress.phase === 'download' && (
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--st-track)]">
+                    <div
+                        className={`h-full rounded-full bg-[var(--st-accent)] transition-[width] duration-150${percent == null ? ' animate-pulse' : ''}`}
+                        style={{ width: percent != null ? `${percent}%` : '100%' }}
+                    />
+                </div>
+            )}
+        </div>
+    );
+}
+
+type Props = { onClose: () => void; theme?: Theme };
+type MarketStatusFilter = 'all' | 'installed' | 'uninstalled' | 'updates';
 
 /** 独立模组市场页：目录、详情、安装/卸载。 */
-export default function LiteModMarket({ onClose }: Props) {
+export default function LiteModMarket({ onClose, theme }: Props) {
+    const tokens = useMemo(() => settingsTokens(false, theme), [theme]);
+    const [query, setQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState<MarketStatusFilter>('all');
+    const [categoryFilter, setCategoryFilter] = useState('all');
     const { closing, close } = useLiteOverlayClose(onClose);
     useAndroidBack(true, close);
     const [mods, setMods] = useState<MarketMod[]>([]);
@@ -84,6 +130,7 @@ export default function LiteModMarket({ onClose }: Props) {
     const [error, setError] = useState('');
     const [selected, setSelected] = useState<MarketMod | null>(null);
     const [installing, setInstalling] = useState('');
+    const [installProgress, setInstallProgress] = useState<ModInstallProgress | null>(null);
     const [notice, setNotice] = useState('');
     // 详情弹层也要退场动画；它和整页的关闭互不影响。
     const detail = useLiteOverlayClose(() => setSelected(null));
@@ -130,6 +177,35 @@ export default function LiteModMarket({ onClose }: Props) {
         const wanted = mods.filter(isWanted);
         return wanted.filter(mod => !HARDCODED_BLACKLIST.has(mod.id) && !apiBlacklist.has(mod.id));
     }, [mods, apiBlacklist]);
+    const installedById = useMemo(() => new Map(installed.map(item => [item.id, item])), [installed]);
+    const categoryKeys = useMemo(() => Array.from(new Set(
+        visible.map(mod => (mod.category ?? '').trim()).filter(Boolean),
+    )).sort(), [visible]);
+    const categoryLabel = (category: string): string => {
+        if (category === 'visualizer') return lt('modMarket.categoryVisualizer', '歌词动画');
+        if (category === 'background') return lt('modMarket.categoryBackground', '背景');
+        return category === 'ai' ? 'AI' : category;
+    };
+    const searched = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        return visible.filter(mod => {
+            if (categoryFilter !== 'all' && (mod.category ?? '').trim() !== categoryFilter) return false;
+            const entry = installedById.get(mod.id);
+            if (statusFilter === 'installed' && !entry) return false;
+            if (statusFilter === 'uninstalled' && entry) return false;
+            if (statusFilter === 'updates' && !(entry && isNewerVersion(mod.version, entry.version))) return false;
+            if (!needle) return true;
+            return [
+                mod.name, mod.id, mod.author, mod.description, mod.category, ...(mod.tags ?? []),
+            ].some(value => String(value ?? '').toLowerCase().includes(needle));
+        });
+    }, [visible, query, categoryFilter, statusFilter, installedById]);
+    const statusOptions: Array<{ id: MarketStatusFilter; label: string }> = [
+        { id: 'all', label: lt('modMarket.filterAll', '全部') },
+        { id: 'installed', label: lt('modMarket.filterInstalled', '已装') },
+        { id: 'uninstalled', label: lt('modMarket.filterUninstalled', '未装') },
+        { id: 'updates', label: lt('modMarket.filterUpdates', '更新') },
+    ];
     const selectedInstalled = selected ? installed.find(item => item.id === selected.id) : undefined;
     const selectedCanUpdate = Boolean(selected && selectedInstalled && isNewerVersion(selected.version, selectedInstalled.version));
 
@@ -139,19 +215,32 @@ export default function LiteModMarket({ onClose }: Props) {
             return;
         }
         setInstalling(mod.id);
-        setNotice(update ? `正在更新到 v${mod.version}…` : lt("auto.e0ce99ef5b", "正在安装…"));
-        const result = await installMarketMod(mod.download.url, mod.download.sha256);
+        setNotice(update
+            ? ltp('modMarket.updatingTo', '正在更新 {{name}} 到 v{{version}}…', { name: mod.name, version: mod.version })
+            : lt("auto.e0ce99ef5b", "正在安装…"));
+        setInstallProgress({ phase: 'download', received: 0, total: mod.download.size ?? undefined });
+        const result = await installMarketMod(mod.download.url, mod.download.sha256, progress => {
+            setInstallProgress(previous => ({
+                ...previous,
+                ...progress,
+                total: progress.total ?? previous?.total,
+            }));
+        });
         setInstalling('');
+        setInstallProgress(null);
         setNotice(result.ok
-            ? (update ? `已更新到 v${mod.version}` : lt("auto.f423573349", "装好了"))
-            : (result.error || '安装失败'));
+            ? (update
+                ? ltp('modMarket.updatedTo', '已更新到 v{{version}}', { version: mod.version })
+                : lt("auto.f423573349", "装好了"))
+            : (result.error || lt('modMarket.installFailed', '安装失败')));
         await refreshInstalled(true);
     };
 
     return (
         <div
-            className={`lite-page fixed inset-0 z-[500] flex flex-col bg-[var(--st-win)] text-[color:var(--st-t1)]${closing ? ' lite-page-out' : ''}`}
+            className={`lite-page st-window fixed inset-0 z-[500] flex flex-col bg-[var(--st-win)] text-[color:var(--st-t1)]${closing ? ' lite-page-out' : ''}`}
             style={{
+                ...tokens,
                 paddingTop: 'max(16px, var(--lite-safe-top, env(safe-area-inset-top, 0px)))',
                 paddingRight: 'max(16px, var(--lite-safe-right, env(safe-area-inset-right, 0px)))',
                 paddingBottom: 'max(16px, var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px)))',
@@ -174,14 +263,68 @@ export default function LiteModMarket({ onClose }: Props) {
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                 <span>{lt("auto.46260d6bf3", "只支持歌词动画和背景模组，装别的可能让播放页闪退")}</span>
             </div>
+            <div className="mb-2 flex shrink-0 items-center gap-2 rounded-xl bg-[var(--st-fill)] px-3 py-2">
+                <Search size={14} className="shrink-0 text-[color:var(--st-t3)]" />
+                <input
+                    value={query}
+                    onChange={event => setQuery(event.target.value)}
+                    placeholder={lt('modMarket.search', '搜模组：名称 / 作者 / 标签')}
+                    aria-label={lt('modMarket.search', '搜模组：名称 / 作者 / 标签')}
+                    className="min-w-0 flex-1 bg-transparent text-[12px] text-[color:var(--st-t1)] outline-none placeholder:text-[color:var(--st-t3)]"
+                />
+                {query && (
+                    <button type="button" onClick={() => setQuery('')} aria-label={lt('auto.6c14bd7f6f', '关闭')} className="shrink-0 text-[color:var(--st-t3)]">✕</button>
+                )}
+                <span className="shrink-0 text-[10px] text-[color:var(--st-t3)]">{searched.length}/{visible.length}</span>
+            </div>
+            <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5">
+                {statusOptions.map(option => (
+                    <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={statusFilter === option.id}
+                        onClick={() => setStatusFilter(option.id)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[10px] transition-colors ${statusFilter === option.id ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'}`}
+                    >
+                        {option.label}
+                    </button>
+                ))}
+            </div>
+            {categoryKeys.length > 0 && (
+                <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-[color:var(--st-t3)]">{lt('modMarket.category', '分类')}</span>
+                    <button
+                        type="button"
+                        aria-pressed={categoryFilter === 'all'}
+                        onClick={() => setCategoryFilter('all')}
+                        className={`rounded-lg px-2 py-1 text-[10px] ${categoryFilter === 'all' ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'}`}
+                    >
+                        {lt('modMarket.filterAll', '全部')}
+                    </button>
+                    {categoryKeys.map(category => (
+                        <button
+                            key={category}
+                            type="button"
+                            aria-pressed={categoryFilter === category}
+                            onClick={() => setCategoryFilter(category)}
+                            className={`rounded-lg px-2 py-1 text-[10px] ${categoryFilter === category ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'}`}
+                        >
+                            {categoryLabel(category)}
+                        </button>
+                    ))}
+                </div>
+            )}
             {loading && <div className="mb-2 rounded-lg bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">{lt("auto.b08776cffc", "正在拉取模组…")}</div>}
+            {installing && installProgress && <div className="mb-2"><InstallProgressBar progress={installProgress} /></div>}
             {notice && <div className="mb-2 rounded-lg bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">{notice}</div>}
             {error && <div className="mb-2 rounded-lg bg-red-500/15 px-3 py-2 text-[11px] text-red-300">{error}</div>}
             <div className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 auto-rows-min grid-cols-1 gap-2 overflow-y-auto pb-2 sm:grid-cols-2 lg:grid-cols-3">
-                {!loading && !error && visible.length === 0 && (
-                    <div className="rounded-xl bg-[var(--st-fill)] px-3 py-4 text-[11px] text-[color:var(--st-t2)]">{lt("auto.e46fdd0511", "还没有能用的模组")}</div>
+                {!loading && !error && searched.length === 0 && (
+                    <div className="rounded-xl bg-[var(--st-fill)] px-3 py-4 text-[11px] text-[color:var(--st-t2)]">
+                        {visible.length === 0 ? lt("auto.e46fdd0511", "还没有能用的模组") : lt('modMarket.noResult', '没找到匹配的模组')}
+                    </div>
                 )}
-                {visible.map(mod => (
+                {searched.map(mod => (
                     <button key={mod.id} type="button" onClick={() => { detail.reset(); setSelected(mod); setNotice(''); }} className="w-full overflow-hidden rounded-xl border border-[var(--st-line)] bg-[var(--st-fill)] text-left">
                         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--st-fill2)]">
                             {previewUrl(mod) ? (
@@ -202,7 +345,7 @@ export default function LiteModMarket({ onClose }: Props) {
                                 const canUpdate = isNewerVersion(mod.version, entry.version);
                                 return (
                                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] ${canUpdate ? 'bg-amber-400/25 text-amber-200' : 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'}`}>
-                                        {canUpdate ? `可更新 v${mod.version}` : lt("auto.eb88ff57c9", "已装")}
+                                        {canUpdate ? `${lt('modMarket.updateAvailable', '可更新')} v${mod.version}` : lt("auto.eb88ff57c9", "已装")}
                                     </span>
                                 );
                             })()}
@@ -229,10 +372,15 @@ export default function LiteModMarket({ onClose }: Props) {
                                 {(selected.tags ?? []).map(tag => <span key={tag} className="rounded-full bg-[var(--st-fill2)] px-2 py-0.5 text-[9px]">{tag}</span>)}
                             </div>
                         </div>
+                        {installing === selected.id && installProgress && (
+                            <div className="border-t border-[var(--st-line)] px-4 py-2">
+                                <InstallProgressBar progress={installProgress} />
+                            </div>
+                        )}
                         <div className="flex items-center justify-end gap-2 border-t border-[var(--st-line)] px-4 py-3">
                             {selectedInstalled && (
                                 <span className="mr-auto text-[10px] text-[color:var(--st-t2)]">{lt("auto.bebe3e97c1", "已装 v")}{selectedInstalled.version}
-                                    {selectedCanUpdate ? ` · 可更新到 v${selected.version}` : ''}
+                                    {selectedCanUpdate ? ` · ${ltp('modMarket.updateAvailableTo', '可更新到 v{{version}}', { version: selected.version })}` : ''}
                                 </span>
                             )}
                             {selectedInstalled ? (
@@ -244,7 +392,7 @@ export default function LiteModMarket({ onClose }: Props) {
                                             onClick={() => void installOrUpdate(selected, true)}
                                             className="rounded-lg bg-[var(--st-accent)] px-3 py-1.5 text-[11px] text-[color:var(--st-on-accent)] disabled:opacity-50"
                                         >
-                                            {installing === selected.id ? lt("auto.711389be2e", "正在更新…") : `更新到 v${selected.version}`}
+                                            {installing === selected.id ? lt("auto.711389be2e", "正在更新…") : ltp('modMarket.updateTo', '更新到 v{{version}}', { version: selected.version })}
                                         </button>
                                     )}
                                     <button type="button" onClick={() => { removeMod(selected.id); void refreshInstalled(true); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-lg bg-red-500/20 px-3 py-1.5 text-[11px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>

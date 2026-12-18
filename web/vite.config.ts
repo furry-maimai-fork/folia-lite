@@ -387,6 +387,28 @@ export default defineConfig({
                 return { code: patched, map: null };
             },
         },
+        {
+            // 纯音乐（没有歌词）时随机切换歌词样式，样式过渡偶尔会把两层的离场回调前后脚都跑完，
+            // layers 变空后 nextShownLayers 读 top.leaving 会崩整个页面。这里让已重新上屏的层忽略旧回调，
+            // 并给空数组兜底；上游源码只读，按既有方式用构建期补丁改。
+            name: 'folia-lite-style-transition-guard',
+            transform(code: string, id: string) {
+                if (!id.replace(/\\/g, '/').endsWith('styleTransition/layerTransition.ts')) return null;
+                const patched = patchCode(code, [
+                    [
+                        /const top = layers\[layers\.length - 1\];/,
+                        'const top = layers[layers.length - 1] ?? { key: 0, value, leaving: false, comesIn: false, waits: false };',
+                        'empty layers guard',
+                    ],
+                    [
+                        /layer\.key !== key/,
+                        '(layer.key !== key || !layer.leaving)',
+                        'stale onLeft guard',
+                    ],
+                ], 'layerTransition.ts');
+                return { code: patched, map: null };
+            },
+        },
         traditionalLocalePlugin(),
     ],
     resolve: {

@@ -275,7 +275,9 @@ class GeckoWebUiActivity : AppCompatActivity() {
     fun installMarketMod(url: String, sha256: String, callbackId: String) {
         Thread {
             val result = runCatching {
-                com.folialite.ModMarketClient.install(applicationContext, url, sha256)
+                com.folialite.ModMarketClient.install(applicationContext, url, sha256) { progress ->
+                    com.folialite.ModMarketClient.updateProgress(callbackId, progress.toString())
+                }
             }.getOrElse {
                 org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
             }

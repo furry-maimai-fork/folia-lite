@@ -522,6 +522,7 @@ class GeckoNativeBridge(private val context: Context) {
                     ModMarketClient.prefetch(context)
                     ModMarketClient.cachedCatalog(context)
                 }
+                "modMarketInstallStatus" -> ModMarketClient.progressOf(args.optString(0))
                 "modMarketReadme" -> ModMarketClient.readme(context, args.optString(0))
                 "installMarketMod" -> {
                     (context as? GeckoWebUiActivity)?.installMarketMod(

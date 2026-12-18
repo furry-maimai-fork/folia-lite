@@ -62,18 +62,22 @@ object SettingsStore {
         ensureLoaded()
         values!!.put(key, value)
         persistLocked()
+        // 随机动画的开关 / 随机池也由原生这边记住；网页写完立刻重新抽一次并广播。
+        runCatching { RandomVisualizerStore.onSettingChanged(key) }
     }
 
     fun remove(key: String) = synchronized(lock) {
         ensureLoaded()
         values!!.remove(key)
         persistLocked()
+        runCatching { RandomVisualizerStore.onSettingChanged(key) }
     }
 
     fun clear() = synchronized(lock) {
         ensureLoaded()
         values = JSONObject()
         persistLocked()
+        runCatching { RandomVisualizerStore.onSettingChanged(null) }
     }
 
     fun importAll(raw: String) = synchronized(lock) {
@@ -87,6 +91,7 @@ object SettingsStore {
             }
             persistLocked()
         }
+        runCatching { RandomVisualizerStore.onSettingChanged(null) }
     }
 
     private fun ensureLoaded() {

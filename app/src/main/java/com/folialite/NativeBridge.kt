@@ -1063,13 +1063,20 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun consumeCallback(id: String): String = installResults.remove(id).orEmpty()
 
+    /** 模组市场下载进度（安装结果仍走 consumeCallback）。 */
+    @JavascriptInterface
+    fun modMarketInstallStatus(id: String): String = ModMarketClient.progressOf(id)
+
     @JavascriptInterface
     fun installMarketModAsync(url: String, sha256: String, callbackId: String) {
         Thread {
-            val result = runCatching { ModMarketClient.install(activity, url, sha256) }
-                .getOrElse {
-                    org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+            val result = runCatching {
+                ModMarketClient.install(activity, url, sha256) { progress ->
+                    ModMarketClient.updateProgress(callbackId, progress.toString())
                 }
+            }.getOrElse {
+                org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+            }
             installResults[callbackId] = result
         }.start()
     }

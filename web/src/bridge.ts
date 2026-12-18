@@ -489,6 +489,8 @@ type NativeBridge = {
     clearMatch?: () => void;
     modMarketCatalog?: () => string;
     modMarketReadme?: (url: string) => string;
+    /** 模组市场安装任务的下载进度（按 installMarketModAsync 的 callbackId 查询）。 */
+    modMarketInstallStatus?: (callbackId: string) => string;
     listMods?: () => string;
     pickModZip?: (callbackId: string) => void;
     removeMod?: (id: string) => void;
@@ -2116,7 +2118,23 @@ export function clearMatch() {
     bridge?.clearMatch?.();
 }
 
-export type ModMarketAnswer = { ok: boolean; body: string; error?: string };
+export type ModMarketAnswer = {
+    ok: boolean;
+    body: string;
+    error?: string;
+    /** 实际响应的市场站点（镜像探测后选择的那一个）。 */
+    origin?: string;
+    mirror?: boolean;
+    probeMs?: number;
+};
+
+export type ModInstallProgress = {
+    phase: 'download' | 'verify' | 'install' | 'done' | 'error';
+    received?: number;
+    total?: number;
+    origin?: string;
+    error?: string;
+};
 
 export function fetchModMarketCatalog(): ModMarketAnswer {
     try {
@@ -2320,10 +2338,20 @@ export function fsRequestAllFilesAccess() {
     }
 }
 
-function waitNativeResult(id: string): Promise<string> {
+function waitNativeResult(id: string, onProgress?: (progress: ModInstallProgress) => void): Promise<string> {
     return new Promise(resolve => {
         let attempts = 0;
+        let lastProgress = '';
         const tick = () => {
+            const progressRaw = bridge?.modMarketInstallStatus?.(id) ?? '';
+            if (progressRaw && progressRaw !== lastProgress) {
+                lastProgress = progressRaw;
+                try {
+                    onProgress?.(JSON.parse(progressRaw) as ModInstallProgress);
+                } catch {
+                    // ignore malformed progress
+                }
+            }
             const raw = bridge?.consumeCallback?.(id);
             if (raw) {
                 resolve(raw);
@@ -2333,20 +2361,20 @@ function waitNativeResult(id: string): Promise<string> {
                 resolve('');
                 return;
             }
-            window.setTimeout(tick, 250);
+            window.setTimeout(tick, 150);
         };
         window.setTimeout(tick, 150);
     });
 }
 
-export async function installMarketMod(url: string, sha256: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+export async function installMarketMod(url: string, sha256: string, onProgress?: (progress: ModInstallProgress) => void): Promise<{ ok: boolean; id?: string; error?: string }> {
     const nativeInstall = bridge?.installMarketMod;
     if (!nativeInstall) return { ok: false, error: '当前环境不支持安装' };
     const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     if (bridge?.installMarketModAsync) {
         try {
             bridge.installMarketModAsync(url, sha256, id);
-            const raw = await waitNativeResult(id);
+            const raw = await waitNativeResult(id, onProgress);
             return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
         } catch {
             return { ok: false, error: '安装返回格式错误' };
@@ -2376,7 +2404,7 @@ export async function installMarketMod(url: string, sha256: string): Promise<{ o
             });
         }
         nativeInstall(url, sha256, id);
-        const raw = await waitNativeResult(id);
+        const raw = await waitNativeResult(id, onProgress);
         return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
     } catch {
         return { ok: false, error: '安装返回格式错误' };

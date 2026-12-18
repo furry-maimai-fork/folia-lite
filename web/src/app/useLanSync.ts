@@ -176,7 +176,8 @@ const applyStyleToStore = (input: ApplyStyleInput, changeIntensity: ChangeIntens
     if (mode) {
         if (hasVisualizerMode(mode)) {
             const store = useVisualizerSettingsStore.getState();
-            if (store.visualizerMode !== mode) store.handleSetVisualizerMode(mode as VisualizerMode);
+            // 样式同步（含原生随机广播）改的是当前画面，不是用户手动选了样式；不能把每首随机关掉。
+            if (store.visualizerMode !== mode) store.handleSetVisualizerMode(mode as VisualizerMode, { notify: false, preserveRandom: true });
         } else {
             result.skippedMode = true;
         }

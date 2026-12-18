@@ -174,12 +174,12 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
         setUiHidden(hidden => !hidden);
     };
 
-    // Diorama/Monet own their canvas gestures, so the normal surface handler
+    // Diorama/Monet/Machi own their canvas gestures, so the normal surface handler
     // ignores them. Listen passively at window level for a clean tap: the scene
     // still gets its drag/click events, but tapping blank space can still
-    // hide/show the player chrome.
+    // hide/show the player chrome. Machi's drag is its camera angle — never a song swipe.
     useEffect(() => {
-        if (mode !== 'monet' && mode !== 'diorama') return undefined;
+        if (mode !== 'monet' && mode !== 'diorama' && mode !== 'machi') return undefined;
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
         let touchStart: { x: number; y: number; time: number } | null = null;
         let panelAtStart = false;
@@ -200,7 +200,8 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             lastTapAt = Date.now();
             if (elapsed <= 1200 && Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.1) {
                 window.clearTimeout(singleTapTimer);
-                if (model.state.gestureSwipeSwitch !== false) {
+                // 町景的横向拖动是在转视角，不是切歌。
+                if (mode !== 'machi' && model.state.gestureSwipeSwitch !== false) {
                     control(dx > 0 ? 'prev' : 'next');
                 }
                 return;
@@ -299,11 +300,11 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
     // Monet/Metaphor-style scenes and all mod visualizers are excluded too; their
     // lyric rails, covers and camera controls are draggable.
     const gestureBlocked = (target: EventTarget | null) => {
-        if (mode === 'monet' || mode === 'diorama') return true;
+        if (mode === 'monet' || mode === 'diorama' || mode === 'machi') return true;
         if (!(target instanceof Element)) return true;
         return Boolean(target.closest(
             'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],'
-            + '[data-gesture-ignore],[data-scene],[data-scene-surface],.lite-panel,.lite-panel-sheet',
+            + '[data-gesture-ignore],[data-scene],[data-scene-surface],[data-takes-drag],.lite-panel,.lite-panel-sheet',
         ));
     };
 

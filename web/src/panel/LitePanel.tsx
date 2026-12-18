@@ -130,7 +130,7 @@ export default function LitePanel({ model, isOpen, onToggle, onOpenSubtitleSetti
                     {tab === 'lyrics' && <LiteLyricsTab model={model} />}
                     {tab === 'queue' && <LiteQueueTab model={model} />}
                     {tab === 'about' && <LiteAboutTab model={model} />}
-                    {tab === 'mods' && <LiteModsTab />}
+                    {tab === 'mods' && <LiteModsTab theme={model.theme} />}
                 </div>
             </PanelShell>
         </div>

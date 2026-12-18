@@ -43,19 +43,10 @@ export default function LitePermissionGate({ theme, onRecheck, packageName, noti
         openPermission('notification');
     };
     const showRootRequiredToast = () => {
-        // 没有通知权限时，给非 root 用户一个直接回到通知授权的入口。
-        const canUseNotification = !notificationAccess;
         setStatusMessage({
             type: 'error',
             text: lt('root.required', '需要 root 权限才能打开歌词 API'),
-            subtitle: canUseNotification
-                ? lt('permission.noRootHint', '没有 root？授权通知权限也可以')
-                : undefined,
-            actionLabel: canUseNotification
-                ? lt('permission.authorizeNotification', '授权通知权限')
-                : undefined,
-            onAction: canUseNotification ? requestNotificationPermission : undefined,
-            durationMs: canUseNotification ? 6000 : 3000,
+            durationMs: 3000,
         });
     };
     useEffect(() => {
@@ -205,23 +196,22 @@ export default function LitePermissionGate({ theme, onRecheck, packageName, noti
                         : lt("auto.5f70f80d43", "没授权前会一直停在这一页")}
                 </p>
 
-                <div className="mt-4 border-t border-white/10 pt-3">
-                    {apiNotice && (
-                        <p className="mb-2 text-center text-[11px] leading-5 text-amber-300">{apiNotice}</p>
-                    )}
-                    {apiRooted && (
-                        <button
-                            type="button"
-                            onClick={openApiPicker}
-                            className="st-t-fast flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[var(--st-fill)] text-[13px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-white/10 active:opacity-90"
-                        >
-                            {lt('permission.openApi', '打开歌词 API 接收')}
-                        </button>
-                    )}
-                    <p className="mt-2 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">
-                        {lt('permission.noRootHint', '没有 root？授权通知权限也可以')}
-                    </p>
-                </div>
+                {(apiNotice || apiRooted) && (
+                    <div className="mt-4 border-t border-white/10 pt-3">
+                        {apiNotice && (
+                            <p className="mb-2 text-center text-[11px] leading-5 text-amber-300">{apiNotice}</p>
+                        )}
+                        {apiRooted && (
+                            <button
+                                type="button"
+                                onClick={openApiPicker}
+                                className="st-t-fast flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[var(--st-fill)] text-[13px] font-medium text-[color:var(--st-t1)] transition-colors hover:bg-white/10 active:opacity-90"
+                            >
+                                {lt('permission.openApi', '打开歌词 API 接收')}
+                            </button>
+                        )}
+                    </div>
+                )}
             </div>
 
             {apiPickerOpen && (

@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Boxes, FolderTree, Upload } from 'lucide-react';
-import { listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod } from '../bridge';
+import { fetchModMarketCatalog, installMarketMod, listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod, type ModInstallProgress } from '../bridge';
 import { getLiteModRegistrations, loadLiteMods } from '../app/liteMods';
-import LiteModMarket from './LiteModMarket';
+import LiteModMarket, { InstallProgressBar, isNewerVersion, type MarketMod } from './LiteModMarket';
 import LiteFileManager from './LiteFileManager';
 
-import { lt } from '../i18n/liteT';
+import type { Theme } from '@/types';
+import { lt, ltp } from '../i18n/liteT';
 /** 模组页只显示已安装模组；市场是单独页面。 */
-export default function LiteModsTab() {
+export default function LiteModsTab({ theme }: { theme?: Theme }) {
     const [installed, setInstalled] = useState<InstalledMod[]>([]);
     const [marketOpen, setMarketOpen] = useState(false);
     const [fileManagerOpen, setFileManagerOpen] = useState(false);
     const [importing, setImporting] = useState(false);
     const [notice, setNotice] = useState('');
     const [registrations, setRegistrations] = useState(getLiteModRegistrations());
+    const [updates, setUpdates] = useState<Record<string, MarketMod>>({});
+    const [updatingId, setUpdatingId] = useState('');
+    const [updateProgress, setUpdateProgress] = useState<ModInstallProgress | null>(null);
 
     const refresh = async (force = false) => {
         setInstalled(listMods());
@@ -23,17 +27,70 @@ export default function LiteModsTab() {
         setRegistrations(getLiteModRegistrations());
     };
 
-    useEffect(() => { void refresh(); }, []);
+    /** 页面打开时顺手比一遍市场里的最新版：有更新就在列表上高亮，不用先点进市场。 */
+    const checkUpdates = () => {
+        window.setTimeout(() => {
+            const answer = fetchModMarketCatalog();
+            if (!answer.ok) return;
+            try {
+                const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
+                const latestById = new Map((parsed.mods ?? []).map(item => [item.id, item]));
+                const found: Record<string, MarketMod> = {};
+                for (const mod of listMods()) {
+                    const latest = latestById.get(mod.id);
+                    if (latest && isNewerVersion(latest.version, mod.version)) found[mod.id] = latest;
+                }
+                setUpdates(found);
+            } catch {
+                // 市场数据坏了就保持现状，不影响模组页本身。
+            }
+        }, 0);
+    };
+
+    useEffect(() => {
+        void refresh();
+        checkUpdates();
+    }, []);
+
+    const updateMod = async (mod: MarketMod) => {
+        if (!mod.download || updatingId) return;
+        setUpdatingId(mod.id);
+        setUpdates(previous => {
+            const next = { ...previous };
+            delete next[mod.id];
+            return next;
+        });
+        setNotice(ltp('modMarket.updatingTo', '正在更新 {{name}} 到 v{{version}}…', { name: mod.name, version: mod.version }));
+        setUpdateProgress({ phase: 'download', received: 0, total: mod.download.size ?? undefined });
+        const result = await installMarketMod(mod.download.url, mod.download.sha256, progress => {
+            setUpdateProgress(previous => ({
+                ...previous,
+                ...progress,
+                total: progress.total ?? previous?.total,
+            }));
+        });
+        setUpdatingId('');
+        setUpdateProgress(null);
+        setNotice(result.ok
+            ? ltp('modMarket.updatedTo', '已更新到 v{{version}}', { version: mod.version })
+            : (result.error || lt('modMarket.updateFailed', '更新失败')));
+        await refresh(true);
+        checkUpdates();
+    };
 
     if (marketOpen) return createPortal(
-        <LiteModMarket onClose={() => { setMarketOpen(false); void refresh(); }} />,
+        <LiteModMarket theme={theme} onClose={() => { setMarketOpen(false); void refresh(); checkUpdates(); }} />,
         document.body,
     );
 
     if (fileManagerOpen) return createPortal(
-        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(true); }} />,
+        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(true); checkUpdates(); }} />,
         document.body,
     );
+
+    // 仍然按原来的 hasMain 过滤显示；但已装的模组如果市场里有更新，仍要出现在模组页里并高亮。
+    const shownInstalled = installed.filter(mod => !mod.hasMain || Boolean(updates[mod.id]));
+    const updateCount = Object.keys(updates).length;
 
     return (
         <div className="flex h-full min-h-0 flex-col px-1 pb-3">
@@ -58,6 +115,7 @@ export default function LiteModsTab() {
                             await pickModZip();
                             await refresh(true);
                             setNotice(lt("auto.425516b373", "导入成功"));
+                            checkUpdates();
                         } catch (error) {
                             setNotice(error instanceof Error ? error.message : lt("auto.a01a8d5393", "导入失败"));
                         } finally {
@@ -69,33 +127,56 @@ export default function LiteModsTab() {
                     <Upload size={10} /> {importing ? lt("auto.de56a0bf71", "正在导入…") : lt("auto.1838167ae8", "导入 zip")}
                 </button>
             </div>
+            {updateCount > 0 && (
+                <div className="mb-2 rounded-lg border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-[10px] font-medium text-amber-200">
+                    {ltp('modMarket.updatesAvailable', '{{count}} 个模组有更新', { count: updateCount })}
+                </div>
+            )}
             {notice && <div className="mb-2 rounded-lg bg-[var(--st-fill)] px-3 py-2 text-[10px] text-[color:var(--st-t2)]">{notice}</div>}
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
-                {installed.filter(mod => !mod.hasMain).length === 0 && (
+                {shownInstalled.length === 0 && (
                     <div className="rounded-xl bg-[var(--st-fill)] px-3 py-4 text-[11px] text-[color:var(--st-t2)]">{lt("auto.0e95bbf746", "还没装模组")}</div>
                 )}
-                {installed.filter(mod => !mod.hasMain).map(mod => (
-                    <div key={mod.id} className="rounded-xl border border-[var(--st-line)] bg-[var(--st-fill)] p-3">
-                        <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                                <div className="truncate text-[12px] font-medium text-[color:var(--st-t1)]">{mod.name}</div>
-                                <div className="truncate text-[10px] text-[color:var(--st-t2)]">{mod.author || mod.id} · v{mod.version}</div>
+                {shownInstalled.map(mod => {
+                    const latest = updates[mod.id];
+                    const updating = updatingId === mod.id;
+                    return (
+                        <div key={mod.id} className={`rounded-xl border p-3 ${latest ? 'border-amber-400/60 bg-amber-400/10 shadow-[0_0_0_1px_rgba(251,191,36,0.25)]' : 'border-[var(--st-line)] bg-[var(--st-fill)]'}`}>
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="truncate text-[12px] font-medium text-[color:var(--st-t1)]">{mod.name}</span>
+                                        {latest && <span className="shrink-0 rounded-full bg-amber-400/25 px-2 py-0.5 text-[9px] font-medium text-amber-200">{lt('modMarket.updateAvailable', '可更新')} v{latest.version}</span>}
+                                    </div>
+                                    <div className="truncate text-[10px] text-[color:var(--st-t2)]">{mod.author || mod.id} · v{mod.version}</div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                    {latest && latest.download && (
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(updatingId)}
+                                            onClick={() => void updateMod(latest)}
+                                            className="rounded-md bg-amber-400/25 px-2 py-1 text-[9px] font-medium text-amber-200 disabled:opacity-50"
+                                        >
+                                            {updating ? lt('modMarket.updating', '更新中…') : lt('modMarket.update', '更新')}
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        aria-pressed={mod.enabled !== false}
+                                        onClick={() => { setModEnabled(mod.id, mod.enabled === false); void refresh(true); }}
+                                        className={`h-5 w-9 rounded-full ${mod.enabled === false ? 'bg-[var(--st-track)]' : 'bg-[var(--st-accent)]'}`}
+                                    >
+                                        <span className={`block h-3.5 w-3.5 rounded-full bg-[var(--st-knob)] transition-transform ${mod.enabled === false ? 'translate-x-[3px]' : 'translate-x-[18px]'}`} />
+                                    </button>
+                                    <button type="button" onClick={() => { removeMod(mod.id); void refresh(true); setUpdates(previous => { const next = { ...previous }; delete next[mod.id]; return next; }); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-md bg-red-500/15 px-2 py-1 text-[9px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
+                                </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                                <button
-                                    type="button"
-                                    aria-pressed={mod.enabled !== false}
-                                    onClick={() => { setModEnabled(mod.id, mod.enabled === false); void refresh(true); }}
-                                    className={`h-5 w-9 rounded-full ${mod.enabled === false ? 'bg-[var(--st-track)]' : 'bg-[var(--st-accent)]'}`}
-                                >
-                                    <span className={`block h-3.5 w-3.5 rounded-full bg-[var(--st-knob)] transition-transform ${mod.enabled === false ? 'translate-x-[3px]' : 'translate-x-[18px]'}`} />
-                                </button>
-                                <button type="button" onClick={() => { removeMod(mod.id); void refresh(true); setNotice(lt("auto.c2ad33781c", "已卸载")); }} className="rounded-md bg-red-500/15 px-2 py-1 text-[9px] text-red-300">{lt("auto.200cf1550d", "卸载")}</button>
-                            </div>
+                            {mod.description && <div className="mt-1.5 line-clamp-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{mod.description}</div>}
+                            {updating && updateProgress && <div className="mt-2"><InstallProgressBar progress={updateProgress} /></div>}
                         </div>
-                        {mod.description && <div className="mt-1.5 line-clamp-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{mod.description}</div>}
-                    </div>
-                ))}
+                    );
+                })}
             </div>
             <div className="mt-2 shrink-0 text-[9px] text-[color:var(--st-t2)]">{lt("auto.21c257d744", "已启用歌词动画")}{registrations.filter(item => item.kind === 'visualizer').length}{lt("auto.7aa383b53f", "/ 背景")}{registrations.filter(item => item.kind === 'background').length}</div>
         </div>

@@ -53,6 +53,45 @@ export function useLiteRandomVisualizerMode({
         useVisualizerSettingsStore.getState().handleSetRandomVisualizerModes(availableModes);
     }, [availableModes, enabled, modes, modsLoaded]);
 
+    // 原生在换歌 / 随机池变化时选好并广播同一个结果（主界面在后台被冻结也不影响）。
+    useEffect(() => {
+        const w = window as unknown as {
+            __foliaRandomVisualizerMode?: (payload: unknown) => void;
+        };
+        const previous = w.__foliaRandomVisualizerMode;
+        const onNative = (payload: unknown) => {
+            let data: unknown = payload;
+            if (typeof payload === 'string') {
+                try { data = JSON.parse(payload); } catch { return; }
+            }
+            const record = data && typeof data === 'object' ? data as { mode?: unknown; enabled?: unknown; modes?: unknown } : null;
+            const mode = record && typeof record.mode === 'string' ? record.mode : '';
+            if (!mode) return;
+            const store = useVisualizerSettingsStore.getState();
+            if (record && typeof record.enabled === 'boolean' && store.randomVisualizerModePerSong !== record.enabled) {
+                store.handleToggleRandomVisualizerModePerSong(record.enabled, { notify: false });
+            }
+            if (record && Array.isArray(record.modes)) {
+                const nativeModes = record.modes.filter((item): item is VisualizerMode => typeof item === 'string');
+                const currentModes = store.randomVisualizerModes as readonly VisualizerMode[];
+                const samePool = nativeModes.length === currentModes.length
+                    && nativeModes.every(item => currentModes.includes(item));
+                if (nativeModes.length > 0 && !samePool) {
+                    store.handleSetRandomVisualizerModes(nativeModes);
+                }
+            }
+            const poolNow = useVisualizerSettingsStore.getState().randomVisualizerModes as readonly VisualizerMode[];
+            if (!poolNow.includes(mode as VisualizerMode)) return;
+            if (useVisualizerSettingsStore.getState().visualizerMode === mode) return;
+            // 原生只是换了这首歌抽到的样式，不是用户手动改样式；不能把每首随机关掉。
+            setVisualizerMode(mode as VisualizerMode, { notify: false, preserveRandom: true });
+        };
+        w.__foliaRandomVisualizerMode = onNative;
+        return () => {
+            if (w.__foliaRandomVisualizerMode === onNative) w.__foliaRandomVisualizerMode = previous;
+        };
+    }, [availableModes, setVisualizerMode]);
+
     useEffect(() => {
         if (!enabled || !currentSong) {
             if (!enabled) lastSongRef.current = null;
