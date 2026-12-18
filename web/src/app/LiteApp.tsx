@@ -47,6 +47,9 @@ const MATCH_ONLY = new URLSearchParams(window.location.search).get('match') === 
 
 
 export default function LiteApp() {
+    // 必须在 useLiteModel 之前：StyleSync 的挂载同步会立刻应用 cappella tuning，
+    // 它的「自定义表情包」守卫要求 storedCappellaEmojiPack 已由原生资产填上占位。
+    useLiteAssets();
     const model = useLiteModel();
     // lt() 是普通函数，不订阅 i18n；语言一变就整棵树重画一次，所有扫出来的文案也跟着换。
     const { i18n } = useTranslation();
@@ -142,7 +145,6 @@ export default function LiteApp() {
     }, [model.state.overlayEnabled]);
 
     // 原版这些图片资源由 useAppPreferences 恢复；Lite 补一份最小版本，否则上传按钮永远灰着。
-    useLiteAssets();
     useLiteVideoBackground();
     useLiteUiScale(REMOTE_MODE ? 1 : model.state.uiScale);
 

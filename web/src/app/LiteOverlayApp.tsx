@@ -36,8 +36,10 @@ export default function LiteOverlayApp() {
     useLayoutEffect(() => {
         if (!LOCK_SCREEN_MODE) installOverlayModTransparency();
     }, []);
-    const model = useLiteModel();
+    // 原生资产要先落到 asset store：StyleSync 挂载时就会应用 cappella tuning，
+    // 晚一步的话「自定义表情包」守卫看到空包，会把 emojiPackSource 改回内置。
     useLiteAssets();
+    const model = useLiteModel();
     useLiteVideoBackground();
 
     const randomEnabled = useVisualizerSettingsStore(state => state.randomVisualizerModePerSong);
