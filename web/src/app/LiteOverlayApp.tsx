@@ -76,17 +76,28 @@ export default function LiteOverlayApp() {
     const effectiveBackground = modBackground
         ? { ...background, mode: undefined, transparent: true }
         : LOCK_SCREEN_MODE ? background : { ...background, transparent: true };
-    // 花火自己画一整层夜空，background.transparent 管不到它；悬浮窗里临时把天空调到 0，
-    // 保存的调谐值不变，锁屏仍保留夜空。
+    // 悬浮窗里不要样式自己铺的不透明层：花火把夜空调到 0；莫奈藏掉右侧那张封面立绘，
+    // 只留歌词等文字。都只改传给舞台的副本，保存的调谐值不变，锁屏仍保留原样。
     const effectiveVisualizerTunings = useMemo(() => {
-        if (LOCK_SCREEN_MODE || mode !== 'hanabi') return visualizerTunings;
+        if (LOCK_SCREEN_MODE) return visualizerTunings;
         const bundle = visualizerTunings as Record<string, unknown>;
-        const tuning = bundle.hanabi;
-        if (!tuning || typeof tuning !== 'object') return visualizerTunings;
-        return {
-            ...visualizerTunings,
-            hanabi: { ...(tuning as Record<string, unknown>), sky: 0 },
-        } as typeof visualizerTunings;
+        if (mode === 'hanabi') {
+            const tuning = bundle.hanabi;
+            if (!tuning || typeof tuning !== 'object') return visualizerTunings;
+            return {
+                ...visualizerTunings,
+                hanabi: { ...(tuning as Record<string, unknown>), sky: 0 },
+            } as typeof visualizerTunings;
+        }
+        if (mode === 'monet') {
+            const tuning = bundle.monet;
+            if (!tuning || typeof tuning !== 'object') return visualizerTunings;
+            return {
+                ...visualizerTunings,
+                monet: { ...(tuning as Record<string, unknown>), portraitSource: 'none' },
+            } as typeof visualizerTunings;
+        }
+        return visualizerTunings;
     }, [mode, visualizerTunings]);
     const typography = useTypographySettingsStore(useShallow(state => ({
         lyricsFontScale: state.lyricsFontScale,

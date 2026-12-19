@@ -663,11 +663,13 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
 .lite-overlay-stage * {
     box-shadow: none !important;
 }
-/* 舞台内部还有一层渐变/暗角（比如仍在用的 radial-gradient 蒙层），保留文字但去掉背景图。 */
-.lite-overlay-stage [class*='radial-gradient'],
-.lite-overlay-stage [class*='linear-gradient'],
-.lite-overlay-stage [style*='radial-gradient'],
-.lite-overlay-stage [style*='linear-gradient'] {
+/* 舞台内部还有一层渐变/暗角（比如仍在用的 radial-gradient 蒙层），保留文字但去掉背景图。
+   Monet 的扫光高亮也写在 inline style 里（background-clip: text + linear-gradient），
+   那是歌词本身的填充，不是舞台背景，不能清掉。 */
+.lite-overlay-stage [class*='radial-gradient']:not([style*='background-clip']),
+.lite-overlay-stage [class*='linear-gradient']:not([style*='background-clip']),
+.lite-overlay-stage [style*='radial-gradient']:not([style*='background-clip']),
+.lite-overlay-stage [style*='linear-gradient']:not([style*='background-clip']) {
     background-image: none !important;
 }
 /* 有些舞台模式会自己画一层全屏底色/蒙层（不是背景注册表那一层），全屏定位的元素直接透明。 */
