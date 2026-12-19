@@ -12,7 +12,7 @@ val localSigning = Properties().apply {
     if (file.exists()) file.reader(Charsets.UTF_8).use { load(it) }
 }
 
-val appVersionName = providers.gradleProperty("versionName").orNull ?: "2.3.3"
+val appVersionName = providers.gradleProperty("versionName").orNull ?: "2.3.4"
 
 /**
  * 版本序列直接由语义版本算出：major * 10000 + minor * 100 + patch。
@@ -159,7 +159,6 @@ dependencies {
     implementation("com.github.HChenX:SuperLyricApi:4.0")
 
 }
-
 
 
 

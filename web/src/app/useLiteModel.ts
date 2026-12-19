@@ -223,6 +223,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.updateAvailable === b.updateAvailable
         && a.latestVersion === b.latestVersion
         && a.updateUrl === b.updateUrl
+        && a.updateNotes === b.updateNotes
         && a.updateError === b.updateError
         && a.ignoredUpdateVersion === b.ignoredUpdateVersion
         && a.batteryOptimizationIgnored === b.batteryOptimizationIgnored

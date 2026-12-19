@@ -297,6 +297,7 @@ export type StateData = {
     updateAvailable?: boolean;
     latestVersion?: string;
     updateUrl?: string;
+    updateNotes?: string;
     updateError?: string;
     ignoredUpdateVersion?: string;
     overlayEnabled?: boolean;
@@ -621,6 +622,7 @@ const demoState: StateData = {
     updateAvailable: false,
     latestVersion: '',
     updateUrl: '',
+    updateNotes: '',
     updateError: '',
     ignoredUpdateVersion: '',
     overlayEnabled: false,
@@ -2088,7 +2090,7 @@ export type SearchItem = {
     wordLevel: boolean;
 };
 
-export function pollSearch(token: number): { done: boolean; items: SearchItem[] } {
+export function pollSearch(token: number): { done: boolean; coversPending?: boolean; items: SearchItem[] } {
     if (!bridge?.pollSearch || token < 0) {
         return {
             done: true,
@@ -2517,4 +2519,3 @@ export function pickNativeVideo(): Promise<NativeVideoAsset | null> {
         pollNativeCallback(videoCallbackId, '__foliaVideoPicked');
     });
 }
-

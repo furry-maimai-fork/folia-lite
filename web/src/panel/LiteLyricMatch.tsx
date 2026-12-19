@@ -112,7 +112,9 @@ export default function LiteLyricMatch({ model, onClose }: Props) {
             setItems(result.items);
             if (result.done) {
                 setIsSearching(false);
-            } else {
+            }
+            // done 之后后台还会继续补封面：coversPending 期间接着轮询，逐张换成真图。
+            if (!result.done || result.coversPending) {
                 window.setTimeout(poll, 600);
             }
         };
@@ -150,9 +152,15 @@ export default function LiteLyricMatch({ model, onClose }: Props) {
 
     // 搜索结果出来后自动选中第一条，右侧的逐字/翻译徽标和歌词预览立刻能看到。
     useEffect(() => {
-        if (!selectedResult && results.length > 0) {
+        if (results.length === 0) return;
+        if (!selectedResult) {
             setSelectedResult(results[0]);
+            return;
         }
+        // 封面是后补的：items 更新后每条结果都是新对象，选中的那条也要换成新对象，
+        // 右侧预览的封面才会跟着换，而不是停在第一次拿到的占位图上。
+        const refreshed = results.find(item => item.id === selectedResult.id);
+        if (refreshed && refreshed !== selectedResult) setSelectedResult(refreshed);
     }, [results, selectedResult]);
 
     /** 切页签时清掉选中项：否则右侧预览还停在别的来源那一首，封面/歌词都对不上当前列表。 */

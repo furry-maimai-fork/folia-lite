@@ -8,22 +8,18 @@ import android.net.Uri
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import com.folialite.lyrics.LyricRepo
+import com.folialite.lyrics.LyricSearchJobs
 import com.folialite.media.MediaRepo
 import com.folialite.overlay.OverlayService
 import com.folialite.audio.SystemAudioService
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 主界面的桥：页面需要什么就调什么，原生不主动往页面塞数据。
  * 手动搜索是「发起 + 轮询」，避免在桥线程上阻塞。
  */
 class NativeBridge(private val activity: MainActivity) {
-    private val tokenSeq = AtomicInteger(1)
-    private val searchResults = ConcurrentHashMap<Int, String>()
-
     /**
      * 轻量状态：不带队列。
      *
@@ -968,44 +964,10 @@ class NativeBridge(private val activity: MainActivity) {
     fun pollPreview(token: Int): String = LyricRepo.pollPreview(token)
 
     @JavascriptInterface
-    fun startSearch(query: String): Int {
-        val token = tokenSeq.getAndIncrement()
-        searchResults[token] = "{\"done\":false,\"items\":[]}"
-        Thread {
-            val candidates = LyricRepo.search(activity, query)
-            val array = JSONArray()
-            candidates.forEach { candidate ->
-                array.put(
-                    JSONObject().apply {
-                        put("id", candidate.id)
-                        put("source", candidate.source)
-                        put("title", candidate.title)
-                        put("artist", candidate.artist)
-                        put("album", candidate.album)
-                        put("duration", candidate.durationMs)
-                        put("wordLevel", candidate.wordLevel)
-                        // 匹配窗口每行也带封面：搜索源自带的图优先（网易云/QQ/酷狗都直接给），
-                        // 没有就用已缓存的真图，最后才是本地占位图；
-                        // 同时后台去查前 20 首（下次打开就是真图）。
-                        put(
-                            "cover",
-                            candidate.cover.takeIf { it.isNotBlank() }
-                                ?: com.folialite.lan.CoverRepo.cachedCover(candidate.title, candidate.artist)
-                                ?: com.folialite.lan.CoverRepo.fallbackCover(candidate.title),
-                        )
-                    },
-                )
-            }
-            searchResults[token] = JSONObject().apply {
-                put("done", true)
-                put("items", array)
-            }.toString()
-        }.start()
-        return token
-    }
+    fun startSearch(query: String): Int = LyricSearchJobs.start(activity, query)
 
     @JavascriptInterface
-    fun pollSearch(token: Int): String = searchResults[token] ?: "{\"done\":true,\"items\":[]}"
+    fun pollSearch(token: Int): String = LyricSearchJobs.poll(token)
 
     @JavascriptInterface
     fun applyLyric(id: String) {

@@ -1165,16 +1165,9 @@ object LyricRepo {
         }
         // 匹配窗口按分数从高到低排：以前按各来源自己的粗糙排序拼在一起，
         // 打开窗口第一屏常常是一首匹配率很低的版本。
-        // 匹配窗口要给每行显示封面：先按分数排，再后台把前 20 首的真封面查出来
-        // （不阻塞本次返回，下次打开窗口就是真图）。
+        // 封面的补全由 LyricSearchJobs 统一负责（初叶 Meting API，查到一张更新一张）。
         if (track == null) return results
-        val sorted = results.sortedByDescending { matchScore(it, track).score }
-        Thread {
-            sorted.take(20).forEach { candidate ->
-                runCatching { com.folialite.lan.CoverRepo.lookup(candidate.title, candidate.artist) }
-            }
-        }.apply { isDaemon = true }.start()
-        return sorted
+        return results.sortedByDescending { matchScore(it, track).score }
     }
 
     /**

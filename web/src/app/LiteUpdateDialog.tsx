@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { BellOff, Download, Sparkles, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { openDownloadPage } from '../bridge';
 import { useLiteOverlayClose } from '../panel/useLiteOverlayClose';
 
@@ -7,16 +8,48 @@ import { lt } from '../i18n/liteT';
 type Props = {
     version: string;
     url: string;
+    notes?: string;
     onLater: () => void;
     onIgnore: () => void;
 };
 
+// Release 正文按语言分段（2.3.x 起一直这么写）。弹窗只挑当前界面语言那一段，
+// 没有分段（比如只有一段中文）或还没加这个语言时，就把整份正文显示出来。
+const NOTES_HEADING_BY_LANGUAGE: Record<string, string> = {
+    'zh-CN': '简体中文',
+    'zh-TW': '繁體中文',
+    en: 'English',
+    in: 'Bahasa Indonesia',
+    vi: 'Tiếng Việt',
+    miao: '简体喵文',
+};
+const NOTES_HEADINGS = new Set(Object.values(NOTES_HEADING_BY_LANGUAGE));
+const plainHeading = (line: string) => line.replace(/^[\s#>*_-]+/, '').replace(/[\s#*]+$/, '').trim();
+
+const pickReleaseNotes = (body: string, language: string): string => {
+    const wanted = NOTES_HEADING_BY_LANGUAGE[language];
+    if (!wanted || !body) return body;
+    const lines = body.split('\n');
+    const start = lines.findIndex(line => plainHeading(line) === wanted);
+    if (start < 0) return body;
+    let end = lines.length;
+    for (let index = start + 1; index < lines.length; index += 1) {
+        if (NOTES_HEADINGS.has(plainHeading(lines[index]))) {
+            end = index;
+            break;
+        }
+    }
+    return lines.slice(start + 1, end).join('\n').trim() || body;
+};
+
 // src/app/LiteUpdateDialog.tsx
 // 启动检查到新版本时的弹窗；「此版本不再提示」只忽略这一个版本。
-export default function LiteUpdateDialog({ version, url, onLater, onIgnore }: Props) {
+export default function LiteUpdateDialog({ version, url, notes = '', onLater, onIgnore }: Props) {
+    const { i18n } = useTranslation();
     const later = useLiteOverlayClose(onLater);
     const ignore = useLiteOverlayClose(onIgnore);
     const closing = later.closing || ignore.closing;
+    const releaseNotes = pickReleaseNotes(notes.replace(/\r\n/g, '\n').trim(), i18n.language);
     return createPortal(
         <div
             className={`lite-overlay fixed inset-0 z-[260] flex items-center justify-center bg-black/55 px-5 backdrop-blur-[2px]${closing ? ' lite-overlay-out' : ''}`}
@@ -45,6 +78,17 @@ export default function LiteUpdateDialog({ version, url, onLater, onIgnore }: Pr
                 </div>
 
                 <p className="mt-4 text-[12px] leading-5 text-white/60">{lt("auto.6b553772bd", "有新版本，下载后覆盖安装就行，数据和设置会留着")}</p>
+
+                {releaseNotes ? (
+                    <div className="mt-4">
+                        <div className="mb-1.5 text-[11px] font-medium text-white/45">
+                            {lt("update.changelog", "更新日志")}
+                        </div>
+                        <div className="max-h-[220px] select-text overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-white/[0.05] px-3 py-2.5 text-[11.5px] leading-[1.7] text-white/70">
+                            {releaseNotes}
+                        </div>
+                    </div>
+                ) : null}
 
                 <button
                     type="button"

@@ -11,6 +11,7 @@ type LiteText = Record<string, string>;
 export const liteLocales: Record<LiteLanguage, LiteText> = {
     'zh-CN': {
         'toast.lyricFilterUpdated': '歌词过滤规则已更新',
+        'update.changelog': '更新日志',
         'lyricApi.receiveWait': '等待 API 发送歌词…',
         'noTrack.autoWake': '10 秒后自动唤起',
         'noTrack.cancel': '取消',
@@ -279,6 +280,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     'zh-TW': {
         'toast.lyricFilterUpdated': '歌詞過濾規則已更新',
+        'update.changelog': '更新日誌',
         'lyricApi.receiveWait': '等待 API 傳送歌詞…',
         'noTrack.autoWake': '10 秒後自動喚起',
         'noTrack.cancel': '取消',
@@ -547,6 +549,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     en: {
         'toast.lyricFilterUpdated': 'Lyric filter rules updated',
+        'update.changelog': 'Changelog',
         'lyricApi.receiveWait': 'Waiting for lyrics from the API…',
         'noTrack.autoWake': 'Auto wake in 10s',
         'noTrack.cancel': 'Cancel',
@@ -815,6 +818,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     in: {
         'toast.lyricFilterUpdated': 'Aturan filter lirik diperbarui',
+        'update.changelog': 'Log pembaruan',
         'lyricApi.receiveWait': 'Menunggu lirik dari API…',
         'noTrack.autoWake': 'Bangkit otomatis dalam 10 dtk',
         'noTrack.cancel': 'Batal',
@@ -1083,6 +1087,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     vi: {
         'toast.lyricFilterUpdated': 'Đã cập nhật quy tắc lọc lời',
+        'update.changelog': 'Nhật ký cập nhật',
         'lyricApi.receiveWait': 'Đang chờ lời từ API…',
         'noTrack.autoWake': 'Tự đánh thức sau 10 giây',
         'noTrack.cancel': 'Huỷ',
@@ -1351,6 +1356,7 @@ export const liteLocales: Record<LiteLanguage, LiteText> = {
     },
     miao: {
         'toast.lyricFilterUpdated': '歌词过滤规则更新好啦喵',
+        'update.changelog': '更新喵志',
         'lyricApi.receiveWait': '等着 API 把歌词送来喵…',
         'noTrack.autoWake': '10 秒后自动喊醒喵',
         'noTrack.cancel': '算啦喵',

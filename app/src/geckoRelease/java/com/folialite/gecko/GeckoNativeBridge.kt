@@ -29,6 +29,7 @@ import com.folialite.VideoStore
 import com.folialite.lan.LanHost
 import com.folialite.lan.LanLink
 import com.folialite.lyrics.LyricRepo
+import com.folialite.lyrics.LyricSearchJobs
 import com.folialite.media.MediaRepo
 import com.folialite.media.PlaybackQueue
 import com.folialite.overlay.AppFilterWatchService
@@ -36,8 +37,6 @@ import com.folialite.overlay.OverlayService
 import com.folialite.remote.RemoteWindowService
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The synchronous half of the Gecko PoC bridge.
@@ -48,9 +47,6 @@ import java.util.concurrent.atomic.AtomicInteger
  * confirms with the return value. This keeps the existing bridge.ts unchanged.
  */
 class GeckoNativeBridge(private val context: Context) {
-    private val searchTokens = AtomicInteger(1)
-    private val searchResults = ConcurrentHashMap<Int, String>()
-
     fun handle(payload: String): String {
         val request = runCatching { JSONObject(payload) }.getOrNull() ?: return ""
         val method = request.optString("method")
@@ -555,8 +551,8 @@ class GeckoNativeBridge(private val context: Context) {
                 "resumeSystemPlayback" -> if (MediaRepo.resumeSystemPlayback()) "__FOLIA_TRUE__" else "__FOLIA_FALSE__"
                 "startPreview" -> LyricRepo.startPreview(args.optString(0)).toString()
                 "pollPreview" -> LyricRepo.pollPreview(args.optInt(0))
-                "startSearch" -> startSearch(args.optString(0)).toString()
-                "pollSearch" -> searchResults[args.optInt(0)] ?: "{\"done\":true,\"items\":[]}"
+                "startSearch" -> LyricSearchJobs.start(context, args.optString(0)).toString()
+                "pollSearch" -> LyricSearchJobs.poll(args.optInt(0))
                 "applyLyric" -> {
                     LyricRepo.applyCandidate(context, args.optString(0))
                     ""
@@ -686,30 +682,6 @@ class GeckoNativeBridge(private val context: Context) {
             if (enabled) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-    }
-
-    private fun startSearch(query: String): Int {
-        val token = searchTokens.getAndIncrement()
-        searchResults[token] = "{\"done\":false,\"items\":[]}"
-        Thread {
-            val array = JSONArray()
-            LyricRepo.search(context, query).forEach { candidate ->
-                array.put(JSONObject().apply {
-                    put("id", candidate.id)
-                    put("source", candidate.source)
-                    put("title", candidate.title)
-                    put("artist", candidate.artist)
-                    put("album", candidate.album)
-                    put("duration", candidate.durationMs)
-                    put("wordLevel", candidate.wordLevel)
-                })
-            }
-            searchResults[token] = JSONObject().apply {
-                put("done", true)
-                put("items", array)
-            }.toString()
-        }.start()
-        return token
     }
 
     private fun openModsFolder() {

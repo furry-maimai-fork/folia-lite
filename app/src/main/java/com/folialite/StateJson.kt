@@ -187,6 +187,7 @@ object StateJson {
             put("updateAvailable", UpdateChecker.updateAvailable())
             put("latestVersion", UpdateChecker.latestVersion)
             put("updateUrl", UpdateChecker.updateUrl)
+            put("updateNotes", UpdateChecker.updateNotes)
             put("updateError", UpdateChecker.error)
             put("ignoredUpdateVersion", Prefs.ignoredUpdateVersion ?: "")
             put("lyricRev", LyricRepo.revision)

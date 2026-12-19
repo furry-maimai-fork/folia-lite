@@ -10,7 +10,7 @@ import android.graphics.Typeface
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import com.folialite.util.Http
-import org.json.JSONObject
+import org.json.JSONArray
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -23,16 +23,20 @@ import kotlin.math.abs
  * 「歌名 + 歌手」去搜一张专辑图。两级兜底，保证封面位永远有东西：
  *
  *   1. 立刻返回一张**本地生成的渐变占位图**（按歌名散列出色相 + 首字），不等网络；
- *   2. 后台依次问酷狗、QQ 音乐、网易云、iTunes、Deezer，谁先给出一张图就回调替换掉占位图。
+ *   2. 后台用初叶 Meting API（musicapi.bixygames.com）的 search 接口查一张真封面，
+ *      拿到后回调替换占位图。
  *
- * **酷狗排第一**：QQ 的搜索接口对匿名请求经常限流，网易云常回「操作频繁」（code 405），
- * 酷狗的匿名搜索 + `union_cover` 目前最稳，也最接近中文曲库，所以优先用它，其它几家只当兜底。
+ * 以前是直连酷狗、QQ 音乐、网易云、iTunes、Deezer 的搜索接口逐个查，慢且经常被限流；
+ * 现在只走这个聚合接口：先用曲库最全的 `server=kugou`，没有合适的再试 `server=tencent`。
  *
  * 同一首歌只查一次；查不到也记一笔，但 10 分钟后允许重试——网络瞬时抽风不该让某首歌
  * 一整个会话都停在占位图上。
  */
 object CoverRepo {
-    private const val QQ_COVER = "https://y.gtimg.cn/music/photo_new/T002R300x300M000%s.jpg"
+    private const val API = "https://musicapi.bixygames.com/api"
+
+    /** 都走同一个 Meting API，只是搜索的平台不同；按命中质量排序。 */
+    private val SEARCH_SERVERS = listOf("kugou", "tencent")
 
     private val cache = ConcurrentHashMap<String, String>()
     private val misses = ConcurrentHashMap<String, Long>()
@@ -109,17 +113,62 @@ object CoverRepo {
     }
 
     /**
-     * 依次问所有封面源，第一个给出图的胜出。
+     * 调初叶 Meting API 搜封面。
      *
-     * 酷狗在最前面（见文件头注释）：QQ/网易云现在对匿名请求不稳定，先把最可能成功的试掉。
-     * 任何一家抛异常/超时都只是跳过，不影响后面的兜底。
+     * 每次请求只问一个平台（`server` 参数），拿到匹配的封面就返回；这个平台没有结果/出错
+     * 再问下一个。任何异常都只是跳过，不影响后面的兜底。
      */
-    private fun search(title: String, artist: String): String? =
-        runCatching { lookupKugou(title, artist) }.getOrNull()
-            ?: runCatching { lookupQq(title, artist) }.getOrNull()
-            ?: runCatching { lookupNetease(title, artist) }.getOrNull()
-            ?: runCatching { lookupItunes(title, artist) }.getOrNull()
-            ?: runCatching { lookupDeezer(title, artist) }.getOrNull()
+    private fun search(title: String, artist: String): String? {
+        for (server in SEARCH_SERVERS) {
+            val cover = runCatching { searchServer(server, title, artist) }.getOrNull()
+            if (!cover.isNullOrBlank()) return cover
+        }
+        return null
+    }
+
+    /**
+     * 问一次 Meting API 的 search 接口。
+     *
+     * 返回的是播放列表式的 JSON 数组，每首歌带 `title` / `author` / `pic`（可能为空字符串）。
+     * 搜索会带出翻唱、Live、同名歌：优先要歌名和歌手都对得上的那条，其次歌名完全一致的，
+     * 最后才接受歌名包含关键词的结果，沿用以前「标题对不上就不拿它的封面」的保守做法。
+     */
+    private fun searchServer(server: String, title: String, artist: String): String? {
+        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
+        val url = "$API?server=$server&type=search&id=$query"
+        val text = Http.get(url) ?: return null
+        val list = runCatching { JSONArray(text) }.getOrNull() ?: return null
+        val wantedTitle = plainName(title)
+        if (wantedTitle.isEmpty()) return null
+        val wantedArtist = plainName(artist)
+        var exactTitle: String? = null
+        var loose: String? = null
+        for (index in 0 until list.length()) {
+            val song = list.optJSONObject(index) ?: continue
+            val pic = https(song.optString("pic"))
+            if (!pic.startsWith("https://")) continue
+            val name = plainName(song.optString("title"))
+            if (name.isEmpty()) continue
+            val sameTitle = name == wantedTitle
+            if (!sameTitle && !name.contains(wantedTitle)) continue
+            val sameArtist = wantedArtist.isNotEmpty() &&
+                plainName(song.optString("author")).contains(wantedArtist)
+            if (sameTitle && sameArtist) return pic
+            if (sameTitle && exactTitle == null) exactTitle = pic
+            if (loose == null) loose = pic
+        }
+        return exactTitle ?: loose
+    }
+
+    /** 接口给的图片地址有 http 也有 https：统一升到 https，免得 WebView 把混合内容拦掉。 */
+    private fun https(url: String): String {
+        val trimmed = url.trim()
+        return if (trimmed.startsWith("http://")) {
+            "https://" + trimmed.removePrefix("http://")
+        } else {
+            trimmed
+        }
+    }
 
     /* ------------------------------------------------------------ 占位图 */
 
@@ -162,113 +211,7 @@ object CoverRepo {
 
     /* ------------------------------------------------------------ 在线封面 */
 
-    /** 搜索结果里的标题可能带 `<em>` 高亮：比对前先剥掉标签。 */
+    /** 搜索结果里的标题可能带 `<em>` 高亮：比对前先剥掉标签、压掉多余空白。 */
     private fun plainName(value: String?): String =
-        value.orEmpty().replace(Regex("<[^>]*>"), "").trim().lowercase()
-
-    private fun lookupQq(title: String, artist: String): String? {
-        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-        val url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&n=6&p=1&w=$query"
-        val text = Http.get(url, mapOf("Referer" to "https://y.qq.com/")) ?: return null
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val list = json.optJSONObject("data")
-            ?.optJSONObject("song")
-            ?.optJSONArray("list")
-            ?: return null
-        val wanted = plainName(title)
-        for (index in 0 until list.length()) {
-            val song = list.optJSONObject(index) ?: continue
-            val songTitle = plainName(song.optString("songname").ifBlank { song.optString("title") })
-            // 搜索会带出翻唱/同名歌：标题对不上就别拿它的封面。
-            if (songTitle.isEmpty() || !songTitle.contains(wanted)) continue
-            val albumMid = song.optJSONObject("album")?.optString("mid").orEmpty()
-            if (albumMid.isNotBlank()) return QQ_COVER.format(albumMid)
-        }
-        return null
-    }
-
-    private fun lookupNetease(title: String, artist: String): String? {
-        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-        val url = "https://music.163.com/api/search/get/web?type=1&offset=0&limit=6&s=$query"
-        val text = Http.get(
-            url,
-            mapOf(
-                "Referer" to "https://music.163.com/",
-                "Cookie" to "appver=2.0.2",
-            ),
-        ) ?: return null
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val songs = json.optJSONObject("result")?.optJSONArray("songs") ?: return null
-        val wanted = plainName(title)
-        for (index in 0 until songs.length()) {
-            val song = songs.optJSONObject(index) ?: continue
-            val songTitle = plainName(song.optString("name"))
-            if (songTitle.isEmpty() || !songTitle.contains(wanted)) continue
-            // 网页版接口字段是 al.picUrl，个别老接口用 album.picUrl。
-            val pic = song.optJSONObject("al")?.optString("picUrl").orEmpty()
-                .ifBlank { song.optJSONObject("album")?.optString("picUrl").orEmpty() }
-            if (pic.startsWith("http")) return pic.replace("http:", "https:")
-        }
-        return null
-    }
-    /**
-     * 酷狗：匿名搜索就够用，`trans_param.union_cover` 是一张模板 URL（`{size}` 换 240/480），
-     * 实测不带 Referer、不带 UA 伪装也能直接取到图，比 QQ / 网易云那两个现在稳得多。
-     * 封面兜底的第一选择（见文件头）。
-     */
-    private fun lookupKugou(title: String, artist: String): String? {
-        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-        val url = "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=$query&page=1&pagesize=8&showtype=1"
-        val text = Http.get(url, mapOf("User-Agent" to "Mozilla/5.0")) ?: return null
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val info = json.optJSONObject("data")?.optJSONArray("info") ?: return null
-        val wanted = plainName(title)
-        for (index in 0 until info.length()) {
-            val song = info.optJSONObject(index) ?: continue
-            val name = plainName(song.optString("songname").ifBlank { song.optString("filename") })
-            if (name.isEmpty() || !name.contains(wanted)) continue
-            val cover = song.optJSONObject("trans_param")?.optString("union_cover").orEmpty()
-                .ifBlank { song.optString("album_cover") }
-                .ifBlank { song.optString("imgurl") }
-            if (cover.isBlank()) continue
-            return cover.replace("{size}", "240").replace("http:", "https:")
-        }
-        return null
-    }
-    /** iTunes：匿名可用，`artworkUrl100` 把尺寸段换成 600x600 就是大图。 */
-    private fun lookupItunes(title: String, artist: String): String? {
-        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-        val url = "https://itunes.apple.com/search?term=$query&entity=album&limit=5&country=US"
-        val text = Http.get(url) ?: return null
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val results = json.optJSONArray("results") ?: return null
-        val wanted = plainName(title)
-        for (index in 0 until results.length()) {
-            val album = results.optJSONObject(index) ?: continue
-            val name = plainName(album.optString("collectionName"))
-            if (name.isEmpty() || !name.contains(wanted)) continue
-            val art = album.optString("artworkUrl100")
-            if (art.isBlank()) continue
-            return art.replace("100x100bb", "600x600bb")
-        }
-        return null
-    }
-
-    /** Deezer：匿名可用，`album.cover_big` 直接是 500x500。 */
-    private fun lookupDeezer(title: String, artist: String): String? {
-        val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-        val url = "https://api.deezer.com/search?q=$query&limit=5"
-        val text = Http.get(url) ?: return null
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val data = json.optJSONArray("data") ?: return null
-        val wanted = plainName(title)
-        for (index in 0 until data.length()) {
-            val row = data.optJSONObject(index) ?: continue
-            val name = plainName(row.optString("title"))
-            if (name.isEmpty() || !name.contains(wanted)) continue
-            val cover = row.optJSONObject("album")?.optString("cover_big").orEmpty()
-            if (cover.isNotBlank()) return cover
-        }
-        return null
-    }
+        value.orEmpty().replace(Regex("<[^>]*>"), "").replace(Regex("\\s+"), " ").trim().lowercase()
 }

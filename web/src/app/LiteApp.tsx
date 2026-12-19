@@ -305,6 +305,7 @@ export default function LiteApp() {
                 <LiteUpdateDialog
                     version={updateDialog}
                     url={model.state.updateUrl ?? ''}
+                    notes={model.state.updateNotes ?? ''}
                     onLater={dismissUpdate}
                     onIgnore={ignoreCurrentUpdate}
                 />
