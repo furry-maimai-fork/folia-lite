@@ -355,6 +355,12 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
     opacity: 0;
     pointer-events: none !important;
 }
+/* pointer-events 会被子元素的 pointer-events-auto / inline style 重新打开：
+   隐藏时整棵子树都要关掉，否则盲点还能按到看不见的播放键、面板把手这些控件。 */
+.lite-player.lite-ui-hidden .lite-chrome-item *,
+.lite-player.lite-ui-hidden .lite-panel * {
+    pointer-events: none !important;
+}
 
 /* 歌词匹配窗口是固定尺寸的复杂布局，缩放后按钮会出界，保持 100%。 */
 .lite-panel:has(.lite-lyric-match) {

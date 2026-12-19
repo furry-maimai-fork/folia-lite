@@ -126,6 +126,11 @@ object LyricFilter {
             while (end + extra < lines.size - 1 && extra < limit) extra += 1
             end += extra
         }
+        // 整首都是署名信息（纯音乐 / 只有制作人员表的歌词）：后面没有正文可量“前奏”。
+        // 上游这时直接保留；hide 仍然整块隐藏。以前 lines[end] 越界，一放纯音乐就崩。
+        if (end >= lines.size) {
+            return if (settings.staffPolicy == "hide") emptyList() else lines
+        }
         val windowSeconds = (lines[end].startMs - lines[0].startMs) / 1000.0
         val needed = settings.staffMinDwellSeconds * end
         val keep = settings.staffPolicy != "hide" && windowSeconds >= needed
