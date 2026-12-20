@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Image as ImageIcon, Loader2, Music, Upload } from 'lucide-react';
+import { Check, Loader2, Music, Upload } from 'lucide-react';
 import type { LiteModel } from '../app/useLiteModel';
 import {
     nativeAppIconState,
@@ -51,11 +51,19 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
         const ids = state?.presets;
         return ids?.length ? PRESETS.filter(item => ids.includes(item.id)) : PRESETS;
     }, [state?.presets]);
+    const customMode = state?.customMode ?? '';
+    const customActive = Boolean(state?.customShortcutPinned) && customMode !== '';
+
     const applyPreset = (id: string) => {
         if (busy) return;
         const result = setNativeAppIconPreset(id);
         if (result.ok) {
-            setState(prev => ({ ...(prev ?? {}), ok: true, current: result.current ?? id }));
+            setState(prev => ({
+                ...(prev ?? {}),
+                ok: true,
+                current: result.current ?? id,
+                customMode: result.customMode ?? '',
+            }));
             setMessage({ ok: true, text: lt('appIcon.applied', '已切换桌面图标，返回桌面查看') });
         } else {
             setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
@@ -67,9 +75,18 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
             setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
             return;
         }
+        setState(prev => (prev ? {
+            ...prev,
+            customMode: result.customMode ?? prev.customMode,
+            customShortcutPinned: result.updated ? true : prev.customShortcutPinned,
+        } : prev));
         if (result.updated) {
-            setMessage({ ok: true, text: lt('appIcon.customUpdated', '桌面快捷方式图标已更新') });
-            setState(prev => (prev ? { ...prev, customShortcutPinned: true } : prev));
+            setMessage({
+                ok: true,
+                text: result.customMode === 'cover'
+                    ? lt('appIcon.coverFollowing', '已开始跟随当前歌曲封面，换歌时会自动更新')
+                    : lt('appIcon.customUpdated', '桌面快捷方式图标已更新'),
+            });
             return;
         }
         setMessage({
@@ -114,7 +131,7 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
                 <>
                     <div className="grid grid-cols-3 gap-2 px-2">
                         {supportedPresets.map(item => {
-                            const selected = current === item.id;
+                            const selected = !customActive && current === item.id;
                             const label = 'labelKey' in item && item.labelKey ? lt(item.labelKey, item.label) : item.label;
                             return (
                                 <button
@@ -152,29 +169,76 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
                         <div className="mt-1 text-[10px] leading-4 text-[color:var(--st-t3)]">
                             {lt('appIcon.customHint', '歌曲封面和上传的图片会以桌面快捷方式添加，点它同样直接进入 Folia-Lite。')}
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-2">
+                        <div className="mt-2 grid grid-cols-3 gap-2">
                             <button
                                 type="button"
                                 disabled={Boolean(busy) || !model.coverUrl}
                                 onClick={() => void useCover()}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--st-fill)] px-2.5 py-1.5 text-[11px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill2)] disabled:opacity-45"
+                                className={`relative flex min-w-0 flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-center transition-colors disabled:opacity-45 ${
+                                    customActive && customMode === 'cover'
+                                        ? 'border-[var(--st-accent)] bg-[var(--st-fill2)]'
+                                        : 'border-[var(--st-line)] bg-[var(--st-fill)] hover:bg-[var(--st-fill2)]'
+                                }`}
                             >
-                                {busy === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <Music size={13} />}
-                                {lt('appIcon.useCover', '当前歌曲封面')}
+                                <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-[18px] bg-[var(--st-fill2)] text-[color:var(--st-t2)] shadow-lg">
+                                    {busy === 'cover' ? (
+                                        <Loader2 size={24} className="animate-spin" />
+                                    ) : model.coverUrl ? (
+                                        <img
+                                            src={model.coverUrl}
+                                            alt=""
+                                            draggable={false}
+                                            className="h-full w-full object-cover"
+                                        />
+                                    ) : (
+                                        <Music size={26} />
+                                    )}
+                                </span>
+                                <span className="max-w-full truncate text-[11px] text-[color:var(--st-t1)]">
+                                    {lt('appIcon.useCover', '当前歌曲封面')}
+                                </span>
+                                <span className="-mt-1.5 text-[9px] text-[color:var(--st-t3)]">
+                                    {lt('appIcon.followTag', '跟随换歌')}
+                                </span>
+                                {customActive && customMode === 'cover' && (
+                                    <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[var(--st-accent)] text-[color:var(--st-on-accent)]">
+                                        <Check size={11} strokeWidth={3} />
+                                    </span>
+                                )}
                             </button>
                             <button
                                 type="button"
                                 disabled={Boolean(busy)}
                                 onClick={() => void uploadImage()}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--st-fill)] px-2.5 py-1.5 text-[11px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill2)] disabled:opacity-45"
+                                className={`relative flex min-w-0 flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-center transition-colors disabled:opacity-45 ${
+                                    customActive && customMode === 'upload'
+                                        ? 'border-[var(--st-accent)] bg-[var(--st-fill2)]'
+                                        : 'border-[var(--st-line)] bg-[var(--st-fill)] hover:bg-[var(--st-fill2)]'
+                                }`}
                             >
-                                {busy === 'upload' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                                {lt('appIcon.upload', '上传图片')}
+                                <span className="grid h-16 w-16 shrink-0 place-items-center rounded-[18px] bg-[var(--st-fill2)] text-[color:var(--st-t2)] shadow-lg">
+                                    {busy === 'upload'
+                                        ? <Loader2 size={24} className="animate-spin" />
+                                        : <Upload size={26} />}
+                                </span>
+                                <span className="max-w-full truncate text-[11px] text-[color:var(--st-t1)]">
+                                    {lt('appIcon.upload', '上传图片')}
+                                </span>
+                                <span className="-mt-1.5 text-[9px] text-[color:var(--st-t3)]">
+                                    {lt('appIcon.uploadTag', '自定义')}
+                                </span>
+                                {customActive && customMode === 'upload' && (
+                                    <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[var(--st-accent)] text-[color:var(--st-on-accent)]">
+                                        <Check size={11} strokeWidth={3} />
+                                    </span>
+                                )}
                             </button>
+                        </div>
+                        <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
+                            {lt('appIcon.followHint', '选「当前歌曲封面」后会一直跟随当前播放：换歌时桌面快捷方式图标自动更新。')}
                         </div>
                         {!model.coverUrl && (
                             <div className="mt-2 inline-flex items-center gap-1 text-[10px] leading-4 text-[color:var(--st-t3)]">
-                                <ImageIcon size={11} />
                                 {lt('appIcon.noCoverShort', '未检测到歌曲封面')}
                             </div>
                         )}

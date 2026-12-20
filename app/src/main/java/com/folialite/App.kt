@@ -37,6 +37,8 @@ class App : Application() {
         MediaRepo.addListener { runCatching { RandomVisualizerStore.onMediaStateChanged() } }
         // 启动时如果随机开关本来就开着，先按当前歌曲补一次（第一次 MediaRepo 回调前也可能已有状态）。
         runCatching { RandomVisualizerStore.onMediaStateChanged() }
+        // 桌面图标选了「当前歌曲封面」跟随：系统媒体换歌/补封面时更新同一个桌面快捷方式。
+        MediaRepo.addListener { runCatching { AppIconManager.onNowPlayingChanged(this) } }
         // 联动的 Provider 观察者：只在开关打开且真装着 Folia 时注册。
         // 它只把队列缓存标脏；前端那 700ms 的 state() 轮询要的是播放位置，躲不开，
         // 但队列/特征不必每次都跨进程重查（见 FoliaClient.syncObserver）。

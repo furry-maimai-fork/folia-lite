@@ -14,10 +14,12 @@ import android.util.Base64
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.folialite.media.MediaRepo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * 桌面图标：
@@ -28,7 +30,18 @@ object AppIconManager {
     const val DEFAULT_PRESET = "lite"
     private const val PREFS = "lite_app_icon"
     private const val KEY_PRESET = "preset"
+    private const val KEY_CUSTOM_MODE = "custom_mode"
+    private const val KEY_LAST_COVER_SIG = "last_cover_sig"
     private const val SHORTCUT_ID = "lite_custom_icon"
+    private const val CUSTOM_MODE_COVER = "cover"
+    private const val CUSTOM_MODE_UPLOAD = "upload"
+
+    private val followExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "lite-icon-follow").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var lastFollowSignature: String = ""
 
     /** id -> AndroidManifest 里的 activity-alias 类名（相对包名）。 */
     private val PRESETS = linkedMapOf(
@@ -58,6 +71,13 @@ object AppIconManager {
         return stored?.takeIf { PRESETS.containsKey(it) } ?: DEFAULT_PRESET
     }
 
+    private fun customMode(context: Context): String {
+        val stored = prefs(context).getString(KEY_CUSTOM_MODE, "") ?: ""
+        return stored.takeIf { it == CUSTOM_MODE_COVER || it == CUSTOM_MODE_UPLOAD } ?: ""
+    }
+
+    private fun coverSignature(coverUrl: String): String = "${coverUrl.length}:${coverUrl.hashCode()}"
+
     private fun isPinned(context: Context): Boolean = runCatching {
         ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
             .any { it.id == SHORTCUT_ID }
@@ -73,6 +93,7 @@ object AppIconManager {
             ShortcutManagerCompat.isRequestPinShortcutSupported(app)
         }.getOrDefault(false))
         result.put("customShortcutPinned", isPinned(app))
+        result.put("customMode", customMode(app))
         return result.toString()
     }
 
@@ -80,28 +101,31 @@ object AppIconManager {
         val app = context.applicationContext
         val target = PRESETS[id]
             ?: return error("没有这个图标").put("current", currentPreset(app)).toString()
-        if (id == currentPreset(app)) {
+        if (id == currentPreset(app) && customMode(app).isEmpty()) {
             return JSONObject().put("ok", true).put("current", id).toString()
         }
         return runCatching {
-            val pm = app.packageManager
-            // 先开目标再关旧的，避免中间出现「一个 Launcher 都没有」的状态。
-            pm.setComponentEnabledSetting(
-                aliasComponent(app, target),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-            PRESETS.values.forEach { alias ->
-                if (alias != target) {
-                    pm.setComponentEnabledSetting(
-                        aliasComponent(app, alias),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP,
-                    )
+            if (id != currentPreset(app)) {
+                val pm = app.packageManager
+                // 先开目标再关旧的，避免中间出现「一个 Launcher 都没有」的状态。
+                pm.setComponentEnabledSetting(
+                    aliasComponent(app, target),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+                PRESETS.values.forEach { alias ->
+                    if (alias != target) {
+                        pm.setComponentEnabledSetting(
+                            aliasComponent(app, alias),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                    }
                 }
             }
             prefs(app).edit().putString(KEY_PRESET, id).apply()
-            JSONObject().put("ok", true).put("current", id)
+            stopCustomMode(app)
+            JSONObject().put("ok", true).put("current", id).put("customMode", "")
         }.getOrElse { error(it.message ?: "切换图标失败") }.toString()
     }
 
@@ -111,18 +135,90 @@ object AppIconManager {
         return runCatching {
             val bitmap = decodeUri(app, uri)
                 ?: throw IllegalArgumentException("图片无法读取")
-            publishShortcut(app, square(bitmap), "Folia-Lite · 图片")
+            val result = publishShortcut(app, square(bitmap), "Folia-Lite · 图片")
+            if (result.optBoolean("ok")) {
+                prefs(app).edit()
+                    .putString(KEY_CUSTOM_MODE, CUSTOM_MODE_UPLOAD)
+                    .remove(KEY_LAST_COVER_SIG)
+                    .apply()
+                lastFollowSignature = ""
+                result.put("customMode", CUSTOM_MODE_UPLOAD)
+            }
+            result
         }.getOrElse { error(it.message ?: "设置图片失败") }.toString()
     }
 
-    /** 当前歌曲封面：Lite 的 cover 是 data:image/...;base64,...，也兼容 http/content。 */
+    /** 当前歌曲封面：选一次后进入跟随模式，后续换歌会一直更新这个桌面快捷方式。 */
     fun applyCustomFromCover(context: Context, coverUrl: String): String {
         val app = context.applicationContext
         return runCatching {
             val bitmap = decodeCover(app, coverUrl)
                 ?: throw IllegalArgumentException("当前歌曲没有可用封面")
-            publishShortcut(app, square(bitmap), "Folia-Lite · 封面")
+            val result = publishShortcut(app, square(bitmap), "Folia-Lite · 封面")
+            if (result.optBoolean("ok")) {
+                val signature = coverSignature(coverUrl)
+                prefs(app).edit()
+                    .putString(KEY_CUSTOM_MODE, CUSTOM_MODE_COVER)
+                    .putString(KEY_LAST_COVER_SIG, signature)
+                    .apply()
+                lastFollowSignature = signature
+                result.put("customMode", CUSTOM_MODE_COVER)
+            }
+            result
         }.getOrElse { error(it.message ?: "设置封面失败") }.toString()
+    }
+
+    private fun stopCustomMode(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_CUSTOM_MODE)
+            .remove(KEY_LAST_COVER_SIG)
+            .apply()
+        lastFollowSignature = ""
+    }
+
+    /**
+     * 原生 MediaRepo / StateJson 拿到当前封面时调用。
+     * 只有用户选了「当前歌曲封面」跟随模式才会更新，而且用签名去重，不会每 700ms 重做图标。
+     */
+    fun updateFollowCover(context: Context, coverUrl: String?) {
+        if (coverUrl.isNullOrBlank()) return
+        val app = context.applicationContext
+        if (customMode(app) != CUSTOM_MODE_COVER) return
+        if (lastFollowSignature.isEmpty()) {
+            lastFollowSignature = prefs(app).getString(KEY_LAST_COVER_SIG, "") ?: ""
+        }
+        val signature = coverSignature(coverUrl)
+        if (signature == lastFollowSignature) return
+        // 用户把快捷方式从桌面删掉后就别再把自动更新变成反复弹出“添加到桌面”确认框。
+        if (!isPinned(app)) return
+        lastFollowSignature = signature
+        followExecutor.execute {
+            try {
+                if (customMode(app) != CUSTOM_MODE_COVER) {
+                    lastFollowSignature = ""
+                    return@execute
+                }
+                // 换歌很快时，旧封面的任务到达后直接跳过，避免把新封面盖回旧的。
+                if (signature != lastFollowSignature) return@execute
+                val bitmap = decodeCover(app, coverUrl)
+                    ?: throw IllegalArgumentException("当前歌曲没有可用封面")
+                val result = publishShortcut(app, square(bitmap), "Folia-Lite · 封面")
+                if (result.optBoolean("ok")) {
+                    prefs(app).edit().putString(KEY_LAST_COVER_SIG, signature).apply()
+                } else if (signature == lastFollowSignature) {
+                    lastFollowSignature = ""
+                }
+            } catch (_: Throwable) {
+                if (signature == lastFollowSignature) lastFollowSignature = ""
+            }
+        }
+    }
+
+    /** 系统媒体会话里当前曲目的封面更新（普通/外部音源）。 */
+    fun onNowPlayingChanged(context: Context) {
+        val app = context.applicationContext
+        if (customMode(app) != CUSTOM_MODE_COVER) return
+        updateFollowCover(app, MediaRepo.current?.coverUrl)
     }
 
     private fun error(message: String): JSONObject = JSONObject().put("ok", false).put("error", message)

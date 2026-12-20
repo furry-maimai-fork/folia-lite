@@ -86,6 +86,7 @@ object StateJson {
         }?.takeIf { it.isNotBlank() }
         val currentCover = if (exclusive) fromQueue ?: lastCurrentCover else fromQueue
         if (fromQueue != null) lastCurrentCover = fromQueue
+        runCatching { AppIconManager.updateFollowCover(context, currentCover ?: current?.coverUrl) }
         return JSONObject().apply {
             put("track", track(current, currentCover))
             put("previous", track(MediaRepo.previous))

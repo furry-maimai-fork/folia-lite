@@ -1227,6 +1227,7 @@ export type NativeAppIconState = {
     presets?: string[];
     shortcutSupported?: boolean;
     customShortcutPinned?: boolean;
+    customMode?: string;
 };
 
 export type NativeAppIconResult = {
@@ -1235,6 +1236,7 @@ export type NativeAppIconResult = {
     requested?: boolean;
     updated?: boolean;
     pinned?: boolean;
+    customMode?: string;
     error?: string;
     warning?: string;
 };
