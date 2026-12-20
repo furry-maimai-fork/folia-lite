@@ -13,6 +13,7 @@ import android.net.Uri
 import android.util.Base64
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.folialite.media.MediaRepo
 import org.json.JSONArray
@@ -108,13 +109,14 @@ object AppIconManager {
         val app = context.applicationContext
         val target = PRESETS[id]
             ?: return error("没有这个图标").put("current", currentPreset(app)).toString()
-        if (id == currentPreset(app) && customMode(app).isEmpty()) {
-            val shortcutUpdated = runCatching { syncPinnedShortcutToPreset(app, id) }.getOrDefault(false)
-            return JSONObject().put("ok", true).put("current", id)
-                .put("customMode", "").put("shortcutUpdated", shortcutUpdated).toString()
-        }
+        val previousPreset = currentPreset(app)
         return runCatching {
-            if (id != currentPreset(app)) {
+            // 快捷方式和偏好必须在切 activity-alias 之前写完：有些桌面会立刻结束当前任务，
+            // 放在 setComponentEnabledSetting 后面的更新就来不及落盘，图标会卡在旧图上。
+            stopCustomMode(app)
+            val shortcutUpdated = syncPinnedShortcutToPreset(app, id)
+            if (id != previousPreset) {
+                prefs(app).edit().putString(KEY_PRESET, id).apply()
                 val pm = app.packageManager
                 // 先开目标再关旧的，避免中间出现「一个 Launcher 都没有」的状态。
                 pm.setComponentEnabledSetting(
@@ -132,9 +134,6 @@ object AppIconManager {
                     }
                 }
             }
-            prefs(app).edit().putString(KEY_PRESET, id).apply()
-            stopCustomMode(app)
-            val shortcutUpdated = runCatching { syncPinnedShortcutToPreset(app, id) }.getOrDefault(false)
             JSONObject().put("ok", true).put("current", id)
                 .put("customMode", "").put("shortcutUpdated", shortcutUpdated)
         }.getOrElse { error(it.message ?: "切换图标失败") }.toString()
@@ -241,7 +240,14 @@ object AppIconManager {
     private fun syncPinnedShortcutToPreset(context: Context, id: String): Boolean {
         if (!isPinned(context)) return false
         val iconRes = PRESET_ICONS[id] ?: return false
-        val result = publishShortcutIcon(context, IconCompat.createWithResource(context, iconRes))
+        val drawable = ResourcesCompat.getDrawable(context.resources, iconRes, context.theme) ?: return false
+        val bitmap = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+        drawable.draw(canvas)
+        // 始终用 Bitmap 更新快捷方式：同一张固定快捷方式在“资源图标 → 图片图标”
+        // 混用时，有些桌面不会刷新第二次；统一成自适应 Bitmap 后切换更可靠。
+        val result = publishShortcut(context, bitmap)
         return result.optBoolean("ok")
     }
 
@@ -259,6 +265,9 @@ object AppIconManager {
             .setShortLabel(label)
             .setLongLabel(label)
             .setIcon(icon)
+            // 明确绑定到始终启用的 MainActivity；不设置时系统会关联到当时的 Launcher alias，
+            // 切预设禁用旧 alias 后快捷方式可能失效/消失，或在之后不再刷新图标。
+            .setActivity(ComponentName(context, MainActivity::class.java))
             .setIntent(intent)
             .setLongLived(true)
             .build()
