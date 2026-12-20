@@ -750,6 +750,10 @@ class GeckoNativeBridge(private val context: Context) {
             "notification" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
             "usage" -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            "appIcon" -> Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            )
             else -> return
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

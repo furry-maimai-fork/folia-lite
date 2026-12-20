@@ -3,6 +3,7 @@ import { Check, Loader2, Music, Upload } from 'lucide-react';
 import type { LiteModel } from '../app/useLiteModel';
 import {
     nativeAppIconState,
+    openPermission,
     pickNativeAppIcon,
     setNativeAppIconFromCover,
     setNativeAppIconPreset,
@@ -66,13 +67,16 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
             }));
             setMessage({ ok: true, text: lt('appIcon.applied', '已切换桌面图标，返回桌面查看') });
         } else {
-            setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
+            setMessage({ ok: false, text: lt('appIcon.failed', '切换图标失败') });
         }
     };
 
     const acceptCustomResult = (result: NativeAppIconResult) => {
         if (!result.ok) {
-            setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
+            setMessage({
+                ok: false,
+                text: lt('appIcon.customFailed', '没有成功添加桌面图标，请检查图片或到系统设置开启「桌面快捷方式」权限后重试'),
+            });
             return;
         }
         setState(prev => (prev ? {
@@ -237,6 +241,20 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
                         <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
                             {lt('appIcon.followHint', '选「当前歌曲封面」后会一直跟随当前播放：换歌时桌面快捷方式图标自动更新。')}
                         </div>
+                        {!state.customShortcutPinned && (
+                            <div className="mt-2 rounded-lg bg-[var(--st-fill)] px-2.5 py-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
+                                <div>
+                                    {lt('appIcon.shortcutHelp', '点选后如果没有弹出「添加到桌面」的确认框，请到系统设置 → 应用管理 → Folia-Lite → 权限里开启「桌面快捷方式 / 添加桌面快捷方式」，再回来重试。')}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => openPermission('appIcon')}
+                                    className="mt-1.5 rounded-md bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t1)] transition-colors hover:brightness-110"
+                                >
+                                    {lt('appIcon.openSettings', '打开应用设置')}
+                                </button>
+                            </div>
+                        )}
                         {!model.coverUrl && (
                             <div className="mt-2 inline-flex items-center gap-1 text-[10px] leading-4 text-[color:var(--st-t3)]">
                                 {lt('appIcon.noCoverShort', '未检测到歌曲封面')}

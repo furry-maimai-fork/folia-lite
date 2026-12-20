@@ -981,6 +981,16 @@ class NativeBridge(private val activity: MainActivity) {
         if (kind == "notification") activity.openNotificationAccess()
         if (kind == "overlay") activity.openOverlayPermission()
         if (kind == "usage") activity.openUsageAccess()
+        if (kind == "appIcon") {
+            runCatching {
+                activity.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${activity.packageName}"),
+                    ),
+                )
+            }
+        }
     }
 
     @JavascriptInterface

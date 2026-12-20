@@ -51,6 +51,13 @@ object AppIconManager {
         "folia_black" to ".LauncherFoliaBlack",
         "folia_color" to ".LauncherFoliaColor",
     )
+    private val PRESET_ICONS = mapOf(
+        "lite" to R.mipmap.ic_launcher,
+        "classic" to R.mipmap.ic_launcher_classic,
+        "sonnet" to R.mipmap.ic_launcher_sonnet,
+        "folia_black" to R.mipmap.ic_launcher_folia_black,
+        "folia_color" to R.mipmap.ic_launcher_folia_color,
+    )
 
     private fun prefs(context: Context) = context.applicationContext
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -102,7 +109,9 @@ object AppIconManager {
         val target = PRESETS[id]
             ?: return error("没有这个图标").put("current", currentPreset(app)).toString()
         if (id == currentPreset(app) && customMode(app).isEmpty()) {
-            return JSONObject().put("ok", true).put("current", id).toString()
+            val shortcutUpdated = runCatching { syncPinnedShortcutToPreset(app, id) }.getOrDefault(false)
+            return JSONObject().put("ok", true).put("current", id)
+                .put("customMode", "").put("shortcutUpdated", shortcutUpdated).toString()
         }
         return runCatching {
             if (id != currentPreset(app)) {
@@ -125,7 +134,9 @@ object AppIconManager {
             }
             prefs(app).edit().putString(KEY_PRESET, id).apply()
             stopCustomMode(app)
-            JSONObject().put("ok", true).put("current", id).put("customMode", "")
+            val shortcutUpdated = runCatching { syncPinnedShortcutToPreset(app, id) }.getOrDefault(false)
+            JSONObject().put("ok", true).put("current", id)
+                .put("customMode", "").put("shortcutUpdated", shortcutUpdated)
         }.getOrElse { error(it.message ?: "切换图标失败") }.toString()
     }
 
@@ -135,7 +146,7 @@ object AppIconManager {
         return runCatching {
             val bitmap = decodeUri(app, uri)
                 ?: throw IllegalArgumentException("图片无法读取")
-            val result = publishShortcut(app, square(bitmap), "Folia-Lite · 图片")
+            val result = publishShortcut(app, square(bitmap))
             if (result.optBoolean("ok")) {
                 prefs(app).edit()
                     .putString(KEY_CUSTOM_MODE, CUSTOM_MODE_UPLOAD)
@@ -154,7 +165,7 @@ object AppIconManager {
         return runCatching {
             val bitmap = decodeCover(app, coverUrl)
                 ?: throw IllegalArgumentException("当前歌曲没有可用封面")
-            val result = publishShortcut(app, square(bitmap), "Folia-Lite · 封面")
+            val result = publishShortcut(app, square(bitmap))
             if (result.optBoolean("ok")) {
                 val signature = coverSignature(coverUrl)
                 prefs(app).edit()
@@ -202,7 +213,7 @@ object AppIconManager {
                 if (signature != lastFollowSignature) return@execute
                 val bitmap = decodeCover(app, coverUrl)
                     ?: throw IllegalArgumentException("当前歌曲没有可用封面")
-                val result = publishShortcut(app, square(bitmap), "Folia-Lite · 封面")
+                val result = publishShortcut(app, square(bitmap))
                 if (result.optBoolean("ok")) {
                     prefs(app).edit().putString(KEY_LAST_COVER_SIG, signature).apply()
                 } else if (signature == lastFollowSignature) {
@@ -223,8 +234,22 @@ object AppIconManager {
 
     private fun error(message: String): JSONObject = JSONObject().put("ok", false).put("error", message)
 
-    private fun publishShortcut(context: Context, bitmap: Bitmap, label: String): JSONObject {
-        val icon = IconCompat.createWithAdaptiveBitmap(bitmap)
+    /**
+     * 快捷方式已经固定在桌面时，切预设图标也要让这个“自己创建的图标”同步变化。
+     * 没固定时不去碰快捷方式（尤其不能把切预设变成弹一次添加桌面确认）。
+     */
+    private fun syncPinnedShortcutToPreset(context: Context, id: String): Boolean {
+        if (!isPinned(context)) return false
+        val iconRes = PRESET_ICONS[id] ?: return false
+        val result = publishShortcutIcon(context, IconCompat.createWithResource(context, iconRes))
+        return result.optBoolean("ok")
+    }
+
+    private fun publishShortcut(context: Context, bitmap: Bitmap): JSONObject =
+        publishShortcutIcon(context, IconCompat.createWithAdaptiveBitmap(bitmap))
+
+    private fun publishShortcutIcon(context: Context, icon: IconCompat): JSONObject {
+        val label = context.getString(R.string.app_name)
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)

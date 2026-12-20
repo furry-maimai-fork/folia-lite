@@ -1787,7 +1787,7 @@ export async function fetchLyricPreview(candidateId: string): Promise<string> {
     return '';
 }
 
-export function openPermission(kind: 'notification') {
+export function openPermission(kind: 'notification' | 'overlay' | 'usage' | 'appIcon') {
     if (bridge?.openPermission) bridge.openPermission(kind);
 }
 
