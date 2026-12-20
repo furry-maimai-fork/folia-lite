@@ -38,6 +38,12 @@ export default function LiteStatusToast() {
     // 无歌提示是常驻的，不能压在设置面板（z-60）和设置弹层上面；
     // 降到 z-55，仍在播放页按钮之上，但面板打开后会盖住它。其他临时提示保持 z-600。
     const layerClass = stickyNoTrack ? 'z-[55]' : 'z-[600]';
+    // .lite-app 是 position:fixed，自己就是一个层叠上下文：从 body 挂出来的浮层（哪怕 z-index 再低）
+    // 也永远压在整棵 .lite-app 上面。常驻的无歌提示要进到播放页所在的同一个层叠上下文里，
+    // 这样 z-55 才会真正排在设置面板的 z-60 下面。
+    const portalHost = stickyNoTrack
+        ? document.querySelector<HTMLElement>('.lite-player') ?? document.body
+        : document.body;
 
     return createPortal(
         <div data-lite-no-track={stickyNoTrack ? 'true' : undefined} className={`pointer-events-none fixed inset-x-0 top-[30px] ${layerClass} grid justify-items-center px-4`}>
@@ -48,6 +54,6 @@ export default function LiteStatusToast() {
                 />
             </AnimatePresence>
         </div>,
-        document.body,
+        portalHost,
     );
 }
