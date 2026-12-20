@@ -48,6 +48,7 @@ import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from 
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
 import LiteAppFilter from './LiteAppFilter';
+import LiteAppIconPanel from './LiteAppIconPanel';
 import LiteSegmentationEditor from './LiteSegmentationEditor';
 import LiteSpectrumSettings from './LiteSpectrumSettings';
 import { useSpectrumSettings } from '../app/spectrum';
@@ -1693,6 +1694,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         }}
                     />
                 </PanelRow>
+            </SettingsSection>
+
+            <SettingsSection title={lt('appIcon.title', '桌面图标')}>
+                <LiteAppIconPanel model={model} />
             </SettingsSection>
 
             {/* 多端同步（v2）：默认关；角色决定数据来源与控制方向。

@@ -445,6 +445,11 @@ type NativeBridge = {
     pickFont?: (callbackId: string) => void;
     fontAsset?: () => string;
     clearFontAsset?: () => void;
+    /** 桌面图标：预设走 activity-alias，自定义图片走桌面快捷方式（回调 id 由前端生成）。 */
+    appIconState?: () => string;
+    setAppIconPreset?: (id: string) => string;
+    pickAppIcon?: (callbackId: string) => void;
+    setAppIconFromCover?: (coverUrl: string, callbackId: string) => void;
     setFixedWake?: (enabled: boolean, packageName: string) => void;
     checkUpdate?: (force: boolean) => boolean;
     ignoreUpdate?: (version: string) => void;
@@ -1214,6 +1219,90 @@ export function pickNativeFont(): Promise<NativeFontAsset> {
         bridge.pickFont(fontCallbackId);
         pollNativeCallback(fontCallbackId, '__foliaFontPicked');
     });
+}
+
+export type NativeAppIconState = {
+    ok?: boolean;
+    current?: string;
+    presets?: string[];
+    shortcutSupported?: boolean;
+    customShortcutPinned?: boolean;
+};
+
+export type NativeAppIconResult = {
+    ok: boolean;
+    current?: string;
+    requested?: boolean;
+    updated?: boolean;
+    pinned?: boolean;
+    error?: string;
+    warning?: string;
+};
+
+export function nativeAppIconState(): NativeAppIconState | null {
+    try {
+        const raw = bridge?.appIconState?.();
+        return raw ? JSON.parse(raw) as NativeAppIconState : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+export function setNativeAppIconPreset(id: string): NativeAppIconResult {
+    if (!bridge?.setAppIconPreset) return { ok: false, error: '当前环境不支持切换桌面图标' };
+    try {
+        const raw = bridge.setAppIconPreset(id);
+        return raw ? JSON.parse(raw) as NativeAppIconResult : { ok: false, error: '切换图标无返回' };
+    } catch (_) {
+        return { ok: false, error: '切换图标失败' };
+    }
+}
+
+const appIconCallbacks = new Map<string, (result: NativeAppIconResult) => void>();
+let appIconHookInstalled = false;
+
+function requestNativeAppIcon(invoke: (callbackId: string) => void): Promise<NativeAppIconResult> {
+    return new Promise(resolve => {
+        if (!appIconHookInstalled) {
+            appIconHookInstalled = true;
+            (window as unknown as {
+                __foliaAppIconResult?: (id: string, raw: string) => void;
+            }).__foliaAppIconResult = (id, raw) => {
+                const callback = appIconCallbacks.get(id);
+                if (!callback) return;
+                appIconCallbacks.delete(id);
+                try {
+                    callback(JSON.parse(raw) as NativeAppIconResult);
+                } catch (_) {
+                    callback({ ok: false, error: '图标返回格式错误' });
+                }
+            };
+        }
+        const callbackId = `lite-app-icon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        appIconCallbacks.set(callbackId, resolve);
+        try {
+            invoke(callbackId);
+        } catch (_) {
+            appIconCallbacks.delete(callbackId);
+            resolve({ ok: false, error: '调用原生图标功能失败' });
+            return;
+        }
+        // Gecko 走 consumeCallback 轮询；普通 WebView 原生会直接调上面的全局回调。
+        pollNativeCallback(callbackId, '__foliaAppIconResult');
+    });
+}
+
+export function pickNativeAppIcon(): Promise<NativeAppIconResult> {
+    if (!bridge?.pickAppIcon) return Promise.resolve({ ok: false, error: '当前环境不支持上传图片' });
+    return requestNativeAppIcon(id => bridge?.pickAppIcon?.(id));
+}
+
+export function setNativeAppIconFromCover(coverUrl: string): Promise<NativeAppIconResult> {
+    if (!bridge?.setAppIconFromCover) {
+        return Promise.resolve({ ok: false, error: '当前环境不支持歌曲封面图标' });
+    }
+    if (!coverUrl) return Promise.resolve({ ok: false, error: '当前歌曲没有可用封面' });
+    return requestNativeAppIcon(id => bridge?.setAppIconFromCover?.(coverUrl, id));
 }
 
 /** 固定唤醒：开启后只拉这个平台；空 package 让原生沿用最近播放。 */

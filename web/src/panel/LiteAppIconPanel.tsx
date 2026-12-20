@@ -1,0 +1,202 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Image as ImageIcon, Loader2, Music, Upload } from 'lucide-react';
+import type { LiteModel } from '../app/useLiteModel';
+import {
+    nativeAppIconState,
+    pickNativeAppIcon,
+    setNativeAppIconFromCover,
+    setNativeAppIconPreset,
+    type NativeAppIconResult,
+    type NativeAppIconState,
+} from '../bridge';
+import { lt } from '../i18n/liteT';
+import liteIcon from '../assets/app-icons/lite.png';
+import sonnetIcon from '../assets/app-icons/sonnet.png';
+import foliaBlackIcon from '../assets/app-icons/folia-black.png';
+import foliaColorIcon from '../assets/app-icons/folia-color.png';
+import liteClassicIcon from '../assets/app-icons/lite-classic.png';
+
+const PRESETS = [
+    { id: 'lite', label: 'Lite', preview: liteIcon },
+    { id: 'sonnet', label: 'Sonnet', preview: sonnetIcon },
+    { id: 'folia_black', labelKey: 'appIcon.foliaBlack', label: 'Folia 黑色', preview: foliaBlackIcon },
+    { id: 'folia_color', labelKey: 'appIcon.foliaColor', label: 'Folia 彩色', preview: foliaColorIcon },
+    { id: 'classic', labelKey: 'appIcon.classic', label: 'Lite 经典', preview: liteClassicIcon },
+];
+
+type Message = { ok: boolean; text: string };
+
+export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
+    const [state, setState] = useState<NativeAppIconState | null>(() => nativeAppIconState());
+    const [busy, setBusy] = useState('');
+    const [message, setMessage] = useState<Message | null>(null);
+
+    useEffect(() => {
+        setState(nativeAppIconState());
+    }, []);
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState === 'visible') setState(nativeAppIconState());
+        };
+        document.addEventListener('visibilitychange', refresh);
+        window.addEventListener('focus', refresh);
+        return () => {
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('focus', refresh);
+        };
+    }, []);
+
+    const current = state?.current ?? 'lite';
+    const supportedPresets = useMemo(() => {
+        const ids = state?.presets;
+        return ids?.length ? PRESETS.filter(item => ids.includes(item.id)) : PRESETS;
+    }, [state?.presets]);
+    const applyPreset = (id: string) => {
+        if (busy) return;
+        const result = setNativeAppIconPreset(id);
+        if (result.ok) {
+            setState(prev => ({ ...(prev ?? {}), ok: true, current: result.current ?? id }));
+            setMessage({ ok: true, text: lt('appIcon.applied', '已切换桌面图标，返回桌面查看') });
+        } else {
+            setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
+        }
+    };
+
+    const acceptCustomResult = (result: NativeAppIconResult) => {
+        if (!result.ok) {
+            setMessage({ ok: false, text: result.error || lt('appIcon.failed', '切换图标失败') });
+            return;
+        }
+        if (result.updated) {
+            setMessage({ ok: true, text: lt('appIcon.customUpdated', '桌面快捷方式图标已更新') });
+            setState(prev => (prev ? { ...prev, customShortcutPinned: true } : prev));
+            return;
+        }
+        setMessage({
+            ok: true,
+            text: lt('appIcon.customRequested', '已发送添加请求，请在系统弹窗中确认添加到桌面'),
+        });
+        // 用户点完系统确认框后，刷新一下「自定义快捷方式」的固定状态。
+        window.setTimeout(() => setState(nativeAppIconState()), 1800);
+    };
+
+    const useCover = async () => {
+        if (busy) return;
+        if (!model.coverUrl) {
+            setMessage({ ok: false, text: lt('appIcon.noCover', '当前歌曲没有封面，播放一首带封面的歌后再试') });
+            return;
+        }
+        setBusy('cover');
+        const result = await setNativeAppIconFromCover(model.coverUrl);
+        setBusy('');
+        acceptCustomResult(result);
+    };
+
+    const uploadImage = async () => {
+        if (busy) return;
+        setBusy('upload');
+        const result = await pickNativeAppIcon();
+        setBusy('');
+        acceptCustomResult(result);
+    };
+
+    return (
+        <div className="pb-2" data-lite-app-icons>
+            <div className="px-2 pb-2 text-[11px] leading-5 text-[color:var(--st-t2)]">
+                {lt('appIcon.hint', '选一个预设图标，或用自己的图片添加桌面快捷方式')}
+            </div>
+
+            {!state ? (
+                <div className="mx-2 rounded-xl bg-[var(--st-fill)] px-3 py-3 text-[11px] text-[color:var(--st-t3)]">
+                    {lt('appIcon.unsupported', '当前版本不支持自定义桌面图标')}
+                </div>
+            ) : (
+                <>
+                    <div className="grid grid-cols-3 gap-2 px-2">
+                        {supportedPresets.map(item => {
+                            const selected = current === item.id;
+                            const label = 'labelKey' in item && item.labelKey ? lt(item.labelKey, item.label) : item.label;
+                            return (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    disabled={Boolean(busy)}
+                                    onClick={() => applyPreset(item.id)}
+                                    className={`relative flex min-w-0 flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-center transition-colors disabled:opacity-55 ${
+                                        selected
+                                            ? 'border-[var(--st-accent)] bg-[var(--st-fill2)]'
+                                            : 'border-[var(--st-line)] bg-[var(--st-fill)] hover:bg-[var(--st-fill2)]'
+                                    }`}
+                                >
+                                    <img
+                                        src={item.preview}
+                                        alt=""
+                                        draggable={false}
+                                        className="h-16 w-16 shrink-0 rounded-[18px] object-cover shadow-lg"
+                                    />
+                                    <span className="max-w-full truncate text-[11px] text-[color:var(--st-t1)]">{label}</span>
+                                    {selected && (
+                                        <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[var(--st-accent)] text-[color:var(--st-on-accent)]">
+                                            <Check size={11} strokeWidth={3} />
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="mx-2 mt-3 border-t border-[var(--st-line)] px-1 pt-3">
+                        <div className="text-[12px] font-medium text-[color:var(--st-t1)]">
+                            {lt('appIcon.customTitle', '用图片当桌面图标')}
+                        </div>
+                        <div className="mt-1 text-[10px] leading-4 text-[color:var(--st-t3)]">
+                            {lt('appIcon.customHint', '歌曲封面和上传的图片会以桌面快捷方式添加，点它同样直接进入 Folia-Lite。')}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                disabled={Boolean(busy) || !model.coverUrl}
+                                onClick={() => void useCover()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--st-fill)] px-2.5 py-1.5 text-[11px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill2)] disabled:opacity-45"
+                            >
+                                {busy === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <Music size={13} />}
+                                {lt('appIcon.useCover', '当前歌曲封面')}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={Boolean(busy)}
+                                onClick={() => void uploadImage()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--st-fill)] px-2.5 py-1.5 text-[11px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill2)] disabled:opacity-45"
+                            >
+                                {busy === 'upload' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                                {lt('appIcon.upload', '上传图片')}
+                            </button>
+                        </div>
+                        {!model.coverUrl && (
+                            <div className="mt-2 inline-flex items-center gap-1 text-[10px] leading-4 text-[color:var(--st-t3)]">
+                                <ImageIcon size={11} />
+                                {lt('appIcon.noCoverShort', '未检测到歌曲封面')}
+                            </div>
+                        )}
+                        {state.customShortcutPinned && (
+                            <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t2)]">
+                                {lt('appIcon.customPinned', '已添加过自定义图标快捷方式，下次更换会直接更新它')}
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
+
+            {message && (
+                <div
+                    role="status"
+                    className={`mx-2 mt-2 rounded-lg px-3 py-2 text-[11px] leading-4 ${
+                        message.ok ? 'bg-[var(--st-fill)] text-[color:var(--st-t2)]' : 'bg-red-500/10 text-red-300'
+                    }`}
+                >
+                    {message.text}
+                </div>
+            )}
+        </div>
+    );
+}

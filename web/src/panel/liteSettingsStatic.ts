@@ -51,6 +51,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'background-type', labelKey: 'options.visualizerBackgroundMode', label: '背景类型', path: [], kind: 'stepper' },
     { id: 'subtitle', labelKey: 'lite.settings.subtitles', label: '字幕设置', path: [], kind: 'modal' },
     { id: 'section-playback', labelKey: 'lite.settings.playbackSection', label: '播放与屏幕', path: [], kind: 'modal' },
+    { id: 'section-app-icon', labelKey: 'lite.appIcon.title', label: '桌面图标', path: [], kind: 'modal' },
     { id: 'section-folia-link', labelKey: 'lite.link.title', label: 'Folia 多端同步', path: [], kind: 'modal' },
     { id: 'section-remote-window', labelKey: 'auto.fe9567beee', label: '妙控窗与显示', path: [], kind: 'modal' },
     { id: 'section-overlay', labelKey: 'auto.192d9f2d9a', label: '悬浮窗与唤醒', path: [], kind: 'modal' },

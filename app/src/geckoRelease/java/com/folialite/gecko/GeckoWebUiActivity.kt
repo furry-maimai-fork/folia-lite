@@ -47,6 +47,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private var hasResumed = false
 
     private var pendingFontCallback: String? = null
+    private var pendingAppIconCallback: String? = null
     private var pendingVideoCallback: String? = null
     private var pendingModCallback: String? = null
     private var pendingCappellaCallback: String? = null
@@ -85,6 +86,19 @@ class GeckoWebUiActivity : AppCompatActivity() {
         }
         if (uri != null) AssetPush.push(this, "font", json)
         storeCallback(callbackId, json)
+    }
+    private val appIconPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingAppIconCallback
+        pendingAppIconCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        if (uri == null) {
+            storeCallback(callbackId, JSONObject().put("ok", false).put("error", "未选择图片").toString())
+            return@registerForActivityResult
+        }
+        Thread {
+            val json = com.folialite.AppIconManager.applyCustomFromUri(applicationContext, uri)
+            storeCallback(callbackId, json)
+        }.start()
     }
 
     private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -306,6 +320,18 @@ class GeckoWebUiActivity : AppCompatActivity() {
             pendingFontCallback = null
             val json = JSONObject().put("ok", false).put("error", "无法打开字体选择器").toString()
             storeCallback(callbackId, json)
+        }
+    }
+
+    fun pickAppIcon(callbackId: String) {
+        if (pendingAppIconCallback != null) return
+        pendingAppIconCallback = callbackId
+        runCatching { appIconPicker.launch("image/*") }.onFailure {
+            pendingAppIconCallback = null
+            storeCallback(
+                callbackId,
+                JSONObject().put("ok", false).put("error", "无法打开图片选择器").toString(),
+            )
         }
     }
 

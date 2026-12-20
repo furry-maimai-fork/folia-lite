@@ -577,6 +577,33 @@ class GeckoNativeBridge(private val context: Context) {
                     (context as? GeckoWebUiActivity)?.pickFont(args.optString(0))
                     ""
                 }
+                "appIconState" -> com.folialite.AppIconManager.stateJson(context)
+                "setAppIconPreset" -> com.folialite.AppIconManager.applyPreset(context, args.optString(0))
+                "pickAppIcon" -> {
+                    (context as? GeckoWebUiActivity)?.pickAppIcon(args.optString(0))
+                    ""
+                }
+                "setAppIconFromCover" -> {
+                    val activity = context as? GeckoWebUiActivity
+                    val coverUrl = args.optString(0)
+                    val callbackId = args.optString(1)
+                    if (activity == null) return@runCatching ""
+                    if (coverUrl.isBlank()) {
+                        activity.deliverCallback(
+                            callbackId,
+                            JSONObject().put("ok", false).put("error", "当前歌曲没有可用封面").toString(),
+                        )
+                    } else {
+                        Thread {
+                            val result = com.folialite.AppIconManager.applyCustomFromCover(
+                                activity.applicationContext,
+                                coverUrl,
+                            )
+                            activity.deliverCallback(callbackId, result)
+                        }.start()
+                    }
+                    ""
+                }
                 "pickVideo" -> {
                     (context as? GeckoWebUiActivity)?.pickVideo(args.optString(0))
                     ""

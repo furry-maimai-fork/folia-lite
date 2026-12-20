@@ -65,10 +65,6 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.FoliaLite"
             android:windowLayoutInDisplayCutoutMode="shortEdges">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!--
               一个二维码两种归宿：电脑上的二维码就是
               https://dl.folia-ce.cn/?h=<ip>&p=<port>&c=<配对码>&n=<名字>
@@ -89,6 +85,72 @@
                 <data android:scheme="folialite" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <!--
+          桌面图标用 activity-alias 切换：系统只允许通过组件启用状态换静态资源图标，
+          所以每个预设图标是一个 targetActivity 指向 MainActivity 的 alias；
+          AppIconManager 每次只启用其中一个。运行期上传/歌曲封面走桌面快捷方式（见 AppIconManager）。
+        -->
+        <activity-alias
+            android:name=".LauncherLite"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherClassic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_classic"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherSonnet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sonnet"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFoliaBlack"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_folia_black"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFoliaColor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_folia_color"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".LiteDownloadActivity"

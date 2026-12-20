@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingVideoCallback: String? = null
     private var pendingFontCallback: String? = null
     private var pendingModCallback: String? = null
+    private var pendingAppIconCallback: String? = null
     private var pendingAudioPermissionRequest: PermissionRequest? = null
     private var pendingSystemAudioAfterPermission = false
     private var pendingMicrophoneAfterPermission = false
@@ -125,8 +126,21 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) AssetPush.push(this, "font", json)
         evaluateJs(
             "window.__foliaFontPicked && window.__foliaFontPicked(" +
-                "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json)})",
+            "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json)})",
         )
+    }
+    private val appIconPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingAppIconCallback
+        pendingAppIconCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        if (uri == null) {
+            deliverAppIconResult(callbackId, JSONObject().put("ok", false).put("error", "未选择图片").toString())
+            return@registerForActivityResult
+        }
+        Thread {
+            val json = AppIconManager.applyCustomFromUri(applicationContext, uri)
+            runOnUiThread { deliverAppIconResult(callbackId, json) }
+        }.start()
     }
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
@@ -459,6 +473,27 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    fun pickAppIcon(callbackId: String) {
+        if (pendingAppIconCallback != null) return
+        pendingAppIconCallback = callbackId
+        runOnUiThread {
+            runCatching { appIconPicker.launch("image/*") }.onFailure {
+                pendingAppIconCallback = null
+                deliverAppIconResult(
+                    callbackId,
+                    JSONObject().put("ok", false).put("error", "无法打开图片选择器").toString(),
+                )
+            }
+        }
+    }
+
+    fun deliverAppIconResult(callbackId: String, json: String) {
+        evaluateJs(
+            "window.__foliaAppIconResult && window.__foliaAppIconResult(" +
+                "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json)})",
+        )
     }
 
     fun pickModZip(callbackId: String) {

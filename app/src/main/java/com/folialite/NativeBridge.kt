@@ -791,6 +791,32 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun appIconState(): String = AppIconManager.stateJson(activity)
+
+    @JavascriptInterface
+    fun setAppIconPreset(id: String): String = AppIconManager.applyPreset(activity, id)
+
+    @JavascriptInterface
+    fun pickAppIcon(callbackId: String) {
+        activity.pickAppIcon(callbackId)
+    }
+
+    @JavascriptInterface
+    fun setAppIconFromCover(coverUrl: String, callbackId: String) {
+        if (coverUrl.isBlank()) {
+            activity.deliverAppIconResult(
+                callbackId,
+                JSONObject().put("ok", false).put("error", "当前歌曲没有可用封面").toString(),
+            )
+            return
+        }
+        Thread {
+            val result = AppIconManager.applyCustomFromCover(activity.applicationContext, coverUrl)
+            activity.runOnUiThread { activity.deliverAppIconResult(callbackId, result) }
+        }.start()
+    }
+
+    @JavascriptInterface
     fun chooseRandomVisualizerMode(songKey: String, modesJson: String, current: String): String =
         RandomVisualizerStore.choose(songKey, modesJson, current)
 
