@@ -980,7 +980,22 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun modMarketCatalog(): String = ModMarketClient.catalog(activity)
+    fun modMarketCatalog(): String {
+        // 同步入口只读缓存并在后台刷新，绝不再在 WebView 线程上等网络。
+        ModMarketClient.prefetch(activity.applicationContext)
+        return ModMarketClient.cachedCatalog(activity)
+    }
+
+    @JavascriptInterface
+    fun modMarketCatalogAsync(callbackId: String) {
+        val context = activity.applicationContext
+        Thread {
+            val result = runCatching { ModMarketClient.catalog(context) }.getOrElse { error ->
+                JSONObject().put("ok", false).put("body", "").put("error", error.message ?: "市场读取失败").toString()
+            }
+            installResults[callbackId] = result
+        }.start()
+    }
 
     @JavascriptInterface
     fun modMarketReadme(url: String): String = ModMarketClient.readme(activity, url)

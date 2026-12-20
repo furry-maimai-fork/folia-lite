@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Boxes, RefreshCw, Search } from 'lucide-react';
 import { settingsTokens } from '@/components/modal/settings/kit/kitTheme';
 import type { Theme } from '@/types';
-import { fetchModMarketCatalog, installMarketMod, listMods, removeMod, type InstalledMod, type ModInstallProgress } from '../bridge';
+import { fetchModMarketCatalogAsync, installMarketMod, listMods, removeMod, type InstalledMod, type ModInstallProgress } from '../bridge';
 import { loadLiteMods } from '../app/liteMods';
 import { useAndroidBack } from '../app/androidBack';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
@@ -132,6 +132,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
     const [installing, setInstalling] = useState('');
     const [installProgress, setInstallProgress] = useState<ModInstallProgress | null>(null);
     const [notice, setNotice] = useState('');
+    const loadSeq = useRef(0);
     // 详情弹层也要退场动画；它和整页的关闭互不影响。
     const detail = useLiteOverlayClose(() => setSelected(null));
 
@@ -141,29 +142,29 @@ export default function LiteModMarket({ onClose, theme }: Props) {
         await loadLiteMods(force);
     };
 
-    const load = () => {
+    const load = async () => {
+        const seq = ++loadSeq.current;
         setLoading(true);
         setError('');
-        window.setTimeout(() => {
-            const answer = fetchModMarketCatalog();
-            if (!answer.ok) {
-                setError(answer.error || '市场读取失败');
-                setLoading(false);
-                return;
-            }
-            try {
-                const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
-                setMods(Array.isArray(parsed.mods) ? parsed.mods : []);
-            } catch {
-                setError(lt("auto.ebfefe63f0", "市场数据格式不对"));
-            }
+        const answer = await fetchModMarketCatalogAsync();
+        if (seq !== loadSeq.current) return;
+        if (!answer.ok) {
+            setError(answer.error || '市场读取失败');
             setLoading(false);
-        }, 0);
+            return;
+        }
+        try {
+            const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
+            setMods(Array.isArray(parsed.mods) ? parsed.mods : []);
+        } catch {
+            setError(lt("auto.ebfefe63f0", "市场数据格式不对"));
+        }
+        setLoading(false);
     };
 
     useEffect(() => {
         void refreshInstalled();
-        load();
+        void load();
         fetch(`${BLACKLIST_API}?_=${Date.now()}`, { cache: 'no-store' })
             .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
             .then((data: { ids?: unknown[] }) => {
@@ -172,6 +173,11 @@ export default function LiteModMarket({ onClose, theme }: Props) {
             .catch(() => {
                 // The hardcoded second pass still applies.
             });
+        return () => {
+            // 关了市场页之后，迟到的后台目录请求不要再改状态。
+            loadSeq.current += 1;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     const visible = useMemo(() => {
         const wanted = mods.filter(isWanted);
@@ -255,7 +261,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                     <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[color:var(--st-t1)]"><Boxes size={15} />{lt("auto.b068ec5449", "模组市场")}</div>
                     <div className="text-[10px] text-[color:var(--st-t2)]">{lt("auto.19b1e01b44", "背景与歌词动画模组")}</div>
                 </div>
-                <button type="button" aria-label={lt("auto.968f198d53", "刷新模组市场")} onClick={load} className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--st-fill)] text-[color:var(--st-t2)]">
+                <button type="button" aria-label={lt("auto.968f198d53", "刷新模组市场")} onClick={() => void load()} className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--st-fill)] text-[color:var(--st-t2)]">
                     <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                 </button>
             </div>

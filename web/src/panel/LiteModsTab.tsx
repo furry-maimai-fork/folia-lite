@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Boxes, FolderTree, Upload } from 'lucide-react';
-import { fetchModMarketCatalog, installMarketMod, listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod, type ModInstallProgress } from '../bridge';
+import { fetchModMarketCatalogAsync, installMarketMod, listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod, type ModInstallProgress } from '../bridge';
 import { getLiteModRegistrations, loadLiteMods } from '../app/liteMods';
 import LiteModMarket, { InstallProgressBar, isNewerVersion, type MarketMod } from './LiteModMarket';
 import LiteFileManager from './LiteFileManager';
@@ -19,6 +19,7 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
     const [updates, setUpdates] = useState<Record<string, MarketMod>>({});
     const [updatingId, setUpdatingId] = useState('');
     const [updateProgress, setUpdateProgress] = useState<ModInstallProgress | null>(null);
+    const updateCheckSeq = useRef(0);
 
     const refresh = async (force = false) => {
         setInstalled(listMods());
@@ -27,29 +28,33 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
         setRegistrations(getLiteModRegistrations());
     };
 
-    /** 页面打开时顺手比一遍市场里的最新版：有更新就在列表上高亮，不用先点进市场。 */
-    const checkUpdates = () => {
-        window.setTimeout(() => {
-            const answer = fetchModMarketCatalog();
-            if (!answer.ok) return;
-            try {
-                const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
-                const latestById = new Map((parsed.mods ?? []).map(item => [item.id, item]));
-                const found: Record<string, MarketMod> = {};
-                for (const mod of listMods()) {
-                    const latest = latestById.get(mod.id);
-                    if (latest && isNewerVersion(latest.version, mod.version)) found[mod.id] = latest;
-                }
-                setUpdates(found);
-            } catch {
-                // 市场数据坏了就保持现状，不影响模组页本身。
+    /** 页面打开时顺手在后台比一遍市场里的最新版：有更新就在列表上高亮，不用先点进市场。 */
+    const checkUpdates = async () => {
+        const seq = ++updateCheckSeq.current;
+        const answer = await fetchModMarketCatalogAsync();
+        if (seq !== updateCheckSeq.current || !answer.ok) return;
+        try {
+            const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
+            const latestById = new Map((parsed.mods ?? []).map(item => [item.id, item]));
+            const found: Record<string, MarketMod> = {};
+            for (const mod of listMods()) {
+                const latest = latestById.get(mod.id);
+                if (latest && isNewerVersion(latest.version, mod.version)) found[mod.id] = latest;
             }
-        }, 0);
+            setUpdates(found);
+        } catch {
+            // 市场数据坏了就保持现状，不影响模组页本身。
+        }
     };
 
     useEffect(() => {
         void refresh();
-        checkUpdates();
+        void checkUpdates();
+        return () => {
+            // 关掉模组页后，还在路上的后台目录请求回来也不用再更新状态。
+            updateCheckSeq.current += 1;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const updateMod = async (mod: MarketMod) => {
@@ -75,16 +80,16 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
             ? ltp('modMarket.updatedTo', '已更新到 v{{version}}', { version: mod.version })
             : (result.error || lt('modMarket.updateFailed', '更新失败')));
         await refresh(true);
-        checkUpdates();
+        void checkUpdates();
     };
 
     if (marketOpen) return createPortal(
-        <LiteModMarket theme={theme} onClose={() => { setMarketOpen(false); void refresh(); checkUpdates(); }} />,
+        <LiteModMarket theme={theme} onClose={() => { setMarketOpen(false); void refresh(); void checkUpdates(); }} />,
         document.body,
     );
 
     if (fileManagerOpen) return createPortal(
-        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(true); checkUpdates(); }} />,
+        <LiteFileManager onClose={() => { setFileManagerOpen(false); void refresh(true); void checkUpdates(); }} />,
         document.body,
     );
 
@@ -115,7 +120,7 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
                             await pickModZip();
                             await refresh(true);
                             setNotice(lt("auto.425516b373", "导入成功"));
-                            checkUpdates();
+                            void checkUpdates();
                         } catch (error) {
                             setNotice(error instanceof Error ? error.message : lt("auto.a01a8d5393", "导入失败"));
                         } finally {

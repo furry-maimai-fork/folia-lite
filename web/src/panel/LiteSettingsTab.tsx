@@ -619,6 +619,32 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const frameRate = useVisualizerSettingsStore(state => state.visualizerFrameRate);
     const setFrameRate = useVisualizerSettingsStore(state => state.handleSetVisualizerFrameRate);
     const frameRateLimited = frameRate !== 'off';
+    const frameRateMemoryKey = 'lite_visualizer_frame_rate_last';
+    const rememberFrameRate = (rate: typeof frameRate) => {
+        if (rate === 'off') return;
+        try {
+            window.localStorage.setItem(frameRateMemoryKey, String(rate));
+        } catch {
+            // 存储不可用时仍然可以正常切换，只是记不住上一档。
+        }
+    };
+    const toggleFrameRateLimit = (enabled: boolean) => {
+        if (!enabled) {
+            // 关掉限帧前先记住当前档位，下次打开回到这一档，而不是被重置回 60。
+            rememberFrameRate(frameRate);
+            setFrameRate('off');
+            return;
+        }
+        let restored: typeof frameRate = 60;
+        try {
+            const saved = Number(window.localStorage.getItem(frameRateMemoryKey));
+            const match = VISUALIZER_FRAME_RATE_OPTIONS.find(rate => rate === saved);
+            if (match) restored = match;
+        } catch {
+            // ignore
+        }
+        setFrameRate(restored);
+    };
     const frameRateChoices = useMemo(
         () => VISUALIZER_FRAME_RATE_OPTIONS.map(rate => ({ value: String(rate), label: `${rate} FPS` })),
         [],
@@ -2864,7 +2890,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     label={lt("auto.0eec16c845", "限帧")}
                     hint={lt("auto.e26e0704fd", "整套界面一起降帧，更省电、少发热")}
                     checked={frameRateLimited}
-                    onChange={enabled => setFrameRate(enabled ? 60 : 'off')}
+                    onChange={toggleFrameRateLimit}
                     switchKey="fps-limit"
                 />
                 <LiteCollapse open={frameRateLimited}>
@@ -2874,7 +2900,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             options={frameRateChoices}
                             onChange={value => {
                                 const next = VISUALIZER_FRAME_RATE_OPTIONS.find(rate => String(rate) === value);
-                                if (next) setFrameRate(next);
+                                if (next) {
+                                    rememberFrameRate(next);
+                                    setFrameRate(next);
+                                }
                             }}
                         />
                     </PanelRow>

@@ -518,6 +518,17 @@ class GeckoNativeBridge(private val context: Context) {
                     ModMarketClient.prefetch(context)
                     ModMarketClient.cachedCatalog(context)
                 }
+                "modMarketCatalogAsync" -> {
+                    val callbackId = args.optString(0)
+                    val appContext = context.applicationContext
+                    Thread {
+                        val result = runCatching { ModMarketClient.catalog(appContext) }.getOrElse { error ->
+                            JSONObject().put("ok", false).put("body", "").put("error", error.message ?: "市场读取失败").toString()
+                        }
+                        (context as? GeckoWebUiActivity)?.deliverCallback(callbackId, result)
+                    }.start()
+                    ""
+                }
                 "modMarketInstallStatus" -> ModMarketClient.progressOf(args.optString(0))
                 "modMarketReadme" -> ModMarketClient.readme(context, args.optString(0))
                 "installMarketMod" -> {

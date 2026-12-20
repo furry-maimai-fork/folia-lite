@@ -1,7 +1,7 @@
 import React, { Component, useEffect, useState, type ReactNode } from 'react';
 import LiteModMarket from './LiteModMarket';
 import { loadLiteMods } from '../app/liteMods';
-import { fetchModMarketCatalog, fetchModMarketReadme, installMarketMod, listMods, modsPath, openModsFolder, removeMod, setModEnabled } from '../bridge';
+import { fetchModMarketCatalogAsync, fetchModMarketReadme, installMarketMod, listMods, modsPath, openModsFolder, removeMod, setModEnabled } from '../bridge';
 import { useAndroidBack } from '../app/androidBack';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
 
@@ -49,7 +49,7 @@ const api = {
         return { ok: true, directory: modsPath() };
     },
     getMarketCatalog: async () => {
-        const answer = fetchModMarketCatalog();
+        const answer = await fetchModMarketCatalogAsync();
         if (!answer.ok) return { ok: false, error: answer.error || 'market-error' };
         try {
             return { ok: true, catalog: JSON.parse(answer.body) };
@@ -62,7 +62,7 @@ const api = {
         return answer.ok ? { ok: true, text: answer.body } : { ok: false, error: answer.error || 'readme-error' };
     },
     installFromMarket: async (id: string) => {
-        const answer = fetchModMarketCatalog();
+        const answer = await fetchModMarketCatalogAsync();
         if (!answer.ok) return { ok: false, error: answer.error || 'market-error' };
         const catalog = JSON.parse(answer.body) as { mods?: Array<{ id: string; download?: { url: string; sha256: string } }> };
         const entry = catalog.mods?.find(item => item.id === id);

@@ -489,6 +489,8 @@ type NativeBridge = {
     applyLyric?: (id: string) => void;
     clearMatch?: () => void;
     modMarketCatalog?: () => string;
+    /** 后台拉模组市场目录；结果经 consumeCallback(callbackId) 轮询取走，不阻塞页面。 */
+    modMarketCatalogAsync?: (callbackId: string) => void;
     modMarketReadme?: (url: string) => string;
     /** 模组市场安装任务的下载进度（按 installMarketModAsync 的 callbackId 查询）。 */
     modMarketInstallStatus?: (callbackId: string) => string;
@@ -2142,6 +2144,27 @@ export function fetchModMarketCatalog(): ModMarketAnswer {
     try {
         const raw = bridge?.modMarketCatalog?.() ?? '';
         return raw ? JSON.parse(raw) as ModMarketAnswer : { ok: false, body: '', error: 'bridge-unavailable' };
+    } catch (_) {
+        return { ok: false, body: '', error: 'bridge-error' };
+    }
+}
+
+/**
+ * 不阻塞 WebView 的模组市场目录请求：原生后台线程去探测线路，页面轮询结果。
+ * 旧包没有 modMarketCatalogAsync 时退回不联网的同步缓存读取。
+ */
+export async function fetchModMarketCatalogAsync(): Promise<ModMarketAnswer> {
+    if (!bridge?.modMarketCatalogAsync) return fetchModMarketCatalog();
+    const id = `mod-catalog-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try {
+        bridge.modMarketCatalogAsync(id);
+    } catch (_) {
+        return { ok: false, body: '', error: 'bridge-error' };
+    }
+    const raw = await waitNativeResult(id);
+    if (!raw) return { ok: false, body: '', error: '市场读取超时' };
+    try {
+        return JSON.parse(raw) as ModMarketAnswer;
     } catch (_) {
         return { ok: false, body: '', error: 'bridge-error' };
     }
