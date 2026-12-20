@@ -465,6 +465,9 @@ export function useLanSync({
     }, [visualizerMode, resolvedBackground, animationIntensity, visualizerTunings]);
     const localSnapshotKey = useMemo(() => snapshotKey(localSnapshot), [localSnapshot]);
 
+    // 控制端不允许每首随机：以前这里会把随机抽到的 mode 反复 applyStyle 给被控端，
+    // 两端版本不一致/样式回传时会来回改样式。随机入口在控制模式下已关闭，旧配置也会被清掉。
+
     // 回调/最新值放 ref，effect 和定时器只依赖稳定引用，避免每次轮询重装定时器。
     const changeIntensityRef = useRef<ChangeIntensity>((value) => changeAnimationIntensity(value));
     changeIntensityRef.current = (value) => changeAnimationIntensity(value);

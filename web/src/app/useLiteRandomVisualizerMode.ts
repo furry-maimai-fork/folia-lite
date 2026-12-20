@@ -23,17 +23,29 @@ function hashToUnit(value: string): number {
 export function useLiteRandomVisualizerMode({
     currentSong,
     enabled,
+    controlMode = false,
     visualizerMode,
     modes,
     setVisualizerMode,
 }: {
     currentSong: SongResult | null;
     enabled: boolean;
+    /** 控制端（控制另一台设备）不允许每首随机；即使旧配置里还开着也强制停掉。 */
+    controlMode?: boolean;
     visualizerMode: VisualizerMode;
     modes: readonly VisualizerMode[];
     setVisualizerMode: (mode: VisualizerMode, options?: { notify?: boolean; preserveRandom?: boolean }) => void;
 }) {
     const lastSongRef = useRef<string | null>(null);
+    const randomActive = enabled && !controlMode;
+    // 控制端模式下不能每首随机：清掉旧的开关（含刷新前保留下来的），避免一直抽样式。
+    useEffect(() => {
+        if (!controlMode || !enabled) return;
+        const store = useVisualizerSettingsStore.getState();
+        if (store.randomVisualizerModePerSong) {
+            store.handleToggleRandomVisualizerModePerSong(false, { notify: false });
+        }
+    }, [controlMode, enabled]);
     // 模组还没加载完时不能判断 mod 是否已消失；订阅注册表也会在删除/禁用后自动刷新。
     const registrations = useLiteModRegistrations();
     const modsLoaded = areLiteModsLoaded();
@@ -48,10 +60,10 @@ export function useLiteRandomVisualizerMode({
 
     // 已经删掉/禁用的模组不再留在随机池里；否则池子会一直带着一个再也抽不出来的死 id。
     useEffect(() => {
-        if (!enabled || !modsLoaded) return;
+        if (!randomActive || !modsLoaded) return;
         if (availableModes.length === modes.length) return;
         useVisualizerSettingsStore.getState().handleSetRandomVisualizerModes(availableModes);
-    }, [availableModes, enabled, modes, modsLoaded]);
+    }, [availableModes, randomActive, modes, modsLoaded]);
 
     // 原生在换歌 / 随机池变化时选好并广播同一个结果（主界面在后台被冻结也不影响）。
     useEffect(() => {
@@ -60,6 +72,8 @@ export function useLiteRandomVisualizerMode({
         };
         const previous = w.__foliaRandomVisualizerMode;
         const onNative = (payload: unknown) => {
+            // 控制端不允许每首随机，迟到的原生随机广播也不能把它重新打开。
+            if (controlMode) return;
             let data: unknown = payload;
             if (typeof payload === 'string') {
                 try { data = JSON.parse(payload); } catch { return; }
@@ -90,11 +104,11 @@ export function useLiteRandomVisualizerMode({
         return () => {
             if (w.__foliaRandomVisualizerMode === onNative) w.__foliaRandomVisualizerMode = previous;
         };
-    }, [availableModes, setVisualizerMode]);
+    }, [availableModes, controlMode, setVisualizerMode]);
 
     useEffect(() => {
-        if (!enabled || !currentSong) {
-            if (!enabled) lastSongRef.current = null;
+        if (!randomActive || !currentSong) {
+            if (!randomActive) lastSongRef.current = null;
             return;
         }
         // 先等模组加载完，避免把“还没加载出来”的模组错当成已删除；池子清空时等清理后的下一轮。
@@ -109,5 +123,5 @@ export function useLiteRandomVisualizerMode({
         if (nextMode !== visualizerMode) {
             setVisualizerMode(nextMode, { notify: false, preserveRandom: true });
         }
-    }, [availableModes, currentSong, enabled, modsLoaded, setVisualizerMode, visualizerMode]);
+    }, [availableModes, currentSong, randomActive, modsLoaded, setVisualizerMode, visualizerMode]);
 }

@@ -11,6 +11,7 @@ import { useVisualizerBackgroundConfig } from '@/components/visualizer/useVisual
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
 import { audioBands, audioPower } from '@/stores/motionSignals';
 import { useLiteModel } from './useLiteModel';
+import { resolveLanRole } from './lanSync';
 import { useFoliaSync } from './useFoliaSync';
 import { useLiteFx } from './useLiteFx';
 import { useLiteAssets } from './useLiteAssets';
@@ -49,6 +50,7 @@ export default function LiteOverlayApp() {
     useLiteRandomVisualizerMode({
         currentSong: model.song,
         enabled: randomEnabled,
+        controlMode: resolveLanRole(model.state.lan) === 'control',
         visualizerMode: randomVisualizerMode,
         modes: randomModes,
         setVisualizerMode: setRandomVisualizerMode,

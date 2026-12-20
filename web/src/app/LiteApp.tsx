@@ -15,6 +15,7 @@ import { useVisualizerAssetStore } from '@/stores/useVisualizerAssetStore';
 import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
 import { useVideoLayerSettingsStore } from '@/stores/useVideoLayerSettingsStore';
 import { useLiteModel } from './useLiteModel';
+import { resolveLanRole } from './lanSync';
 import { publishLiteModLive, clearLiteModLive } from './liteMods';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
 import { useLiteUiScale } from './useLiteUiScale';
@@ -178,6 +179,7 @@ export default function LiteApp() {
     useLiteRandomVisualizerMode({
         currentSong: model.song,
         enabled: randomEnabled,
+        controlMode: resolveLanRole(model.state.lan) === 'control',
         visualizerMode,
         modes: randomModes,
         setVisualizerMode,

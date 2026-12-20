@@ -74,7 +74,7 @@ folia.keyPassword=...
 应用内更新检测默认读取当前仓库的公开 GitHub Releases。若部署于私有仓库，可在构建时通过 Gradle 参数指定外部更新源：
 
 - `-PupdateRepo=owner/repo`：指定公开的 Release 仓库
-- `-PupdateManifestUrl=https://example.com/update.json`：指定公开版本清单（格式为 `{"version": "2.3.6", "url": "..."}`）
+- `-PupdateManifestUrl=https://example.com/update.json`：指定公开版本清单（格式为 `{"version": "2.3.7", "url": "..."}`）
 ## 目录结构
 
 ```

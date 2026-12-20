@@ -266,6 +266,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         onTimeout: () => { notifyNotApplied(lt('link.roleNotApplied', '角色没有切换成功，已恢复')); model.refresh(); },
     });
     const roleTarget = targetOpt.value;
+    // 控制端控制别人时不能选「每首随机」：随机结果会经样式同步来回覆盖，导致样式一直乱跳。
+    const randomVisualizerAllowed = roleTarget !== 'control';
 
     const [lanCode, setLanCode] = useState('');
     const [lanVolumeDraft, setLanVolumeDraft] = useState(0.6);
@@ -884,6 +886,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const randomVisualizerModes = useVisualizerSettingsStore(state => state.randomVisualizerModes);
     const toggleRandomVisualizer = useVisualizerSettingsStore(state => state.handleToggleRandomVisualizerModePerSong);
     const setRandomVisualizerModes = useVisualizerSettingsStore(state => state.handleSetRandomVisualizerModes);
+    useEffect(() => {
+        if (randomVisualizerAllowed || !randomVisualizerEnabled) return;
+        toggleRandomVisualizer(false, { notify: false });
+    }, [randomVisualizerAllowed, randomVisualizerEnabled, toggleRandomVisualizer]);
     const visualizerTunings = useVisualizerTunings();
     const backgroundConfig = useVisualizerBackgroundConfig();
     const isLoadingMonetBackground = useVisualizerAssetStore(state => state.isLoadingMonetBackgroundImage);
@@ -904,16 +910,16 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const styleOptions = useMemo(
         () => [
             ...VISUALIZER_REGISTRY.map(entry => ({ value: entry.mode, label: getVisualizerModeLabel(entry.mode, translate) })),
-            { value: RANDOM_VISUALIZER_CHOICE, label: lt("auto.834fd63c81", "随机") },
+            ...(randomVisualizerAllowed ? [{ value: RANDOM_VISUALIZER_CHOICE, label: lt("auto.834fd63c81", "随机") }] : []),
         ],
-        [t, modVisualizers],
+        [t, modVisualizers, randomVisualizerAllowed],
     );
     const styleModes = useMemo(() => [
         ...VISUALIZER_REGISTRY.map(entry => entry.mode),
-        RANDOM_VISUALIZER_CHOICE,
-    ], [modVisualizers]);
+        ...(randomVisualizerAllowed ? [RANDOM_VISUALIZER_CHOICE] : []),
+    ], [modVisualizers, randomVisualizerAllowed]);
     const stepStyle = (direction: -1 | 1) => {
-        const current = randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode;
+        const current = randomVisualizerAllowed && randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode;
         const index = styleModes.indexOf(current);
         const next = styleModes[(index + direction + styleModes.length) % styleModes.length];
         if (next === RANDOM_VISUALIZER_CHOICE) {
@@ -1049,7 +1055,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         (Array.isArray(modStyleRegistration.def.settings) && modStyleRegistration.def.settings.length > 0)
         || typeof modStyleRegistration.def.settingsPanel === 'function'
     ));
-    const styleParamsAvailable = randomVisualizerEnabled
+    const styleParamsAvailable = (randomVisualizerAllowed && randomVisualizerEnabled)
         || (modStyleRegistration ? modHasSettings : modStylePending || Boolean(styleEntry.renderSettingsPanel));
 
     const changeStyle = (next: VisualizerMode) => {
@@ -1080,7 +1086,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const remoteStyles = roleTarget === 'control' && lanConnected && lan?.styles ? lan.styles : null;
     const remoteMode = (remoteStyles?.mode ?? '') as VisualizerMode;
     const remoteStyleBackground = (remoteStyles?.background ?? '') as VisualizerBackgroundMode;
-    const remoteModeItems = remoteStyles?.modes ?? [];
+    const remoteModeItems = (remoteStyles?.modes ?? []).filter(item => item.id !== RANDOM_VISUALIZER_CHOICE);
     const remoteBackgroundItems = remoteStyles?.backgrounds ?? [];
     const remoteCurrentMode = remoteModeItems.find(item => item.id === remoteMode);
     const remoteIntensity = remoteStyles?.intensity || 'normal';
@@ -1484,9 +1490,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
             >
                 <div data-ponder="lyric-style">
                     <ModeStepperRow<VisualizerMode>
-                        value={randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode}
+                        value={randomVisualizerAllowed && randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode}
                         options={styleOptions}
-                        onSelect={next => selectLyricStyleChoice(next, mode => changeStyle(mode))}
+                        onSelect={next => {
+                            if (next === RANDOM_VISUALIZER_CHOICE && !randomVisualizerAllowed) return;
+                            selectLyricStyleChoice(next, mode => changeStyle(mode));
+                        }}
                         onStep={stepStyle}
                         renderGlyph={drawLyricStyleChoiceGlyph}
                         renderPicture={drawLyricStyleChoice}
@@ -1540,7 +1549,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             </button>
                         )}
                     </div>
-                    <LiteCollapse open={randomVisualizerEnabled}>
+                    <LiteCollapse open={randomVisualizerAllowed && randomVisualizerEnabled}>
                         <div className="mb-2 border-b border-[var(--st-line)] pb-2">
                             <div className="mb-1.5 text-[11px] font-medium text-[color:var(--st-t1)]">{lt("auto.2cd0556c6f", "随机动画池")}</div>
                             <div className="flex flex-wrap gap-1.5">
