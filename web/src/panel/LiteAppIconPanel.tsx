@@ -241,6 +241,11 @@ export default function LiteAppIconPanel({ model }: { model: LiteModel }) {
                         <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
                             {lt('appIcon.followHint', '选「当前歌曲封面」后会一直跟随当前播放：换歌时桌面快捷方式图标自动更新。')}
                         </div>
+                        {state.legacyShortcutPinned && (
+                            <div className="mt-2 rounded-lg bg-amber-500/10 px-2.5 py-2 text-[10px] leading-4 text-amber-200">
+                                {lt('appIcon.legacyShortcutHint', '检测到旧版本创建的桌面快捷方式，它可能无法再更新。请长按桌面上的旧图标选择移除，再重新点选「上传图片」或「当前歌曲封面」添加新快捷方式。')}
+                            </div>
+                        )}
                         {!state.customShortcutPinned && (
                             <div className="mt-2 rounded-lg bg-[var(--st-fill)] px-2.5 py-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
                                 <div>

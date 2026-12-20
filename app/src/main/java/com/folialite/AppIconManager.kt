@@ -33,7 +33,8 @@ object AppIconManager {
     private const val KEY_PRESET = "preset"
     private const val KEY_CUSTOM_MODE = "custom_mode"
     private const val KEY_LAST_COVER_SIG = "last_cover_sig"
-    private const val SHORTCUT_ID = "lite_custom_icon"
+    private const val SHORTCUT_ID = "lite_custom_icon_v2"
+    private const val LEGACY_SHORTCUT_ID = "lite_custom_icon"
     private const val CUSTOM_MODE_COVER = "cover"
     private const val CUSTOM_MODE_UPLOAD = "upload"
 
@@ -86,9 +87,9 @@ object AppIconManager {
 
     private fun coverSignature(coverUrl: String): String = "${coverUrl.length}:${coverUrl.hashCode()}"
 
-    private fun isPinned(context: Context): Boolean = runCatching {
+    private fun isPinned(context: Context, id: String = SHORTCUT_ID): Boolean = runCatching {
         ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
-            .any { it.id == SHORTCUT_ID }
+            .any { it.id == id }
     }.getOrDefault(false)
 
     fun stateJson(context: Context): String {
@@ -101,6 +102,7 @@ object AppIconManager {
             ShortcutManagerCompat.isRequestPinShortcutSupported(app)
         }.getOrDefault(false))
         result.put("customShortcutPinned", isPinned(app))
+        result.put("legacyShortcutPinned", isPinned(app, LEGACY_SHORTCUT_ID))
         result.put("customMode", customMode(app))
         return result.toString()
     }

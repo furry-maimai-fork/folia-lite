@@ -1227,6 +1227,7 @@ export type NativeAppIconState = {
     presets?: string[];
     shortcutSupported?: boolean;
     customShortcutPinned?: boolean;
+    legacyShortcutPinned?: boolean;
     customMode?: string;
 };
 
