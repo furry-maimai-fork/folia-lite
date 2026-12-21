@@ -20,7 +20,7 @@ data class Track(
     val lookupTitle: String = title,
 ) {
     val displayArtist: String
-        get() = artist.ifBlank { album.ifBlank { "未知歌手" } }
+        get() = artist.ifBlank { album.ifBlank { com.folialite.lyrics.LyricTexts.unknownArtist() } }
 }
 
 data class MediaExtras(

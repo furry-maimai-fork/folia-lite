@@ -107,10 +107,10 @@ object SpectrumStore {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) return cursor.getString(index) ?: "音频文件"
+                    if (index >= 0) return cursor.getString(index) ?: NativeTexts.audioFileLabel()
                 }
             }
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "音频文件"
+        return uri.lastPathSegment?.substringAfterLast('/') ?: NativeTexts.audioFileLabel()
     }
 }

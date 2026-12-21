@@ -90,27 +90,31 @@ class AppFilterWatchService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "按应用显示", NotificationManager.IMPORTANCE_MIN).apply {
+                NotificationChannel(CHANNEL, com.folialite.NativeTexts.appFilterChannel(), NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                 },
             )
         }
     }
 
-    private fun startForegroundCompat() {
+    private fun buildNotification(): Notification {
         val pending = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 按应用显示")
-            .setContentText("正在检测前台应用，命中白名单时显示悬浮窗")
+            .setContentTitle(com.folialite.NativeTexts.appFilterTitle())
+            .setContentText(com.folialite.NativeTexts.appFilterText())
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID,
@@ -151,6 +155,18 @@ class AppFilterWatchService : Service() {
 
         fun refresh() {
             instance?.handler?.post { instance?.watch() }
+        }
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            svc.handler.post {
+                runCatching {
+                    svc.createChannel()
+                    svc.getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, svc.buildNotification())
+                }
+            }
         }
     }
 }

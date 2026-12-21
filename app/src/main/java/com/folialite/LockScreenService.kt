@@ -23,23 +23,40 @@ class LockScreenService : Service() {
     private lateinit var lockNotification: Notification
     private lateinit var fullScreenPending: PendingIntent
 
-    override fun onCreate() {
-        super.onCreate()
-        notificationManager = getSystemService(NotificationManager::class.java)
-        val channelId = "folia_lite_lock_screen_v2"
+    private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             notificationManager.createNotificationChannel(
-                NotificationChannel(channelId, "锁屏可视化", NotificationManager.IMPORTANCE_HIGH).apply {
+                NotificationChannel(CHANNEL, com.folialite.NativeTexts.lockChannel(), NotificationManager.IMPORTANCE_HIGH).apply {
                     setShowBadge(false)
                 },
             )
         }
+    }
+
+    private fun buildNotification(): Notification {
         val pending = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(com.folialite.NativeTexts.lockTitle())
+            .setContentText(com.folialite.NativeTexts.lockText())
+            .setContentIntent(pending)
+            .setFullScreenIntent(fullScreenPending, true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        notificationManager = getSystemService(NotificationManager::class.java)
+        createChannel()
         fullScreenPending = PendingIntent.getActivity(
             this,
             1,
@@ -51,16 +68,7 @@ class LockScreenService : Service() {
             ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        lockNotification = Notification.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 锁屏可视化")
-            .setContentText("锁屏时显示可视化界面")
-            .setContentIntent(pending)
-            .setFullScreenIntent(fullScreenPending, true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .build()
+        lockNotification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 4402,
@@ -119,11 +127,24 @@ class LockScreenService : Service() {
     override fun onDestroy() {
         receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
     companion object {
         private const val ACTION_STOP = "com.folialite.LOCK_SCREEN_STOP"
+        private const val CHANNEL = "folia_lite_lock_screen_v2"
+        @Volatile private var instance: LockScreenService? = null
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            runCatching {
+                svc.createChannel()
+                svc.lockNotification = svc.buildNotification()
+                svc.notificationManager.notify(4402, svc.lockNotification)
+            }
+        }
 
         fun start(context: Context) {
             runCatching { context.startForegroundService(Intent(context, LockScreenService::class.java)) }

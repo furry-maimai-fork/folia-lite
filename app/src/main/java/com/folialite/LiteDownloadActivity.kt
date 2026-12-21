@@ -9,6 +9,10 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -63,18 +67,52 @@ class LiteDownloadActivity : AppCompatActivity() {
             val branchQuery = if (branch == "gecko") "&branch=gecko" else ""
             loadUrl("https://dl.folia-ce.cn/?download=lite&embed=lite$branchQuery&ts=${System.currentTimeMillis()}")
         }
-        setContentView(web)
+        val header = FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (48 * resources.displayMetrics.density).toInt(),
+            )
+        }
+        val back = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_lite_back)
+            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            contentDescription = NativeTexts.back()
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            layoutParams = FrameLayout.LayoutParams(
+                (48 * resources.displayMetrics.density).toInt(),
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.START or Gravity.CENTER_VERTICAL,
+            )
+            setOnClickListener { handleBack() }
+        }
+        header.addView(back)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(header)
+            addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        setContentView(root)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (downloading.get()) {
-                    cancelDownload()
-                    Toast.makeText(this@LiteDownloadActivity, "已取消下载", Toast.LENGTH_SHORT).show()
-                } else {
-                    finish()
-                }
+                handleBack()
             }
         })
+    }
+
+    private fun handleBack() {
+        if (downloading.get()) {
+            cancelDownload()
+            Toast.makeText(this, NativeTexts.downloadCancelled(), Toast.LENGTH_SHORT).show()
+        } else {
+            finish()
+        }
     }
 
     override fun onResume() {
@@ -112,7 +150,7 @@ class LiteDownloadActivity : AppCompatActivity() {
 
     private fun startDownload(url: String, filename: String) {
         if (!url.startsWith("https://")) {
-            sendError("只允许 HTTPS 下载地址")
+            sendError(NativeTexts.onlyHttpsDownload())
             return
         }
         if (downloading.get()) cancelDownload()
@@ -180,7 +218,7 @@ class LiteDownloadActivity : AppCompatActivity() {
                 if (!cancelled) {
                     target.delete()
                     downloading.set(false)
-                    runOnUiThread { sendError(error.message ?: "下载失败") }
+                    runOnUiThread { sendError(error.message ?: NativeTexts.downloadFailed()) }
                 }
             } finally {
                 connection = null
@@ -215,12 +253,12 @@ class LiteDownloadActivity : AppCompatActivity() {
 
     private fun installApk(file: File) {
         if (!file.exists()) {
-            Toast.makeText(this, "安装包不存在", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, NativeTexts.apkNotFound(), Toast.LENGTH_SHORT).show()
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
             pendingApk = file
-            Toast.makeText(this, "请允许 Folia Lite 安装未知应用", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, NativeTexts.allowUnknownApps(), Toast.LENGTH_LONG).show()
             runCatching {
                 startActivity(
                     Intent(
@@ -240,6 +278,6 @@ class LiteDownloadActivity : AppCompatActivity() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { startActivity(intent) }
-            .onFailure { Toast.makeText(this, "无法打开安装程序", Toast.LENGTH_LONG).show() }
+            .onFailure { Toast.makeText(this, NativeTexts.cannotOpenInstaller(), Toast.LENGTH_LONG).show() }
     }
 }

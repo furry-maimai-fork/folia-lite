@@ -131,11 +131,11 @@ object FoliaClient {
 
         val label: String
             get() = when {
-                !installed -> "未安装 Folia"
-                !switchOn -> "已关闭"
-                !foliaSwitchOn -> "Folia 未开启联动"
-                !signatureOk -> "签名不一致，无法读取"
-                else -> "专属遥控器"
+                !installed -> com.folialite.NativeTexts.foliaNotInstalled()
+                !switchOn -> com.folialite.NativeTexts.foliaOff()
+                !foliaSwitchOn -> com.folialite.NativeTexts.foliaLinkOff()
+                !signatureOk -> com.folialite.NativeTexts.foliaSignatureMismatch()
+                else -> com.folialite.NativeTexts.foliaDedicatedRemote()
             }
     }
 
@@ -185,7 +185,7 @@ object FoliaClient {
                 // 只有版本落后时才会走到这里，不是常态路径。
                 signatureOk = probeRead(ctx, "profile")
             }
-            if (!signatureOk) error = "无读取权限"
+            if (!signatureOk) error = com.folialite.NativeTexts.foliaNoReadPermission()
         }
 
         val status = Status(true, switchOn, foliaOn, signatureOk, version, error)

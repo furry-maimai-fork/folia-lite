@@ -183,6 +183,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.uiScale === b.uiScale
         && sameQueue(a.queue, b.queue)
         && a.foliaRev === b.foliaRev
+        && a.queueRev === b.queueRev
         && JSON.stringify(a.folia) === JSON.stringify(b.folia)
         && JSON.stringify(a.lanTheme ?? null) === JSON.stringify(b.lanTheme ?? null)
         && sameLan(a.lan, b.lan)
@@ -245,7 +246,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
 
 /** 轮询桥、跑时钟、算当前行。一首歌换掉时把时钟归零。 */
 export function useLiteModel(): LiteModel {
-    const [state, setState] = useState<StateData>(readState);
+    const [state, setState] = useState<StateData>(() => readState(true));
     // 轮询里要读「上一次的状态」来决定队列能不能复用；用 ref 避免把 pollState 绑上 state 依赖。
     const stateRef = useRef(state);
     stateRef.current = state;
@@ -308,26 +309,31 @@ export function useLiteModel(): LiteModel {
         // 每 700ms 把它序列化、解析一遍，就是之前发烫和操作慢半拍的来源。
         const previousState = stateRef.current;
         let next = readState(false);
-        // 「队列由对方提供」有两种：本机的 Folia（专属遥控器）和同一 Wi-Fi 上的被控端（控制端模式）。
-        // 被控端模式下本机就是数据源，绝不能被旧的「外部源」逻辑接管。
-        // 两者的队列都在完整状态里，靠 foliaRev 判断要不要重拉；轻量轮询只带版本号。
-        const exclusiveLocal = next.folia?.exclusive ?? false;
-        const lanControlLinked = isLanControlLinked(next.lan);
-        const linked = exclusiveLocal || lanControlLinked;
-        const previousLanLinked = previousState ? isLanControlLinked(previousState.lan) : false;
+        // 队列来源有两种：联动的 Folia / 被控端（版本号 foliaRev），或本机推断队列（queueRev）。
+        // 版本号没变就复用上一份队列；变了才取一次完整状态。队列条目带封面 base64，
+        // 轻量轮询里不带它，否则每次轮询都要序列化/解析几百 KB。
+        const linked = Boolean(next.folia?.exclusive) || isLanControlLinked(next.lan);
+        const previousLinked = previousState
+            ? Boolean(previousState.folia?.exclusive) || isLanControlLinked(previousState.lan)
+            : false;
+        const nextQueueRev = linked ? next.foliaRev : next.queueRev;
+        const previousQueueRev = previousState
+            ? (previousLinked ? previousState.foliaRev : previousState.queueRev)
+            : undefined;
         const canReuseQueue = Boolean(
             previousState
-            && linked
-            && (previousState.folia?.exclusive || previousLanLinked)
             && previousState.queue
-            && next.foliaRev === previousState.foliaRev,
+            && linked === previousLinked
+            && nextQueueRev !== undefined
+            && nextQueueRev === previousQueueRev,
         );
-        if (linked && !canReuseQueue) {
-            // 切歌、Folia 侧改了队列、封面异步解码完成：`foliaRev` 变了，取一次完整版。
-            next = readState(true);
-        } else if (canReuseQueue) {
+        if (canReuseQueue) {
             // 序号没变：直接复用上一份对象，连比较都省了。
             next.queue = previousState!.queue;
+        } else {
+            // 切歌、队列侧改了内容、封面异步解码完成或联动状态切换：取一次完整版。
+            next = readState(true);
+            if (!next.queue && previousState?.queue) next.queue = previousState.queue;
         }
         const now = performance.now();
         const key = next.track?.key ?? '';

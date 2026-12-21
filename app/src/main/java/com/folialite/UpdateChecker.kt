@@ -50,7 +50,7 @@ object UpdateChecker {
                     fetchGitHubRelease()
                 }
                 if (result == null) {
-                    error = "检查失败"
+                    error = NativeTexts.checkFailed()
                 } else {
                     // 先写地址和更新日志，最后写版本号：页面看到 updateAvailable 时弹窗内容已经齐了。
                     updateUrl = result.url
@@ -59,7 +59,7 @@ object UpdateChecker {
                     checkedAt = System.currentTimeMillis()
                 }
             } catch (_: Exception) {
-                error = "检查失败"
+                error = NativeTexts.checkFailed()
             } finally {
                 checking = false
                 inFlight.set(false)

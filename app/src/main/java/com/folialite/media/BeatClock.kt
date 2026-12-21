@@ -58,7 +58,7 @@ object BeatClock {
         enabled = on
         if (!on) {
             clear()
-            lastReason = "智能动感已关闭"
+            lastReason = com.folialite.NativeTexts.beatDisabled()
         }
     }
 
@@ -72,12 +72,12 @@ object BeatClock {
         val track = MediaRepo.current
         if (!enabled) {
             if (loadedKey != null) clear()
-            lastReason = "智能动感已关闭"
+            lastReason = com.folialite.NativeTexts.beatDisabled()
             return
         }
         if (track == null) {
             if (loadedKey != null) clear()
-            lastReason = "没有在播放的歌曲"
+            lastReason = com.folialite.NativeTexts.beatNoSong()
             return
         }
         // 跨应用匹配一律用原始 TITLE：界面上的 title 在 "歌名 - 歌手" 时会被换成专辑名，
@@ -109,7 +109,7 @@ object BeatClock {
             val parsed = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
 
             if (parsed == null) {
-                fail(wantKey, "Folia 没有给出这首歌的分析（检查联动或签名）")
+                fail(wantKey, com.folialite.NativeTexts.beatFoliaNoAnalysis())
                 return@execute
             }
 
@@ -133,8 +133,8 @@ object BeatClock {
             if (beats.length() < 2 && drums == null) {
                 fail(
                     wantKey,
-                    if (beats.length() == 0) "Folia 有这首歌的档案，但还没跑出拍点"
-                    else "Folia 的拍点不足两拍，也没有鼓点",
+                    if (beats.length() == 0) com.folialite.NativeTexts.beatFoliaNoBeats()
+                    else com.folialite.NativeTexts.beatFoliaTooFewBeats(),
                 )
                 return@execute
             }

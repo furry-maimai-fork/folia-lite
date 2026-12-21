@@ -47,16 +47,16 @@ object FontStore {
                         val read = input.read(buffer)
                         if (read < 0) break
                         written += read
-                        if (written > MAX_BYTES) throw IllegalStateException("字体超过 20 MB 限制")
+                        if (written > MAX_BYTES) throw IllegalStateException(NativeTexts.fontTooLarge())
                         output.write(buffer, 0, read)
                     }
                 }
-            } ?: error("无法读取字体文件")
+            } ?: error(NativeTexts.fontUnreadable())
         }.onFailure {
             target.delete()
             return JSONObject().apply {
                 put("ok", false)
-                put("error", it.message ?: "字体导入失败")
+                put("error", it.message ?: NativeTexts.fontImportFailed())
             }
         }
         clearExcept(context, target)

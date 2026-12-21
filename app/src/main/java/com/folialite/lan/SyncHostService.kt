@@ -28,6 +28,7 @@ class SyncHostService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         ensureChannel()
     }
 
@@ -78,6 +79,7 @@ class SyncHostService : Service() {
 
     override fun onDestroy() {
         active = false
+        if (instance === this) instance = null
         if (!fallbackWithoutForeground) {
             runCatching { LanHost.stop() }
             runCatching { StyleSync.onRoleOrAcceptChanged() }
@@ -89,8 +91,8 @@ class SyncHostService : Service() {
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "多端同步（被控端）", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "被控端共享播放状态、歌词与样式时显示"
+            val channel = NotificationChannel(CHANNEL_ID, com.folialite.NativeTexts.syncChannel(), NotificationManager.IMPORTANCE_LOW).apply {
+                description = com.folialite.NativeTexts.syncChannelDesc()
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
@@ -113,8 +115,8 @@ class SyncHostService : Service() {
         val name = Prefs.lanDeviceName
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia 多端同步 · 被控端")
-            .setContentText("$name 正在共享播放与歌词（端口 $port）")
+            .setContentTitle(com.folialite.NativeTexts.syncTitle())
+            .setContentText(com.folialite.NativeTexts.syncText(name, port))
             .setContentIntent(open)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -139,6 +141,17 @@ class SyncHostService : Service() {
 
         /** 服务是否已在前台运行（避免每次回前台重复 startForegroundService）。 */
         @Volatile private var active = false
+        @Volatile private var instance: SyncHostService? = null
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification(context: Context) {
+            val svc = instance ?: return
+            runCatching {
+                svc.ensureChannel()
+                val manager = context.getSystemService(NotificationManager::class.java) ?: return
+                manager.notify(NOTIFICATION_ID, svc.buildNotification())
+            }
+        }
 
         /** 按当前偏好收敛：host + 总开关开 → 起；否则停（并清掉覆盖/配对窗）。 */
         fun sync(context: Context) {

@@ -25,6 +25,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.folialite.LockScreenActivity
 import com.folialite.MainActivity
+import com.folialite.NativeTexts
 import com.folialite.R
 import com.folialite.overlay.OverlayService
 import com.folialite.remote.RemoteWindowService
@@ -69,47 +70,84 @@ class SystemAudioService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, SystemAudioService::class.java))
         }
+
+        @Volatile private var instance: SystemAudioService? = null
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            runCatching {
+                svc.createChannel()
+                svc.getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, svc.buildNotification(svc.micNotification))
+            }
+        }
     }
 
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     private var worker: Thread? = null
     private var channelCount = 1
-    private var inputLabel = "系统音频"
+    @Volatile private var micNotification = false
 
     @Volatile
     private var running = false
 
+    private fun inputLabel(): String =
+        if (micNotification) NativeTexts.inputMic() else NativeTexts.inputSystemAudio()
+
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
+    private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "系统音频频谱", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL_ID, NativeTexts.spectrumChannel(), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
             )
         }
     }
 
+    private fun buildNotification(isMicrophone: Boolean): Notification {
+        val channelId = CHANNEL_ID
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(NativeTexts.spectrumTitle())
+            .setContentText(if (isMicrophone) NativeTexts.spectrumMicText() else NativeTexts.spectrumSystemText())
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        createChannel()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_SYSTEM
         if (mode == MODE_MIC) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                pushState("error", "没有麦克风权限")
+                pushState("error", NativeTexts.errNoMicPermission())
                 stopSelf()
                 return START_NOT_STICKY
             }
             runCatching { startForegroundWithNotification(isMicrophone = true) }
                 .onFailure { error ->
-                    pushState("error", "麦克风服务启动失败：${error.message}")
+                    pushState("error", NativeTexts.errMicServiceStart(error.message ?: ""))
                     stopSelf()
                     return START_NOT_STICKY
                 }
             runCatching { startMicrophoneCapture() }
                 .onFailure { error ->
-                    pushState("error", error.message ?: "麦克风启动失败")
+                    pushState("error", error.message ?: NativeTexts.errMicStart())
                     stopSelf()
                 }
             return START_NOT_STICKY
@@ -118,44 +156,32 @@ class SystemAudioService : Service() {
         @Suppress("DEPRECATION")
         val data = intent?.getParcelableExtra<Intent>(EXTRA_DATA)
         if (resultCode != Activity.RESULT_OK || data == null) {
-            pushState("error", "没有拿到系统音频授权")
+            pushState("error", NativeTexts.errNoSystemAudioAuth())
             stopSelf()
             return START_NOT_STICKY
         }
         runCatching { startForegroundWithNotification() }
             .onFailure { error ->
-                pushState("error", "系统音频服务启动失败：${error.message}")
+                pushState("error", NativeTexts.errSystemAudioServiceStart(error.message ?: ""))
                 stopSelf()
                 return START_NOT_STICKY
             }
         if (Build.VERSION.SDK_INT < 29) {
-            pushState("error", "系统音频需要 Android 10 及以上")
+            pushState("error", NativeTexts.errNeedAndroid10())
             stopSelf()
             return START_NOT_STICKY
         }
         runCatching { startCapture(resultCode, data) }
             .onFailure { error ->
-                pushState("error", error.message ?: "系统音频启动失败")
+                pushState("error", error.message ?: NativeTexts.errSystemAudioStart())
                 stopSelf()
             }
         return START_NOT_STICKY
     }
 
     private fun startForegroundWithNotification(isMicrophone: Boolean = false) {
-        val channelId = CHANNEL_ID
-        val pending = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification: Notification = Notification.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 频谱")
-            .setContentText(if (isMicrophone) "正在分析麦克风" else "正在分析系统音频")
-            .setContentIntent(pending)
-            .setOngoing(true)
-            .build()
+        micNotification = isMicrophone
+        val notification: Notification = buildNotification(isMicrophone)
         if (isMicrophone) {
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -194,18 +220,17 @@ class SystemAudioService : Service() {
             }
             candidateRecord?.release()
         }
-        val record = audioRecord ?: throw IllegalStateException("麦克风不可用")
+        val record = audioRecord ?: throw IllegalStateException(NativeTexts.errMicStart())
         this.record = record
         runCatching { record.startRecording() }
             .onFailure { error ->
                 record.release()
                 this.record = null
-                throw IllegalStateException("麦克风启动失败：${error.message}")
+                throw IllegalStateException(NativeTexts.errMicServiceStart(error.message ?: ""))
             }
         running = true
         channelCount = channels
-        inputLabel = "麦克风"
-        pushState("running", "正在分析麦克风")
+        pushState("running", NativeTexts.spectrumMicText())
         worker = Thread({ captureLoop(record) }, "folia-microphone-spectrum").apply {
             isDaemon = true
             start()
@@ -215,7 +240,7 @@ class SystemAudioService : Service() {
     private fun startCapture(resultCode: Int, data: Intent) {
         val manager = getSystemService(MediaProjectionManager::class.java)
         val mediaProjection = manager.getMediaProjection(resultCode, data)
-            ?: throw IllegalStateException("MediaProjection 为空")
+            ?: throw IllegalStateException(NativeTexts.errSystemAudioStart())
         projection = mediaProjection
         mediaProjection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
@@ -254,18 +279,17 @@ class SystemAudioService : Service() {
             }
             candidateRecord?.release()
         }
-        val record = audioRecord ?: throw IllegalStateException("无法初始化系统音频采集")
+        val record = audioRecord ?: throw IllegalStateException(NativeTexts.errSystemAudioStart())
         this.record = record
         runCatching { record.startRecording() }
             .onFailure { error ->
                 record.release()
                 this.record = null
-                throw IllegalStateException("系统音频启动失败：${error.message}")
+                throw IllegalStateException(NativeTexts.errSystemAudioServiceStart(error.message ?: ""))
             }
         running = true
         channelCount = channels
-        inputLabel = "系统音频"
-        pushState("running", "正在分析系统音频")
+        pushState("running", NativeTexts.spectrumSystemText())
         worker = Thread({ captureLoop(record) }, "folia-system-audio").apply {
             isDaemon = true
             start()
@@ -299,7 +323,7 @@ class SystemAudioService : Service() {
             if (localPeak > 500) {
                 if (silenceReported) {
                     silenceReported = false
-                    pushState("running", "正在分析$inputLabel")
+                    pushState("running", if (micNotification) NativeTexts.spectrumMicText() else NativeTexts.spectrumSystemText())
                 }
                 peakSeen = maxOf(peakSeen, localPeak)
             }
@@ -314,7 +338,7 @@ class SystemAudioService : Service() {
             pushSpectrum(re, im)
             if (!silenceReported && now - startedAt > 8000 && peakSeen < 300) {
                 silenceReported = true
-                pushState("error", "$inputLabel 没有信号，检查权限和音源")
+                pushState("error", NativeTexts.errNoSignal(inputLabel()))
             }
         }
     }
@@ -416,6 +440,7 @@ class SystemAudioService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         running = false
         runCatching { worker?.join(300) }
         worker = null

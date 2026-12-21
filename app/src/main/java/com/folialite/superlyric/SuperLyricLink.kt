@@ -524,7 +524,7 @@ object SuperLyricLink {
         LyricRepo.status.startsWith("等待")
 
     private fun metadataData(track: Track): SuperLyricData {
-        val title = track.lookupTitle.ifBlank { track.title }.ifBlank { "未知歌曲" }
+        val title = track.lookupTitle.ifBlank { track.title }.ifBlank { com.folialite.lyrics.LyricTexts.unknownSong() }
         val id = track.key.ifBlank {
             "${track.packageName}|$title|${track.durationMs}"
         }

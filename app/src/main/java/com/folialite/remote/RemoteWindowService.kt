@@ -148,6 +148,8 @@ class RemoteWindowService : Service() {
                         view.visibility = android.view.View.GONE
                         // 隐藏小窗时连外层窗口一起 GONE；否则透明窗口还会挡住触摸。
                         rootView?.visibility = android.view.View.GONE
+                        // 隐藏后暂停这块 WebView 的渲染/动画，避免和主界面/悬浮窗抢资源。
+                        runCatching { view.onPause() }
                     }
                 }
             })
@@ -367,6 +369,8 @@ class RemoteWindowService : Service() {
             view.visibility = android.view.View.GONE
             // 合并后整扇独立窗口必须一起 GONE（GONE 的窗口不参与遮挡和触摸组合）。
             rootView?.visibility = android.view.View.GONE
+            // 合并进悬浮窗后这块 WebView 不再显示，暂停它的渲染/动画。
+            runCatching { view.onPause() }
         } else {
             updateFilterVisibility(force = true)
         }
@@ -398,7 +402,7 @@ class RemoteWindowService : Service() {
         // 透明触控块正好盖在页面里锁按钮的位置：界面还是原按钮，只有这块吃触摸。
         val button = android.view.View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            contentDescription = "解锁妙控窗"
+            contentDescription = com.folialite.NativeTexts.remoteUnlock()
             setOnClickListener {
                 Prefs.remoteWindowLocked = false
                 applyLockState()
@@ -594,27 +598,31 @@ class RemoteWindowService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "妙控窗", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, com.folialite.NativeTexts.remoteChannel(), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
             )
         }
     }
 
-    private fun startForegroundCompat() {
+    private fun buildNotification(): Notification {
         val pending = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 妙控窗")
-            .setContentText("播放控制小窗")
+            .setContentTitle(com.folialite.NativeTexts.remoteTitle())
+            .setContentText(com.folialite.NativeTexts.remoteText())
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID,
@@ -652,6 +660,18 @@ class RemoteWindowService : Service() {
 
         fun refreshVisibility() {
             instance?.appFilterListener?.invoke()
+        }
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            svc.handler.post {
+                runCatching {
+                    svc.createChannel()
+                    svc.getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, svc.buildNotification())
+                }
+            }
         }
 
         /*

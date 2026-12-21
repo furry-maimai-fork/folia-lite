@@ -1074,8 +1074,4 @@ input[type='range'],
     }
 }
 
-/* 没歌/等授权提示：必须一直留到有歌为止，隐藏右上角关闭按钮。 */
-[data-lite-no-track] .status-toast-close {
-    display: none !important;
-}
 
