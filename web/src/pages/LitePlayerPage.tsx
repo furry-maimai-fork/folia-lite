@@ -26,7 +26,6 @@ import LiteSleepTimer from '../panel/LiteSleepTimer';
 import LiteUiScalePreview from '../app/LiteUiScalePreview';
 import { ModBackgroundHost, ModVisualizerHost, useLiteModRegistrations, useLiteModRegistry } from '../app/LiteModHost';
 import { areLiteModsLoaded } from '../app/liteMods';
-import { useLiteHudMirror } from '../app/useLiteHudMirror';
 
 import { lt } from '../i18n/liteT';
 // src/pages/LitePlayerPage.tsx
@@ -47,7 +46,6 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
     const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
     const [sleepOpen, setSleepOpen] = useState(false);
     const [hudActive, setHudActive] = useState(false);
-    const hudMirror = useLiteHudMirror();
     const [uiHidden, setUiHidden] = useState(false);
     const isPositioning = usePlayerBottomBarLayoutStore(state => state.isPositioning);
     useEffect(() => {
@@ -105,7 +103,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
             ? `${Math.floor(sleepRemainingSec / 3600)}:${String(Math.floor((sleepRemainingSec % 3600) / 60)).padStart(2, '0')}:${String(sleepRemainingSec % 60).padStart(2, '0')}`
             : `${String(Math.floor(sleepRemainingSec / 60)).padStart(2, '0')}:${String(sleepRemainingSec % 60).padStart(2, '0')}`;
 
-    // HUD：亮度拉满、按屏幕方向镜像整页（竖屏左右翻转，横屏上下翻转）、藏起所有界面；双击任意位置退出。
+    // HUD：亮度拉满、镜像整页、藏起所有界面；双击任意位置退出。
     useEffect(() => {
         if (!hudActive) return undefined;
         setPanelOpen(false);
@@ -379,7 +377,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
     return (
         <div
             className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${uiHidden ? ' lite-ui-hidden' : ''}${panelOpen ? ' lite-panel-open' : ''}`}
-            style={hudActive ? { transform: hudMirror } : undefined}
+            style={hudActive ? { transform: 'scaleX(-1)' } : undefined}
         >
             <div
                 className={`absolute inset-0 z-0${uiHidden || hudActive ? ' cursor-none' : ''}`}
