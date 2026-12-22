@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiteTheme, type LiteThemeController } from './useLiteTheme';
 import { useLiteSegmentation } from './useLiteSegmentation';
+import { useLiteLiveUpdate } from './useLiteLiveUpdate';
 import { useLanSync } from './useLanSync';
 import { flatLanThemeToDual, isLanControlLinked, resolveLanAccept, resolveLanRole } from './lanSync';
 import { useMotionValue, type MotionValue } from 'framer-motion';
@@ -202,6 +203,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.statusBarLyricsFontSize === b.statusBarLyricsFontSize
         && a.statusBarLyricsMode === b.statusBarLyricsMode
         && a.statusBarLyricsLocked === b.statusBarLyricsLocked
+        && a.liveUpdateLyricsEnabled === b.liveUpdateLyricsEnabled
         && a.aiLyricMatchEnabled === b.aiLyricMatchEnabled
         && a.aiLyricPackages === b.aiLyricPackages
         && a.remoteWindowEnabled === b.remoteWindowEnabled
@@ -292,6 +294,8 @@ export function useLiteModel(): LiteModel {
     // 原版会在歌词 setter 里烘 icu-folia 的拆词；Lite 的歌词来自原生，这里补上同一份，
     // 并叠加这首歌保存过的用户分词。
     const lines = useLiteSegmentation(parsedLyrics, nativeLyric.rev, song);
+    // 把分词后的逐词时间轴推给原生 Live Update 歌词通知；后台由原生按播放位置持续更新。
+    useLiteLiveUpdate(state.track?.key, nativeLyric.rev, lines, Boolean(state.liveUpdateLyricsEnabled));
     const lyrics = useMemo<LyricData | null>(
         () => (parsedLyrics && lines.length ? { ...parsedLyrics, lines } : null),
         [parsedLyrics, lines],

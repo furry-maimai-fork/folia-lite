@@ -203,6 +203,43 @@ class GeckoNativeBridge(private val context: Context) {
                     com.folialite.statusbar.StatusBarLyricsService.refresh(context)
                     ""
                 }
+                "setLiveUpdateLyricsEnabled" -> {
+                    val enabled = args.optBoolean(0)
+                    Prefs.liveUpdateLyricsEnabled = enabled
+                    if (enabled) {
+                        val activity = context as? Activity
+                        activity?.runOnUiThread {
+                            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                androidx.core.content.ContextCompat.checkSelfPermission(
+                                    activity,
+                                    android.Manifest.permission.POST_NOTIFICATIONS,
+                                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) {
+                                androidx.core.app.ActivityCompat.requestPermissions(
+                                    activity,
+                                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                                    com.folialite.liveupdate.LiveUpdateLyricsService.NOTIFICATION_PERMISSION_REQUEST,
+                                )
+                            }
+                            if (android.os.Build.VERSION.SDK_INT >= 36 &&
+                                !com.folialite.liveupdate.LiveUpdateLyricsService.canPostPromoted(activity)
+                            ) {
+                                com.folialite.liveupdate.LiveUpdateLyricsService.openPromotionSettings(activity)
+                            }
+                        }
+                    }
+                    com.folialite.liveupdate.LiveUpdateLyricsService.sync(context)
+                    "__FOLIA_TRUE__"
+                }
+                "setLiveUpdateLyricsTimeline" -> {
+                    com.folialite.liveupdate.LiveUpdateTimelineStore.update(args.optString(0))
+                    com.folialite.liveupdate.LiveUpdateLyricsService.refreshNow()
+                    ""
+                }
+                "openLiveUpdateSettings" -> {
+                    com.folialite.liveupdate.LiveUpdateLyricsService.openPromotionSettings(context)
+                    ""
+                }
                 "setLyricApiEnabled" -> {
                     val enabled = args.optBoolean(0)
                     val mode = com.folialite.LyricApi.currentMode()

@@ -315,6 +315,8 @@ export type StateData = {
     statusBarLyricsFontSize?: number;
     statusBarLyricsMode?: 'statusbar' | 'floating';
     statusBarLyricsLocked?: boolean;
+    /** Live Update 歌词通知：实时显示当前分词。 */
+    liveUpdateLyricsEnabled?: boolean;
     overlayRunning?: boolean;
     overlayPermission?: boolean;
     overlayUsageAccess?: boolean;
@@ -474,6 +476,9 @@ type NativeBridge = {
     setOverlayOpacity?: (opacity: number) => void;
     setStatusBarLyricsEnabled?: (enabled: boolean) => boolean;
     setStatusBarLyricsOptions?: (json: string) => void;
+    setLiveUpdateLyricsEnabled?: (enabled: boolean) => boolean;
+    setLiveUpdateLyricsTimeline?: (json: string) => void;
+    openLiveUpdateSettings?: () => void;
     /** 实时验证 uid=0；歌词 API 和悬浮窗 root 保活的前置检查。 */
     hasRoot?: () => boolean;
     setLyricApiEnabled?: (enabled: boolean) => boolean;
@@ -647,6 +652,7 @@ const demoState: StateData = {
     statusBarLyricsFontSize: 14,
     statusBarLyricsMode: 'statusbar',
     statusBarLyricsLocked: false,
+    liveUpdateLyricsEnabled: false,
     overlayRunning: false,
     overlayPermission: false,
     overlayUsageAccess: false,
@@ -1677,6 +1683,33 @@ export function setStatusBarLyricsOptions(options: {
 }) {
     try {
         bridge?.setStatusBarLyricsOptions?.(JSON.stringify(options));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** Live Update 歌词通知开关；原生负责通知权限与 Android 16+ 的实况更新提升设置。 */
+export function setLiveUpdateLyricsEnabled(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setLiveUpdateLyricsEnabled?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+/** 把 icu-folia / 用户分词生成的逐词时间轴推给原生，由原生通知服务按播放位置更新分词。 */
+export function setLiveUpdateLyricsTimeline(json: string) {
+    try {
+        bridge?.setLiveUpdateLyricsTimeline?.(json);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 打开系统实况更新提升设置（Android 16+）或应用通知设置。 */
+export function openLiveUpdateSettings() {
+    try {
+        bridge?.openLiveUpdateSettings?.();
     } catch (_) {
         // ignore
     }

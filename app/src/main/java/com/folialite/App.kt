@@ -33,6 +33,9 @@ class App : Application() {
         // （见 media/BeatClock.kt 的头注释）。
         BeatClock.setEnabled(Prefs.smartBeatEnabled)
         MediaRepo.addListener { BeatClock.onMediaStateChanged(this) }
+        // Live Update 歌词：设置开着时把前台服务拉起来；换歌/暂停恢复就立刻刷新当前分词。
+        runCatching { com.folialite.liveupdate.LiveUpdateLyricsService.sync(this) }
+        MediaRepo.addListener { runCatching { com.folialite.liveupdate.LiveUpdateLyricsService.refreshNow() } }
         // 每首随机动画由原生在换歌时先选好并广播；主界面 WebView 在后台被冻结也不影响。
         MediaRepo.addListener { runCatching { RandomVisualizerStore.onMediaStateChanged() } }
         // 启动时如果随机开关本来就开着，先按当前歌曲补一次（第一次 MediaRepo 回调前也可能已有状态）。

@@ -210,6 +210,11 @@ object Prefs {
         get() = sp.getInt("status_bar_lyrics_floating_y", Int.MIN_VALUE)
         set(value) = sp.edit().putInt("status_bar_lyrics_floating_y", value).apply()
 
+    /** Live Update 歌词通知：在通知栏/锁屏实时显示当前分词。 */
+    var liveUpdateLyricsEnabled: Boolean
+        get() = sp.getBoolean("live_update_lyrics_enabled", false)
+        set(value) = sp.edit().putBoolean("live_update_lyrics_enabled", value).apply()
+
     /** 「此版本不再提示」：只忽略这一个版本，下一个版本还会提示。 */
     var ignoredUpdateVersion: String?
         get() = sp.getString("ignored_update_version", null)

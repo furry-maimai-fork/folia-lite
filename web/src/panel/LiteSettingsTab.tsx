@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -602,6 +602,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         model.state.statusBarLyricsMode === 'floating' ? 'floating' : 'statusbar',
     );
     const [statusBarLyricsLocked, setStatusBarLyricsLockedState] = useState(Boolean(model.state.statusBarLyricsLocked));
+    const [liveUpdateEnabled, setLiveUpdateEnabledState] = useState(Boolean(model.state.liveUpdateLyricsEnabled));
     const [lyricApiEnabled, setLyricApiEnabledState] = useState(Boolean(model.state.lyricApiEnabled));
     const [lyricApiMode, setLyricApiModeState] = useState(String(model.state.lyricApiMode || 'send_lyricon'));
     const batteryIgnored = model.state.batteryOptimizationIgnored !== false;
@@ -777,6 +778,9 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setLyricApiEnabledState(Boolean(model.state.lyricApiEnabled));
     }, [model.state.lyricApiEnabled]);
     useEffect(() => {
+        setLiveUpdateEnabledState(Boolean(model.state.liveUpdateLyricsEnabled));
+    }, [model.state.liveUpdateLyricsEnabled]);
+    useEffect(() => {
         setLyricApiModeState(String(model.state.lyricApiMode || 'send_lyricon'));
     }, [model.state.lyricApiMode]);
 
@@ -839,6 +843,11 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setStatusBarLyricsModeState(next.mode);
         setStatusBarLyricsLockedState(next.locked);
         setStatusBarLyricsOptions(next);
+    };
+
+    const applyLiveUpdateLyrics = (enabled: boolean) => {
+        const ok = setLiveUpdateLyricsEnabled(enabled);
+        setLiveUpdateEnabledState(ok ? enabled : Boolean(model.state.liveUpdateLyricsEnabled));
     };
 
     const requireRootForLyricApi = (): boolean => {
@@ -2802,6 +2811,29 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             </div>
                         </PanelRow>
                     </>
+                </LiteCollapse>
+                <PanelRow
+                    label={lt('settings.liveUpdateLyrics', 'Live Update 歌词通知')}
+                    hint={liveUpdateEnabled
+                        ? lt('settings.liveUpdateLyricsOnHint', '正在通知栏/锁屏实时更新当前分词')
+                        : lt('settings.liveUpdateLyricsHint', '在通知栏和锁屏实时显示当前分词，推送更快；Android 16+ 可显示为实况更新')}
+                >
+                    <Toggle
+                        checked={liveUpdateEnabled}
+                        onChange={applyLiveUpdateLyrics}
+                    />
+                </PanelRow>
+                <LiteCollapse open={liveUpdateEnabled}>
+                    <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
+                        <span>{lt('settings.liveUpdateLyricsSettingsHint', 'Android 16+ 可在系统设置里允许实况更新提升；低版本显示普通常驻通知')}</span>
+                        <button
+                            type="button"
+                            className="shrink-0 rounded-lg px-2 py-1 text-[color:var(--st-t1)] hover:bg-black/10"
+                            onClick={() => openLiveUpdateSettings()}
+                        >
+                            {lt('settings.liveUpdateLyricsSettingsAction', '去设置')}
+                        </button>
+                    </div>
                 </LiteCollapse>
                 <PanelRow
                     label={lt("auto.48f51d41cf", "固定唤醒平台")}

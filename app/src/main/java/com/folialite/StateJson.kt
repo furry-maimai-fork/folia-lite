@@ -178,6 +178,7 @@ object StateJson {
             put("statusBarLyricsFontSize", Prefs.statusBarLyricsFontSize)
             put("statusBarLyricsMode", Prefs.statusBarLyricsMode)
             put("statusBarLyricsLocked", Prefs.statusBarLyricsLocked)
+            put("liveUpdateLyricsEnabled", Prefs.liveUpdateLyricsEnabled)
             put("overlayRunning", OverlayService.running)
             put("overlayPermission", cachedOverlayPermission)
             put("overlayUsageAccess", cachedUsageAccess)

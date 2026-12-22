@@ -343,6 +343,8 @@ class MainActivity : AppCompatActivity() {
             com.folialite.remote.RemoteWindowService.start(this)
         }
         com.folialite.statusbar.StatusBarLyricsService.sync(this)
+        com.folialite.liveupdate.LiveUpdateLyricsService.sync(this)
+        runCatching { com.folialite.liveupdate.LiveUpdateLyricsService.refreshNow() }
         // 回到前台：补拉多端同步被控端前台服务（上次若因 Android 12+ 后台限制只起了进程内服务）。
         com.folialite.lan.SyncHostService.sync(this)
         if (Prefs.lockScreenVisualizer) LockScreenService.start(this)
@@ -606,6 +608,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == com.folialite.liveupdate.LiveUpdateLyricsService.NOTIFICATION_PERMISSION_REQUEST) {
+            com.folialite.liveupdate.LiveUpdateLyricsService.refreshNow()
+            return
+        }
         if (requestCode != AUDIO_PERMISSION_REQUEST) return
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         val pending = pendingAudioPermissionRequest

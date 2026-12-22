@@ -62,6 +62,39 @@ object NativeTexts {
         "Đang hiển thị lời bài hát hiện tại",
     )
 
+    // ---- Live Update 歌词通知 ----
+    fun liveUpdateChannel(): String = pick(
+        "Live Update 歌词",
+        "Live Update 歌詞",
+        "Live Update lyrics",
+        "Lirik Live Update",
+        "Lời Live Update",
+    )
+
+    fun liveUpdateChannelDesc(): String = pick(
+        "在通知栏和锁屏实时显示当前歌词分词",
+        "在通知欄和鎖屏即時顯示目前歌詞分詞",
+        "Shows the current lyric word in real time on the lock screen and in notifications",
+        "Menampilkan kata lirik saat ini secara real time di layar kunci dan notifikasi",
+        "Hiển thị từ lời bài hát hiện tại theo thời gian thực trên màn hình khóa và thông báo",
+    )
+
+    fun liveUpdateTitle(): String = pick(
+        "Folia-Lite 歌词",
+        "Folia-Lite 歌詞",
+        "Folia-Lite Lyrics",
+        "Folia-Lite Lirik",
+        "Folia-Lite Lời bài hát",
+    )
+
+    fun liveUpdateWaiting(): String = pick(
+        "等待播放",
+        "等待播放",
+        "Waiting for playback",
+        "Menunggu pemutaran",
+        "Đang chờ phát",
+    )
+
     // ---- 妙控窗通知 ----
     fun remoteChannel(): String =
         pick("妙控窗", "妙控窗", "Magic Window", "Jendela Magic", "Cửa sổ điều khiển")
@@ -704,6 +737,7 @@ object NativeTexts {
     fun refreshNativeNotifications(context: Context) {
         runCatching { com.folialite.overlay.OverlayService.refreshNotification() }
         runCatching { com.folialite.statusbar.StatusBarLyricsService.refreshNotification() }
+        runCatching { com.folialite.liveupdate.LiveUpdateLyricsService.refreshNotification() }
         runCatching { com.folialite.remote.RemoteWindowService.refreshNotification() }
         runCatching { com.folialite.overlay.AppFilterWatchService.refreshNotification() }
         runCatching { com.folialite.lan.SyncHostService.refreshNotification(context.applicationContext) }

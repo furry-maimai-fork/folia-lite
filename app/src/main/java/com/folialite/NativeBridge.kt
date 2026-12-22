@@ -906,6 +906,48 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.statusbar.StatusBarLyricsService.refresh(activity)
     }
 
+    /** Live Update 歌词通知开关；打开时补要通知权限，并在 Android 16+ 引导开启实况更新提升。 */
+    @JavascriptInterface
+    fun setLiveUpdateLyricsEnabled(enabled: Boolean): Boolean {
+        Prefs.liveUpdateLyricsEnabled = enabled
+        if (enabled) {
+            activity.runOnUiThread {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(activity, android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    androidx.core.app.ActivityCompat.requestPermissions(
+                        activity,
+                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                        com.folialite.liveupdate.LiveUpdateLyricsService.NOTIFICATION_PERMISSION_REQUEST,
+                    )
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 36 &&
+                    !com.folialite.liveupdate.LiveUpdateLyricsService.canPostPromoted(activity)
+                ) {
+                    com.folialite.liveupdate.LiveUpdateLyricsService.openPromotionSettings(activity)
+                }
+            }
+        }
+        com.folialite.liveupdate.LiveUpdateLyricsService.sync(activity)
+        return true
+    }
+
+    /** 网页用 icu-folia / 用户分词生成的逐词时间轴。 */
+    @JavascriptInterface
+    fun setLiveUpdateLyricsTimeline(json: String) {
+        com.folialite.liveupdate.LiveUpdateTimelineStore.update(json)
+        com.folialite.liveupdate.LiveUpdateLyricsService.refreshNow()
+    }
+
+    /** Android 16+ 的实况更新提升设置；低版本打开应用通知设置。 */
+    @JavascriptInterface
+    fun openLiveUpdateSettings() {
+        activity.runOnUiThread {
+            com.folialite.liveupdate.LiveUpdateLyricsService.openPromotionSettings(activity)
+        }
+    }
+
     /**
      * 歌词 API 总开关。必须已拿到 root 身份；发送模式（Lyricon / SuperLyric）还要求后台
      * 电池优化白名单。没授权时返回 false，页面不要把开关留在打开。
