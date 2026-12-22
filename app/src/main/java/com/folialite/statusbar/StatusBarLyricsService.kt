@@ -432,28 +432,32 @@ class StatusBarLyricsService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL) != null) return
+        // 用同样的 channel id 再建一次会把渠道名改成当前语言，所以不跳过已存在的渠道。
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "状态栏歌词", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, com.folialite.NativeTexts.statusBarChannel(), NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             },
         )
     }
 
-    private fun startForegroundCompat() {
+    private fun buildNotification(): Notification {
         val pending = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 状态栏歌词")
-            .setContentText("当前歌词正在显示")
+            .setContentTitle(com.folialite.NativeTexts.statusBarTitle())
+            .setContentText(com.folialite.NativeTexts.statusBarText())
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID,
@@ -492,6 +496,18 @@ class StatusBarLyricsService : Service() {
         /** 设置变化后立刻重摆。 */
         fun refresh(context: Context) {
             instance?.handler?.post { instance?.syncNow() }
+        }
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            svc.handler.post {
+                runCatching {
+                    svc.createChannel()
+                    val manager = svc.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    manager.notify(NOTIFICATION_ID, svc.buildNotification())
+                }
+            }
         }
 
         /** 悬浮窗舞台出现/消失时，让横屏合并状态立刻更新。 */

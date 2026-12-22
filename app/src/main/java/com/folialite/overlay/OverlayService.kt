@@ -260,14 +260,14 @@ class OverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "悬浮窗", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, com.folialite.NativeTexts.overlayChannel(), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
             )
         }
     }
 
-    private fun startForegroundCompat() {
+    private fun buildNotification(): Notification {
         val intent = Intent(this, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
             this,
@@ -275,13 +275,17 @@ class OverlayService : Service() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Folia-Lite 悬浮窗")
-            .setContentText("只显示可视化舞台，触摸穿透")
+            .setContentTitle(com.folialite.NativeTexts.overlayTitle())
+            .setContentText(com.folialite.NativeTexts.overlayText())
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID,
@@ -548,6 +552,9 @@ class OverlayService : Service() {
                 if (!visible) {
                     overlayRoot.visibility = View.INVISIBLE
                     view.visibility = View.INVISIBLE
+                    // 隐藏时暂停这块 WebView 的渲染/动画；否则它在后台继续跑整套可视化，
+                    // 和主界面抢 CPU/GPU，表现就是操作偶尔卡一下。显示时 setVisible(true) 会 onResume。
+                    runCatching { view.onPause() }
                 }
             }
             start()
@@ -573,6 +580,18 @@ class OverlayService : Service() {
 
         fun refreshVisibility() {
             instance?.updateVisibility()
+        }
+
+        /** 语言切换后刷新常驻通知的渠道名和文案。 */
+        fun refreshNotification() {
+            val svc = instance ?: return
+            svc.handler.post {
+                runCatching {
+                    svc.createChannel()
+                    svc.getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, svc.buildNotification())
+                }
+            }
         }
 
         /**
@@ -651,17 +670,17 @@ class OverlayService : Service() {
 
         /** 打开悬浮窗后还是不出现时，用一句话说清卡在哪一步（弹系统 Toast）。 */
         fun whyNotShowing(context: Context): String {
-            if (!Prefs.overlayEnabled) return "悬浮窗开关是关的"
-            if (!Settings.canDrawOverlays(context)) return "缺少「显示在其他应用上层」权限"
-            if (!running) return "悬浮窗服务没起来"
-            if (instance?.visible == true) return "正在显示"
-            if (instance?.appForeground == true) return "Folia 在前台时悬浮窗会隐藏"
-            if (com.folialite.media.MediaRepo.current == null) return "没有接上正在播放的歌"
-            if (!com.folialite.media.MediaRepo.playing) return "播放已暂停"
-            if (com.folialite.lyrics.LyricRepo.matching) return "正在匹配歌词"
-            if (!com.folialite.lyrics.LyricRepo.hasLyrics()) return "这首歌还没有歌词"
-            if (!Prefs.overlayAllApps && !Prefs.overlayOnlyApps) return "只在桌面显示，切回桌面才出现"
-            return "条件都满足，稍等一下会淡入"
+            if (!Prefs.overlayEnabled) return com.folialite.NativeTexts.overlayWhyDisabled()
+            if (!Settings.canDrawOverlays(context)) return com.folialite.NativeTexts.overlayWhyPermission()
+            if (!running) return com.folialite.NativeTexts.overlayWhyNotRunning()
+            if (instance?.visible == true) return com.folialite.NativeTexts.overlayWhyVisible()
+            if (instance?.appForeground == true) return com.folialite.NativeTexts.overlayWhyAppForeground()
+            if (com.folialite.media.MediaRepo.current == null) return com.folialite.NativeTexts.overlayWhyNoTrack()
+            if (!com.folialite.media.MediaRepo.playing) return com.folialite.NativeTexts.overlayWhyPaused()
+            if (com.folialite.lyrics.LyricRepo.matching) return com.folialite.NativeTexts.overlayWhyMatching()
+            if (!com.folialite.lyrics.LyricRepo.hasLyrics()) return com.folialite.NativeTexts.overlayWhyNoLyrics()
+            if (!Prefs.overlayAllApps && !Prefs.overlayOnlyApps) return com.folialite.NativeTexts.overlayWhyDesktopOnly()
+            return com.folialite.NativeTexts.overlayWhyReady()
         }
 
         /** 舞台当前是不是真的在显示（淡入淡出算一次切换，setVisible 里会同步合并状态）。 */

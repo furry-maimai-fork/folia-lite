@@ -24,7 +24,11 @@ class OverlayBridge(
     private val onLockScreenSwipeExitEnabled: ((Boolean) -> Unit)? = null,
 ) {
     @JavascriptInterface
-    fun state(): String = StateJson.build(context)
+    fun state(): String = StateJson.build(context, includeQueue = false)
+
+    /** 完整状态（带队列与封面），只在队列版本号变化时由网页请求。 */
+    @JavascriptInterface
+    fun stateFull(): String = StateJson.build(context, includeQueue = true)
 
     @JavascriptInterface
     fun lyric(): String = LyricRepo.docJson()

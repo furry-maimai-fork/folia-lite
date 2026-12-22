@@ -12,8 +12,8 @@ import { bringToFront, openPermission, resumeSystemPlayback } from '../bridge';
 // src/app/useLiteNoTrackBanner.ts
 // 没接上系统媒体会话时，用原版那张「当前不能播放」的提示卡：标题 + 倒计时 + 「取消」「唤起操作」
 // 两颗按钮。倒计时交给 StatusToast 自己的按钮进度条（countdown.totalMs），10 秒到点自动唤起。
-// 点「取消」：停掉自动唤起，换一张没有倒计时的卡（只剩「唤起操作」+「取消」），之后不会自动再倒计时；
-// 这张卡不能关掉：取消不再关闭，右上角关闭按钮由 LiteStatusToast 隐藏，一直留到真正读到一首歌为止。
+// 点「取消」：停掉自动唤起，同一张卡就地去掉倒计时和「取消」按钮（只留「唤起操作」），之后不会自动再倒计时；
+// 这张卡不能关掉（右上角关闭按钮由 LiteStatusToast 隐藏），一直留到真正读到一首歌为止。
 // 开了「进入后自动拉起播放」时不显示倒计时卡，直接进加载中的「正在尝试唤起…」；失败后回到可手动唤起的卡。
 // 真正开始播放（不能只是读到一首暂停的歌）才把界面拉回前台；等待期间原生侧会一直点播放。
 
@@ -57,6 +57,23 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
         wakeTimerRef.current = 0;
     };
 
+    /** 取消：停掉自动唤起，同一张卡就地改成不带倒计时、不带「取消」按钮的版本。
+     *  不改 nonce，浮层就不会换 key 重播进出动画，看上去只有一张卡。 */
+    const cancelPrompt = () => {
+        window.clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = 0;
+        const current = cardRef.current;
+        if (!current) return;
+        const cancelled: StatusMessage = {
+            ...current,
+            countdown: undefined,
+            cancelLabel: undefined,
+            onCancel: undefined,
+        };
+        cardRef.current = cancelled;
+        setStatusMessage(prev => (prev === current ? cancelled : prev));
+    };
+
     /** 画提示卡：倒计时（进度由按钮自己走）+ 取消 + 唤起操作；到点自动唤起。 */
     const showPrompt = () => {
         clearTimers();
@@ -72,12 +89,7 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
             cancelLabel: TEXT.cancel(),
             countdown: { text: TEXT.autoWake(), seconds: Math.round(AUTO_WAKE_MS / 1000), totalMs: AUTO_WAKE_MS },
             onAction: () => wakeRef.current(),
-            onCancel: () => {
-                // 取消：停掉自动唤起，换一张没有倒计时的卡；之后不再自动倒计时，卡也不能关掉。
-                window.clearTimeout(autoTimerRef.current);
-                autoTimerRef.current = 0;
-                showCancelled();
-            },
+            onCancel: () => cancelPrompt(),
         };
         cardRef.current = card;
         setStatusMessage(card);
@@ -87,7 +99,7 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
         }, AUTO_WAKE_MS);
     };
 
-    /** 取消之后那张卡：没有倒计时/进度，能点「唤起操作」；「取消」不再关闭卡片。 */
+    /** 不自动唤起的手动卡：没有倒计时/进度，能点「唤起操作」，没有「取消」按钮。 */
     const showCancelled = () => {
         const card: StatusMessage = {
             type: 'info',
@@ -96,11 +108,7 @@ export function useLiteNoTrackBanner(hasTrack: boolean, isPlaying: boolean, auto
             channel: CHANNEL,
             nonce: Date.now(),
             actionLabel: TEXT.wake(),
-            cancelLabel: TEXT.cancel(),
             onAction: () => wakeRef.current(),
-            onCancel: () => {
-                // 已经取消了：只表示不自动拉起；提示继续留到有歌为止，不能再点掉。
-            },
         };
         cardRef.current = card;
         setStatusMessage(card);

@@ -48,7 +48,7 @@ object AiClient {
     /** Returns true when this call actually started the HTTP request, false when it joined one. */
     fun generate(prompt: String, callback: (Result) -> Unit): Boolean {
         if (Prefs.aiApiKey.isBlank()) {
-            callback(Result(false, error = "请先在 AI 设置里填写 API Key"))
+            callback(Result(false, error = NativeTexts.aiNoApiKey()))
             return false
         }
         val key = requestKey(prompt)
@@ -65,7 +65,7 @@ object AiClient {
         }
         executor.execute {
             val result = runCatching { request(prompt) }.getOrElse {
-                Result(false, error = it.message?.take(300) ?: "AI 请求失败")
+                Result(false, error = it.message?.take(300) ?: NativeTexts.aiRequestFailed())
             }
             val callbacks: List<(Result) -> Unit>
             synchronized(lock) {
@@ -143,7 +143,7 @@ object AiClient {
             }
             if (content.isBlank()) {
                 val finish = choice?.optString("finish_reason").orEmpty()
-                return Result(false, error = "AI 返回为空（$finish）")
+                return Result(false, error = NativeTexts.aiEmptyResponse(finish))
             }
             return Result(true, content = stripFence(content))
         } finally {

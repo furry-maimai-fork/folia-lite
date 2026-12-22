@@ -18,6 +18,7 @@ import com.folialite.CappellaStore
 import com.folialite.FontStore
 import com.folialite.LockScreenService
 import com.folialite.ModStore
+import com.folialite.NativeTexts
 import com.folialite.Prefs
 import com.folialite.SpectrumStore
 import com.folialite.VideoStore
@@ -80,7 +81,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingFontCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择字体").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedFont()).toString()
         } else {
             FontStore.importUri(this, uri).toString()
         }
@@ -92,7 +93,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingAppIconCallback = null
         if (callbackId == null) return@registerForActivityResult
         if (uri == null) {
-            storeCallback(callbackId, JSONObject().put("ok", false).put("error", "未选择图片").toString())
+            storeCallback(callbackId, JSONObject().put("ok", false).put("error", NativeTexts.notSelectedImage()).toString())
             return@registerForActivityResult
         }
         Thread {
@@ -106,7 +107,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingVideoCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择视频").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedVideo()).toString()
         } else {
             VideoStore.importUri(this, uri).toString()
         }
@@ -119,7 +120,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingModCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择 zip").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedZip()).toString()
         } else {
             ModStore.importZip(this, uri).toString()
         }
@@ -154,10 +155,11 @@ class GeckoWebUiActivity : AppCompatActivity() {
             val text = QrImage.decode(applicationContext, uri)
             val ok = text != null && LanLink.connectFromLinkText(text)
             if (!ok) {
-                LanLink.reportError("这张图里没认出配对二维码")
+                val message = NativeTexts.qrNotRecognized()
+                LanLink.reportError(message)
                 runOnUiThread {
                     runCatching {
-                        android.widget.Toast.makeText(this@GeckoWebUiActivity, "这张图里没认出配对二维码", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(this@GeckoWebUiActivity, message, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -200,12 +202,12 @@ class GeckoWebUiActivity : AppCompatActivity() {
                         androidx.appcompat.app.AlertDialog.Builder(this@GeckoWebUiActivity)
                             .setTitle(prompt.message)
                             .setMultiChoiceItems(labels, checked) { _, index, value -> checked[index] = value }
-                            .setPositiveButton("确定") { _, _ ->
+                            .setPositiveButton(NativeTexts.ok()) { _, _ ->
                                 val picked = prompt.choices.filterIndexed { index, _ -> checked[index] }
                                     .toTypedArray()
                                 result.complete(prompt.confirm(picked))
                             }
-                            .setNegativeButton("取消") { _, _ -> result.complete(prompt.dismiss()) }
+                            .setNegativeButton(NativeTexts.cancel()) { _, _ -> result.complete(prompt.dismiss()) }
                             .setOnCancelListener { result.complete(prompt.dismiss()) }
                             .show()
                     } else {
@@ -214,7 +216,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
                             .setItems(labels) { _, index ->
                                 result.complete(prompt.confirm(prompt.choices[index]))
                             }
-                            .setNegativeButton("取消") { _, _ -> result.complete(prompt.dismiss()) }
+                            .setNegativeButton(NativeTexts.cancel()) { _, _ -> result.complete(prompt.dismiss()) }
                             .setOnCancelListener { result.complete(prompt.dismiss()) }
                             .show()
                     }
@@ -293,7 +295,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
                     com.folialite.ModMarketClient.updateProgress(callbackId, progress.toString())
                 }
             }.getOrElse {
-                org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+                org.json.JSONObject().put("ok", false).put("error", it.message ?: NativeTexts.installFailed()).toString()
             }
             storeCallback(callbackId, result)
         }.start()
@@ -318,7 +320,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingFontCallback = callbackId
         runCatching { fontPicker.launch("*/*") }.onFailure {
             pendingFontCallback = null
-            val json = JSONObject().put("ok", false).put("error", "无法打开字体选择器").toString()
+            val json = JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenFontPicker()).toString()
             storeCallback(callbackId, json)
         }
     }
@@ -330,7 +332,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
             pendingAppIconCallback = null
             storeCallback(
                 callbackId,
-                JSONObject().put("ok", false).put("error", "无法打开图片选择器").toString(),
+                JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenImagePicker()).toString(),
             )
         }
     }
@@ -340,7 +342,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingVideoCallback = callbackId
         runCatching { videoPicker.launch("video/*") }.onFailure {
             pendingVideoCallback = null
-            val json = JSONObject().put("ok", false).put("error", "无法打开视频选择器").toString()
+            val json = JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenVideoPicker()).toString()
             storeCallback(callbackId, json)
         }
     }
@@ -350,7 +352,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         pendingModCallback = callbackId
         runCatching { modPicker.launch("application/zip") }.onFailure {
             pendingModCallback = null
-            val json = JSONObject().put("ok", false).put("error", "无法打开 zip 选择器").toString()
+            val json = JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenZipPicker()).toString()
             storeCallback(callbackId, json)
         }
     }
@@ -375,7 +377,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { qrPicker.launch("image/*") }.onFailure {
             runOnUiThread {
                 runCatching {
-                    android.widget.Toast.makeText(this, "没有可用的相册", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, NativeTexts.noGalleries(), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }

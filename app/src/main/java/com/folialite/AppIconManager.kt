@@ -110,7 +110,7 @@ object AppIconManager {
     fun applyPreset(context: Context, id: String): String {
         val app = context.applicationContext
         val target = PRESETS[id]
-            ?: return error("没有这个图标").put("current", currentPreset(app)).toString()
+            ?: return error(NativeTexts.noThisIcon()).put("current", currentPreset(app)).toString()
         val previousPreset = currentPreset(app)
         return runCatching {
             // 快捷方式和偏好必须在切 activity-alias 之前写完：有些桌面会立刻结束当前任务，
@@ -138,7 +138,7 @@ object AppIconManager {
             }
             JSONObject().put("ok", true).put("current", id)
                 .put("customMode", "").put("shortcutUpdated", shortcutUpdated)
-        }.getOrElse { error(it.message ?: "切换图标失败") }.toString()
+        }.getOrElse { error(it.message ?: NativeTexts.switchIconFailed()) }.toString()
     }
 
     /** 相册选图：Android 文件选择器返回的 Uri。 */
@@ -146,7 +146,7 @@ object AppIconManager {
         val app = context.applicationContext
         return runCatching {
             val bitmap = decodeUri(app, uri)
-                ?: throw IllegalArgumentException("图片无法读取")
+                ?: throw IllegalArgumentException(NativeTexts.imageUnreadable())
             val result = publishShortcut(app, square(bitmap))
             if (result.optBoolean("ok")) {
                 prefs(app).edit()
@@ -157,7 +157,7 @@ object AppIconManager {
                 result.put("customMode", CUSTOM_MODE_UPLOAD)
             }
             result
-        }.getOrElse { error(it.message ?: "设置图片失败") }.toString()
+        }.getOrElse { error(it.message ?: NativeTexts.setImageFailed()) }.toString()
     }
 
     /** 当前歌曲封面：选一次后进入跟随模式，后续换歌会一直更新这个桌面快捷方式。 */
@@ -165,7 +165,7 @@ object AppIconManager {
         val app = context.applicationContext
         return runCatching {
             val bitmap = decodeCover(app, coverUrl)
-                ?: throw IllegalArgumentException("当前歌曲没有可用封面")
+                ?: throw IllegalArgumentException(NativeTexts.noCover())
             val result = publishShortcut(app, square(bitmap))
             if (result.optBoolean("ok")) {
                 val signature = coverSignature(coverUrl)
@@ -177,7 +177,7 @@ object AppIconManager {
                 result.put("customMode", CUSTOM_MODE_COVER)
             }
             result
-        }.getOrElse { error(it.message ?: "设置封面失败") }.toString()
+        }.getOrElse { error(it.message ?: NativeTexts.setCoverFailed()) }.toString()
     }
 
     private fun stopCustomMode(context: Context) {
@@ -213,7 +213,7 @@ object AppIconManager {
                 // 换歌很快时，旧封面的任务到达后直接跳过，避免把新封面盖回旧的。
                 if (signature != lastFollowSignature) return@execute
                 val bitmap = decodeCover(app, coverUrl)
-                    ?: throw IllegalArgumentException("当前歌曲没有可用封面")
+                    ?: throw IllegalArgumentException(NativeTexts.noCover())
                 val result = publishShortcut(app, square(bitmap))
                 if (result.optBoolean("ok")) {
                     prefs(app).edit().putString(KEY_LAST_COVER_SIG, signature).apply()
@@ -281,13 +281,13 @@ object AppIconManager {
                 ShortcutManagerCompat.updateShortcuts(context, listOf(info))
             }.getOrDefault(false)
             val result = JSONObject().put("ok", true).put("updated", true).put("pinned", true)
-            if (!updated && !pushed) result.put("warning", "桌面快捷方式已更新，但桌面可能还没刷新")
+            if (!updated && !pushed) result.put("warning", NativeTexts.shortcutMaybeNotRefreshed())
             return result
         }
         val requested = runCatching {
             ShortcutManagerCompat.requestPinShortcut(context, info, null)
         }.getOrDefault(false)
-        if (!requested) return error("当前桌面不支持添加快捷方式")
+        if (!requested) return error(NativeTexts.shortcutUnsupported())
         return JSONObject().put("ok", true).put("requested", true).put("pinned", false)
     }
 

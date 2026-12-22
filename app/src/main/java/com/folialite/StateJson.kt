@@ -68,6 +68,9 @@ object StateJson {
 
     fun build(context: Context, includeQueue: Boolean = true): String {
         val current = MediaRepo.current
+        // 队列版本号先于快照读取：若取快照期间队列又改了，本次只会带着旧版本号，
+        // 下一次轮询看到新版本号会重新拉完整状态，而不会把旧队列标成新版本。
+        val playbackQueueRev = PlaybackQueue.revision()
         // 联动状态只在这里算一次：它要发一次跨进程 query，不能每个字段各查一遍。
         val folia = FoliaClient.status(context)
         val exclusive = folia.exclusive
@@ -100,11 +103,10 @@ object StateJson {
             } else if (includeQueue) {
                 // 专属模式下用 Folia 的真实队列；其余情况保持原来的推断队列，行为不变。
                 put("queue", foliaQueue ?: PlaybackQueue.snapshot())
-            } else if (!exclusive) {
-                // 非专属模式：队列只是内存里那份推断记录，没有封面 base64，
-                // 每次都带上——省得网页为「队列去哪了」再单独要一次完整状态。
-                put("queue", PlaybackQueue.snapshot())
             }
+            // 自有队列（非联动）的版本号：轻量轮询只带号，变了才拉完整队列。
+            // 推断队列的封面是 data URL，最多 41 张；每 700ms 序列化一次会让页面发烫、卡顿。
+            put("queueRev", playbackQueueRev)
             put("folia", foliaJson(folia))
             put("lan", lanJson())
             // 电脑正在用的主题：电脑版下手机直接套用，不再自己生成。

@@ -33,7 +33,7 @@ export default function LiteStatusToast() {
         ? `activity:${message.activityId}`
         : `${message.type}:${message.text}:${message.nonce ?? 0}`;
     // 没歌/唤起/等授权的提示必须一直留着：去掉右上角的关闭按钮；
-    // 取消按钮本身也不关闭（见 useLiteNoTrackBanner），有歌后由 hook 收起。
+    // 取消只去掉自动唤起和倒计时，有歌后由 hook 收起。
     const stickyNoTrack = message.channel === 'playback-load';
     // 无歌提示是常驻的，不能压在设置面板（z-60）和设置弹层上面；
     // 降到 z-55，仍在播放页按钮之上，但面板打开后会盖住它。其他临时提示保持 z-600。

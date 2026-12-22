@@ -53,7 +53,8 @@ class GeckoNativeBridge(private val context: Context) {
         val args = request.optJSONArray("args") ?: JSONArray()
         return runCatching {
             when (method) {
-                "state" -> StateJson.build(context)
+                "state" -> StateJson.build(context, includeQueue = false)
+                "stateFull" -> StateJson.build(context, includeQueue = true)
                 "lyric" -> LyricRepo.docJson()
                 "hasRoot" -> {
                     val rooted = Root.isRooted(force = true)
@@ -114,6 +115,7 @@ class GeckoNativeBridge(private val context: Context) {
                     com.folialite.lyricon.LyriconReceiveLink.refreshPlaceholder()
                     com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
                     com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
+                    com.folialite.NativeTexts.refreshNativeNotifications(context)
                     ""
                 }
                 "setKeepScreenOn" -> {
@@ -523,7 +525,7 @@ class GeckoNativeBridge(private val context: Context) {
                     val appContext = context.applicationContext
                     Thread {
                         val result = runCatching { ModMarketClient.catalog(appContext) }.getOrElse { error ->
-                            JSONObject().put("ok", false).put("body", "").put("error", error.message ?: "市场读取失败").toString()
+                            JSONObject().put("ok", false).put("body", "").put("error", error.message ?: com.folialite.NativeTexts.marketReadFailed()).toString()
                         }
                         (context as? GeckoWebUiActivity)?.deliverCallback(callbackId, result)
                     }.start()
@@ -591,7 +593,7 @@ class GeckoNativeBridge(private val context: Context) {
                     if (coverUrl.isBlank()) {
                         activity.deliverCallback(
                             callbackId,
-                            JSONObject().put("ok", false).put("error", "当前歌曲没有可用封面").toString(),
+                            JSONObject().put("ok", false).put("error", com.folialite.NativeTexts.noCover()).toString(),
                         )
                     } else {
                         Thread {

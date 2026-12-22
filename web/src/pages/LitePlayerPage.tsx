@@ -11,7 +11,7 @@ import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore'
 import { useSleepTimerStore } from '@/stores/useSleepTimerStore';
 import { usePlayerBottomBarLayoutStore } from '@/stores/usePlayerBottomBarLayoutStore';
 import { audioBands, audioPower } from '@/stores/motionSignals';
-import { ChevronLeft, Timer, Projector } from 'lucide-react';
+import { Timer, Projector } from 'lucide-react';
 import type { Line } from '@/types';
 import { control, setHudMode, setLockScreenChromeVisible } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
@@ -29,19 +29,18 @@ import { areLiteModsLoaded } from '../app/liteMods';
 
 import { lt } from '../i18n/liteT';
 // src/pages/LitePlayerPage.tsx
-// 精简版的播放页：整页就是原版的歌词页——可视化铺满、返回按钮由原版 chrome 画在左上、
+// 精简版的播放页：整页就是原版的歌词页——可视化铺满、
 // 底部是原版播放胶囊、右下是原版面板。歌词样式、背景、字幕和各自的参数都存在原版的设置 store 里。
 // 点可视化区域的任意位置会把整套界面收起来（再点一下放回来）。
 
 type Props = {
     model: LiteModel;
-    onBackToWall: () => void;
     lockMode?: boolean;
 };
 
 const NO_LINES: Line[] = [];
 
-export default function LitePlayerPage({ model, onBackToWall, lockMode = false }: Props) {
+export default function LitePlayerPage({ model, lockMode = false }: Props) {
     const [panelOpen, setPanelOpen] = useState(false);
     const [subtitleOpen, setSubtitleOpen] = useState(false);
     const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
@@ -380,24 +379,6 @@ export default function LitePlayerPage({ model, onBackToWall, lockMode = false }
             className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${uiHidden ? ' lite-ui-hidden' : ''}${panelOpen ? ' lite-panel-open' : ''}`}
             style={hudActive ? { transform: 'scaleX(-1)' } : undefined}
         >
-            {!hudActive && (
-                <button
-                    type="button"
-                    aria-label={lt("auto.11d0241540", "返回")}
-                    tabIndex={uiHidden ? -1 : 0}
-                    onClick={event => {
-                        event.stopPropagation();
-                        onBackToWall();
-                    }}
-                    className="lite-ui-zoom lite-chrome-item absolute left-4 z-50 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white/75 backdrop-blur-md transition-colors active:bg-black/50"
-                    style={{
-                        top: 'calc(var(--lite-safe-top, 0px) + 12px)',
-                        left: 'calc(var(--lite-safe-left, 0px) + 16px)',
-                    }}
-                >
-                    <ChevronLeft size={20} />
-                </button>
-            )}
             <div
                 className={`absolute inset-0 z-0${uiHidden || hudActive ? ' cursor-none' : ''}`}
                 data-testid="player-visual-surface"

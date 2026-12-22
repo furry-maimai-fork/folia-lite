@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { SongResult, VisualizerMode } from '@/types';
+import { hasVisualizerMode } from '@/components/visualizer/registry';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 import { getPlaybackSongKey } from '@/utils/appPlaybackGuards';
 import { pickRandomVisualizerMode } from '@/utils/randomVisualizerModes';
@@ -106,6 +107,25 @@ export function useLiteRandomVisualizerMode({
         };
     }, [availableModes, controlMode, setVisualizerMode]);
 
+    // 主界面手动换歌词样式时原生广播到这里：只改内存里的 store，不再写回 localStorage，
+    // 避免多个 WebView 互相广播。
+    useEffect(() => {
+        const w = window as unknown as {
+            __foliaVisualizerModeChanged?: (mode: unknown) => void;
+        };
+        const previous = w.__foliaVisualizerModeChanged;
+        const onMode = (raw: unknown) => {
+            const mode = typeof raw === 'string' ? raw : '';
+            if (!mode || !hasVisualizerMode(mode)) return;
+            if (useVisualizerSettingsStore.getState().visualizerMode === mode) return;
+            useVisualizerSettingsStore.setState({ visualizerMode: mode });
+        };
+        w.__foliaVisualizerModeChanged = onMode;
+        return () => {
+            if (w.__foliaVisualizerModeChanged === onMode) w.__foliaVisualizerModeChanged = previous;
+        };
+    }, []);
+
     useEffect(() => {
         if (!randomActive || !currentSong) {
             if (!randomActive) lastSongRef.current = null;
@@ -118,8 +138,12 @@ export function useLiteRandomVisualizerMode({
         if (lastSongRef.current === signature) return;
         lastSongRef.current = signature;
         // 由 Kotlin 统一决定并缓存；播放页、悬浮窗、锁屏会拿到同一个结果。
-        const nextMode = chooseRandomVisualizerMode(songKey, availableModes, visualizerMode)
-            ?? pickRandomVisualizerMode(availableModes, visualizerMode, () => hashToUnit(songKey));
+        // 原生返回的样式如果不在当前可用池里（例如旧版本缓存了已删除的样式 id），
+        // 就退回本地按歌名散列选择，避免样式“卡”在一个无效值上。
+        const chosenByNative = chooseRandomVisualizerMode(songKey, availableModes, visualizerMode);
+        const nextMode = chosenByNative && availableModes.includes(chosenByNative as VisualizerMode)
+            ? chosenByNative
+            : pickRandomVisualizerMode(availableModes, visualizerMode, () => hashToUnit(songKey));
         if (nextMode !== visualizerMode) {
             setVisualizerMode(nextMode, { notify: false, preserveRandom: true });
         }

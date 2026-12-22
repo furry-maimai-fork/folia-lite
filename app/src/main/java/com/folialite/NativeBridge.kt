@@ -56,6 +56,7 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.lyricon.LyriconReceiveLink.refreshPlaceholder()
         com.folialite.superlyric.SuperLyricLink.refreshReceivedPlaceholder()
         com.folialite.lyricinfo.LyricInfoLink.refreshPlaceholder()
+        NativeTexts.refreshNativeNotifications(activity)
     }
 
     @JavascriptInterface
@@ -268,14 +269,14 @@ class NativeBridge(private val activity: MainActivity) {
         // 局域网联动：key 里带的是电脑队列的位置，直接让它播那一条。
         if (com.folialite.lan.LanLink.connected) {
             val ok = com.folialite.lan.LanLink.selectQueueItem(key)
-            dispatchQueueResult(ok, "被控端上没有这条队列")
+            dispatchQueueResult(ok, NativeTexts.errNoQueueOnHost())
             return
         }
         // 专属模式：一次精确定位（Provider select_track）；否则沿用原来的 prev/next 步进。
         val status = com.folialite.media.FoliaClient.status(activity)
         if (status.exclusive) {
             val ok = com.folialite.media.FoliaClient.selectTrack(activity, key)
-            dispatchQueueResult(ok, "Folia 无法跳转")
+            dispatchQueueResult(ok, NativeTexts.errFoliaCannotJump())
             return
         }
         com.folialite.media.PlaybackQueue.select(key) { ok, message ->
@@ -293,17 +294,17 @@ class NativeBridge(private val activity: MainActivity) {
     fun shuffleFoliaQueue() {
         if (com.folialite.lan.LanLink.connected) {
             val ok = com.folialite.lan.LanLink.shuffle()
-            dispatchQueueResult(ok, "被控端没能打乱队列")
+            dispatchQueueResult(ok, NativeTexts.errHostCannotShuffle())
             return
         }
         val status = com.folialite.media.FoliaClient.status(activity)
         if (!status.exclusive) {
-            dispatchQueueResult(false, "需要先打开「Folia 专属遥控器」")
+            dispatchQueueResult(false, NativeTexts.errNeedFoliaRemote())
             return
         }
         Thread {
             val ok = com.folialite.media.FoliaClient.shuffleQueue(activity)
-            dispatchQueueResult(ok, "Folia 没能打乱队列")
+            dispatchQueueResult(ok, NativeTexts.errFoliaCannotShuffle())
         }.start()
     }
 
@@ -721,8 +722,17 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun storageSet(key: String, value: String) {
+        val previous = SettingsStore.get(key)
         SettingsStore.set(key, value)
         if (key == "scene_id") OverlayService.refreshVisibility()
+        // 手动换歌词样式：直接通知其它 WebView 就地切换，避免整页 reload。
+        // 每首随机换样式走 RandomVisualizerStore 自己的 __foliaRandomVisualizerMode 广播。
+        if (key == "visualizer_mode" && previous != value) {
+            val script = "window.__foliaVisualizerModeChanged&&window.__foliaVisualizerModeChanged(${JSONObject.quote(value)})"
+            runCatching { OverlayService.evaluateJs(script) }
+            runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(script) }
+            runCatching { LockScreenActivity.evaluateJs(script) }
+        }
     }
 
     @JavascriptInterface
@@ -806,7 +816,7 @@ class NativeBridge(private val activity: MainActivity) {
         if (coverUrl.isBlank()) {
             activity.deliverAppIconResult(
                 callbackId,
-                JSONObject().put("ok", false).put("error", "当前歌曲没有可用封面").toString(),
+                JSONObject().put("ok", false).put("error", NativeTexts.noCover()).toString(),
             )
             return
         }
@@ -1027,7 +1037,7 @@ class NativeBridge(private val activity: MainActivity) {
         val context = activity.applicationContext
         Thread {
             val result = runCatching { ModMarketClient.catalog(context) }.getOrElse { error ->
-                JSONObject().put("ok", false).put("body", "").put("error", error.message ?: "市场读取失败").toString()
+                JSONObject().put("ok", false).put("body", "").put("error", error.message ?: NativeTexts.marketReadFailed()).toString()
             }
             installResults[callbackId] = result
         }.start()
@@ -1088,7 +1098,7 @@ class NativeBridge(private val activity: MainActivity) {
                     ModMarketClient.updateProgress(callbackId, progress.toString())
                 }
             }.getOrElse {
-                org.json.JSONObject().put("ok", false).put("error", it.message ?: "安装失败").toString()
+                org.json.JSONObject().put("ok", false).put("error", it.message ?: NativeTexts.installFailed()).toString()
             }
             installResults[callbackId] = result
         }.start()

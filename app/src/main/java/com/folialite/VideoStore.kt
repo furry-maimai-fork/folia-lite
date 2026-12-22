@@ -40,10 +40,10 @@ object VideoStore {
     fun importUri(context: Context, uri: Uri): JSONObject {
         val type = context.contentResolver.getType(uri).orEmpty()
         if (type.isNotEmpty() && !type.startsWith("video/")) {
-            return error("只支持视频文件")
+            return error(NativeTexts.onlyVideoFiles())
         }
         val size = querySize(context, uri)
-        if (size > MAX_BYTES) return error("视频超过 $MAX_LABEL 限制")
+        if (size > MAX_BYTES) return error(NativeTexts.videoTooLarge(MAX_LABEL))
         val extension = MimeTypeMap.getSingleton()
             .getExtensionFromMimeType(type)
             ?.lowercase()
@@ -60,14 +60,14 @@ object VideoStore {
                         val read = input.read(buffer)
                         if (read < 0) break
                         written += read
-                        if (written > MAX_BYTES) throw IllegalStateException("视频超过 $MAX_LABEL 限制")
+                        if (written > MAX_BYTES) throw IllegalStateException(NativeTexts.videoTooLarge(MAX_LABEL))
                         output.write(buffer, 0, read)
                     }
                 }
-            } ?: error("无法读取视频文件")
+            } ?: error(NativeTexts.videoUnreadable())
         }.onFailure {
             target.delete()
-            return error(it.message ?: "视频导入失败")
+            return error(it.message ?: NativeTexts.videoImportFailed())
         }
         return JSONObject().apply {
             put("ok", true)

@@ -135,7 +135,7 @@ object ModMarketClient {
         return JSONObject().apply {
             put("ok", body.isNotBlank())
             put("body", body)
-            if (body.isBlank()) put("error", "市场正在加载，请稍后重试")
+            if (body.isBlank()) put("error", NativeTexts.marketLoading())
         }.toString()
     }
 
@@ -226,7 +226,7 @@ object ModMarketClient {
                 setRequestProperty("User-Agent", "Folia-Lite/" + BuildConfig.VERSION_NAME)
                 setRequestProperty("Accept-Encoding", "identity")
             }
-            if (conn.responseCode !in 200..299) error("下载失败：HTTP ${conn.responseCode}")
+            if (conn.responseCode !in 200..299) error(NativeTexts.downloadFailedHttp(conn.responseCode))
             val digest = MessageDigest.getInstance("SHA-256")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
             var received = 0L
@@ -239,7 +239,7 @@ object ModMarketClient {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         received += read
-                        if (received > 64L * 1024 * 1024) error("模组包过大")
+                        if (received > 64L * 1024 * 1024) error(NativeTexts.modTooLarge())
                         digest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
                         val now = System.currentTimeMillis()
@@ -254,7 +254,7 @@ object ModMarketClient {
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             if (actual != target) {
                 temp.delete()
-                return JSONObject().put("ok", false).put("error", "SHA-256 校验失败").put("retry", true)
+                return JSONObject().put("ok", false).put("error", NativeTexts.shaFailed()).put("retry", true)
             }
             report(onProgress, "install", received, total, origin)
             val result = ModStore.importZip(context, Uri.fromFile(temp))
@@ -262,24 +262,24 @@ object ModMarketClient {
             return result
         } catch (exception: Exception) {
             temp.delete()
-            return JSONObject().put("ok", false).put("error", exception.message ?: "下载失败").put("retry", true)
+            return JSONObject().put("ok", false).put("error", exception.message ?: NativeTexts.downloadFailed()).put("retry", true)
         } finally {
             conn?.disconnect()
         }
     }
 
     private fun installAt(context: Context, url: String, sha256: String, onProgress: ((JSONObject) -> Unit)? = null): JSONObject {
-        val path = pathOf(url) ?: return JSONObject().put("ok", false).put("error", "下载地址不在市场域名内")
+        val path = pathOf(url) ?: return JSONObject().put("ok", false).put("error", NativeTexts.downloadUrlOutsideMarket())
         if (!path.startsWith("/downloads/") || path.contains("..")) {
-            return JSONObject().put("ok", false).put("error", "下载地址不在市场域名内")
+            return JSONObject().put("ok", false).put("error", NativeTexts.downloadUrlOutsideMarket())
         }
         val target = sha256.trim().lowercase()
         if (!Regex("^[0-9a-f]{64}$").matches(target)) {
-            return JSONObject().put("ok", false).put("error", "市场校验值无效")
+            return JSONObject().put("ok", false).put("error", NativeTexts.marketChecksumInvalid())
         }
         val absoluteOrigin = originForAbsolute(url)
         val origins = if (absoluteOrigin != null) listOf(absoluteOrigin) + allOrigins().filter { it != absoluteOrigin } else allOrigins()
-        var lastError = "下载失败"
+        var lastError = NativeTexts.downloadFailed()
         for (origin in origins) {
             val result = downloadFrom(context, origin, path, target, onProgress)
             if (result.optBoolean("ok")) {
@@ -296,6 +296,6 @@ object ModMarketClient {
 
     fun install(context: Context, url: String, sha256: String, onProgress: ((JSONObject) -> Unit)? = null): String =
         try { installAt(context, url, sha256, onProgress).toString() } catch (exception: Exception) {
-            JSONObject().put("ok", false).put("error", exception.message ?: "安装失败").toString()
+            JSONObject().put("ok", false).put("error", exception.message ?: NativeTexts.installFailed()).toString()
         }
 }

@@ -133,7 +133,14 @@ export default function LiteApp() {
             timer = window.setTimeout(() => reloadOverlay(), 350);
         };
         const unsubscribe = [
-            useVisualizerSettingsStore.subscribe(trigger),
+            // 只换歌词样式不需要重载悬浮窗：原生会广播 __foliaVisualizerModeChanged，
+            // 各处就地切换。其它参数（调谐、背景、透明度等）变了才重载。
+            useVisualizerSettingsStore.subscribe((state, previous) => {
+                const otherChanged = (Object.keys(state) as Array<keyof typeof state>)
+                    .some(key => key !== 'visualizerMode' && state[key] !== previous[key]);
+                if (!otherChanged) return;
+                trigger();
+            }),
             useTypographySettingsStore.subscribe(trigger),
             useVisualizerAssetStore.subscribe(trigger),
             useThemeSettingsStore.subscribe(trigger),
@@ -292,10 +299,7 @@ export default function LiteApp() {
                         exit={{ opacity: 0, scale: 0.995 }}
                         transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
                     >
-                        <LitePlayerPage model={model} onBackToWall={() => {
-                            if (LOCK_MODE) exitLockScreen();
-                            else exitApp();
-                        }} lockMode={LOCK_MODE} />
+                        <LitePlayerPage model={model} lockMode={LOCK_MODE} />
                     </motion.div>
                 </AnimatePresence>
             )}

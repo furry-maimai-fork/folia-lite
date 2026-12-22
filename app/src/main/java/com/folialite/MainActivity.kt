@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
         pendingModCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择 zip").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedZip()).toString()
         } else {
             ModStore.importZip(this, uri).toString()
         }
@@ -104,7 +104,7 @@ class MainActivity : AppCompatActivity() {
         pendingVideoCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择视频").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedVideo()).toString()
         } else {
             VideoStore.importUri(this, uri).toString()
         }
@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
         pendingFontCallback = null
         if (callbackId == null) return@registerForActivityResult
         val json = if (uri == null) {
-            JSONObject().put("ok", false).put("error", "未选择字体").toString()
+            JSONObject().put("ok", false).put("error", NativeTexts.notSelectedFont()).toString()
         } else {
             FontStore.importUri(this, uri).toString()
         }
@@ -134,7 +134,7 @@ class MainActivity : AppCompatActivity() {
         pendingAppIconCallback = null
         if (callbackId == null) return@registerForActivityResult
         if (uri == null) {
-            deliverAppIconResult(callbackId, JSONObject().put("ok", false).put("error", "未选择图片").toString())
+            deliverAppIconResult(callbackId, JSONObject().put("ok", false).put("error", NativeTexts.notSelectedImage()).toString())
             return@registerForActivityResult
         }
         Thread {
@@ -329,7 +329,7 @@ class MainActivity : AppCompatActivity() {
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
             runCatching { startActivityForResult(intent, QR_PICK_REQUEST) }
-                .onFailure { evaluateJs("window.__foliaQueueToast && window.__foliaQueueToast('没有可用的相册')") }
+                .onFailure { evaluateJs("window.__foliaQueueToast && window.__foliaQueueToast(${JSONObject.quote(NativeTexts.noGalleries())})") }
         }
     }
 
@@ -393,7 +393,7 @@ class MainActivity : AppCompatActivity() {
             .onFailure { error ->
                 evaluateJs(
                     "window.__foliaSpectrumPickFailed&&window.__foliaSpectrumPickFailed(" +
-                        "${JSONObject.quote(error.message ?: "没有可用的文件管理器")})",
+                        "${JSONObject.quote(error.message ?: NativeTexts.noFileManager())})",
                 )
             }
     }
@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
     /** 系统音频要一次 MediaProjection 授权，结果在 onActivityResult 里交给前台服务。 */
     fun requestSystemAudioCapture() {
         if (android.os.Build.VERSION.SDK_INT < 29) {
-            evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error','系统音频需要 Android 10 及以上')")
+            evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error',${JSONObject.quote(NativeTexts.errNeedAndroid10())})")
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -455,7 +455,7 @@ class MainActivity : AppCompatActivity() {
                 pendingVideoCallback = null
                 evaluateJs(
                     "window.__foliaVideoPicked && window.__foliaVideoPicked(" +
-                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", "无法打开视频选择器").toString())})",
+                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenVideoPicker()).toString())})",
                 )
             }
         }
@@ -469,7 +469,7 @@ class MainActivity : AppCompatActivity() {
                 pendingFontCallback = null
                 evaluateJs(
                     "window.__foliaFontPicked && window.__foliaFontPicked(" +
-                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", "无法打开字体选择器").toString())})",
+                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenFontPicker()).toString())})",
                 )
             }
         }
@@ -483,7 +483,7 @@ class MainActivity : AppCompatActivity() {
                 pendingAppIconCallback = null
                 deliverAppIconResult(
                     callbackId,
-                    JSONObject().put("ok", false).put("error", "无法打开图片选择器").toString(),
+                    JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenImagePicker()).toString(),
                 )
             }
         }
@@ -504,7 +504,7 @@ class MainActivity : AppCompatActivity() {
                 pendingModCallback = null
                 evaluateJs(
                     "window.__foliaModPicked && window.__foliaModPicked(" +
-                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", "无法打开 zip 选择器").toString())})",
+                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenZipPicker()).toString())})",
                 )
             }
         }
@@ -579,7 +579,7 @@ class MainActivity : AppCompatActivity() {
             if (resultCode == RESULT_OK && data != null) {
                 SystemAudioService.start(this, resultCode, data)
             } else {
-                evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error','已取消系统音频授权')")
+                evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error',${JSONObject.quote(NativeTexts.errAudioAuthCancelled())})")
             }
             return
         }
@@ -592,7 +592,7 @@ class MainActivity : AppCompatActivity() {
                     val ok = text != null && com.folialite.lan.LanLink.connectFromLinkText(text)
                     evaluateJs(
                         if (ok) "window.__foliaResume && window.__foliaResume()"
-                        else "window.__foliaQueueToast && window.__foliaQueueToast('这张图里没认出配对二维码')",
+                        else "window.__foliaQueueToast && window.__foliaQueueToast(${JSONObject.quote(NativeTexts.qrNotRecognized())})",
                     )
                 }.start()
             }
@@ -616,12 +616,12 @@ class MainActivity : AppCompatActivity() {
         if (pendingSystemAudioAfterPermission) {
             pendingSystemAudioAfterPermission = false
             if (granted) requestSystemAudioCapture()
-            else evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error','没有录音权限，无法分析系统音频')")
+            else evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error',${JSONObject.quote(NativeTexts.errNoRecordPermissionSystemAudio())})")
         }
         if (pendingMicrophoneAfterPermission) {
             pendingMicrophoneAfterPermission = false
             if (granted) SystemAudioService.startMicrophone(this)
-            else evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error','没有录音权限')")
+            else evaluateJs("window.__foliaSystemAudioState&&window.__foliaSystemAudioState('error',${JSONObject.quote(NativeTexts.errNoRecordPermission())})")
         }
         evaluateJs("window.__foliaMicPermission&&window.__foliaMicPermission($granted)")
     }

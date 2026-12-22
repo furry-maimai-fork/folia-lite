@@ -192,10 +192,10 @@ class LockScreenActivity : AppCompatActivity() {
             )
         }
         val back = Button(this).apply {
-            text = "退出"
+            text = com.folialite.NativeTexts.lockExit()
             textSize = 13f
             setTextColor(Color.WHITE)
-            contentDescription = "退出锁屏"
+            contentDescription = com.folialite.NativeTexts.lockExitDesc()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20 * resources.displayMetrics.density

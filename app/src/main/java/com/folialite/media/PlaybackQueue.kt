@@ -48,6 +48,9 @@ object PlaybackQueue {
     /** 队列版本号：内容/当前曲变化就 +1（被控端 /api/state 与 /api/queue 用）。 */
     @Volatile private var rev = 1
 
+    /** 队列内容/当前曲变化就 +1；轻量轮询只带这个号，变了才拉完整队列。 */
+    fun revision(): Int = rev
+
     fun init(ctx: Context) {
         if (initialized) return
         initialized = true
@@ -195,19 +198,20 @@ object PlaybackQueue {
     /** 用户从队列里点一首：连续发 prev/next，最后只校验落点；失败按实际位置对齐。 */
     fun select(targetKey: String, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
         if (switching) {
-            onDone(false, "正在切换")
+            onDone(false, com.folialite.NativeTexts.queueSwitching())
             return
         }
         val targetIndex = entries.indexOfFirst { it.key == targetKey }
         if (targetIndex < 0) {
-            onDone(false, "目标不在队列里")
+            onDone(false, com.folialite.NativeTexts.queueTargetMissing())
             return
         }
         val currentKey = MediaRepo.current?.key ?: ""
         val currentIndex = entries.indexOfFirst { it.key == currentKey }
         if (currentIndex < 0) {
-            error = "当前歌不在队列里"
-            snapshotDirty = true
+            error = com.folialite.NativeTexts.queueCurrentMissing()
+            // 轻量轮询只带 rev 判断要不要取完整队列；改了 error 也必须让 rev 变化。
+            persist()
             onDone(false, error)
             return
         }
@@ -220,7 +224,7 @@ object PlaybackQueue {
 
         switching = true
         error = ""
-        snapshotDirty = true
+        persist()
         val direction = if (targetIndex > currentIndex) "next" else "prev"
         val steps = kotlin.math.abs(targetIndex - currentIndex)
         sendSteps(direction, steps)
@@ -282,7 +286,7 @@ object PlaybackQueue {
         }
 
         switching = false
-        error = "切换失败，已按实际播放位置对齐"
+        error = com.folialite.NativeTexts.queueAlignFailed()
         val actualTrack = MediaRepo.current
         if (actualTrack != null) resetTo(actualTrack)
         persist()
@@ -343,4 +347,3 @@ object PlaybackQueue {
         // 队列不落盘：只活在运行内存里，进程结束就清空。封面单独走磁盘缓存。
     }
 }
-
