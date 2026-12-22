@@ -210,7 +210,8 @@ object PlaybackQueue {
         val currentIndex = entries.indexOfFirst { it.key == currentKey }
         if (currentIndex < 0) {
             error = com.folialite.NativeTexts.queueCurrentMissing()
-            snapshotDirty = true
+            // 轻量轮询只带 rev 判断要不要取完整队列；改了 error 也必须让 rev 变化。
+            persist()
             onDone(false, error)
             return
         }
@@ -223,7 +224,7 @@ object PlaybackQueue {
 
         switching = true
         error = ""
-        snapshotDirty = true
+        persist()
         val direction = if (targetIndex > currentIndex) "next" else "prev"
         val steps = kotlin.math.abs(targetIndex - currentIndex)
         sendSteps(direction, steps)
@@ -346,4 +347,3 @@ object PlaybackQueue {
         // 队列不落盘：只活在运行内存里，进程结束就清空。封面单独走磁盘缓存。
     }
 }
-

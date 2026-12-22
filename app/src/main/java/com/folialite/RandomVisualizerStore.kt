@@ -19,14 +19,11 @@ object RandomVisualizerStore {
     private const val KEY_CURRENT_MODE = "visualizer_mode"
 
     /** 网页 store 在没写过 random_visualizer_modes 时用的默认池（内建样式）。 */
-    // 必须和网页的 BUILTIN_VISUALIZER_MODES 完全一致：旧的 "tune" 已不存在，"moji" 才是内建样式。
     private val DEFAULT_MODES = listOf(
         "cadenza", "cappella", "claddagh", "classic", "diorama", "nebbia",
-        "fume", "hanabi", "lumiere", "machi", "metaphor", "moji", "monet",
-        "partita", "pendolo", "sonnet", "still", "tempera", "tilt",
+        "fume", "hanabi", "lumiere", "machi", "metaphor", "monet",
+        "partita", "pendolo", "sonnet", "still", "tempera", "tilt", "tune",
     )
-
-    private val VALID_MODES = DEFAULT_MODES.toSet()
 
     private val lock = Any()
     private var insideChoose = false
@@ -47,7 +44,7 @@ object RandomVisualizerStore {
             val parsed = runCatching { JSONArray(raw) }.getOrNull()
             if (parsed != null) {
                 val modes = (0 until parsed.length())
-                    .mapNotNull { index -> parsed.optString(index).takeIf { it.isNotBlank() && it in VALID_MODES } }
+                    .mapNotNull { index -> parsed.optString(index).takeIf { it.isNotBlank() } }
                     .distinct()
                 if (modes.isNotEmpty()) return modes
             }
