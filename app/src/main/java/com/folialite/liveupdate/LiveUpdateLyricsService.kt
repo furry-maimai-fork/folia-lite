@@ -178,7 +178,7 @@ class LiveUpdateLyricsService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_folia_f)
             .setContentTitle(snapshot.title)
             .setContentText(snapshot.lineText)
             .setSubText(snapshot.subText.ifBlank { null })

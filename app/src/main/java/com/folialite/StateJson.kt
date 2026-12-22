@@ -195,6 +195,7 @@ object StateJson {
             put("updateError", UpdateChecker.error)
             put("ignoredUpdateVersion", Prefs.ignoredUpdateVersion ?: "")
             put("lyricRev", LyricRepo.revision)
+            put("nativeSegRev", com.folialite.lyrics.NativeLyricSegmentation.revision)
             put("lyricStatus", LyricRepo.status)
             put("manual", LyricRepo.manual)
             put("cacheSize", cachedCacheSize)

@@ -96,6 +96,12 @@ export function toFoliaLyric(native: NativeLyricData | null, title: string, arti
             const words = hasWordTiming
                 ? nativeWords.map(word => ({ text: word.t, startTime: word.s / 1000, endTime: word.e / 1000 }))
                 : buildTimedWords(line.t, startTime, endTime);
+            const nativeSegments = Array.isArray(line.autoWordSegments)
+                && line.autoWordSegments.length > 0
+                && line.autoWordSegments.every(segment => typeof segment === 'string')
+                && line.autoWordSegments.join('') === line.t
+                ? line.autoWordSegments
+                : undefined;
             return {
                 id: String(index),
                 startTime,
@@ -104,6 +110,7 @@ export function toFoliaLyric(native: NativeLyricData | null, title: string, arti
                 translation: line.tr,
                 romanization: line.ro,
                 words,
+                autoWordSegments: nativeSegments,
             };
         }),
     };
@@ -242,6 +249,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.cacheCount === b.cacheCount
         && sameApps(a.knownMusicApps, b.knownMusicApps)
         && a.lyricRev === b.lyricRev
+        && a.nativeSegRev === b.nativeSegRev
         && a.lyricStatus === b.lyricStatus
         && a.manual === b.manual;
 };
@@ -261,6 +269,7 @@ export function useLiteModel(): LiteModel {
     const offsetRef = useRef(0);
     const linesRef = useRef<Line[]>([]);
     const lyricRef = useRef(nativeLyric);
+    const nativeSegRevRef = useRef(state.nativeSegRev ?? 0);
     const lyricLoadingRef = useRef<StatusMessage | null>(null);
 
     const song = useMemo(() => toSong(state.track), [state.track?.key, state.track?.title, state.track?.artist, state.track?.album, state.track?.duration, state.track?.cover]);
@@ -295,7 +304,16 @@ export function useLiteModel(): LiteModel {
     // 并叠加这首歌保存过的用户分词。
     const lines = useLiteSegmentation(parsedLyrics, nativeLyric.rev, song);
     // 把分词后的逐词时间轴推给原生 Live Update 歌词通知；后台由原生按播放位置持续更新。
-    useLiteLiveUpdate(state.track?.key, nativeLyric.rev, lines, Boolean(state.liveUpdateLyricsEnabled));
+    // 等原生拆词广播先到（lines 上已有 autoWordSegments）再由网页推一次，
+    // 这样带用户自定义分词的覆盖一定排在原生默认时间轴之后，不会被原生写回覆盖。
+    const nativeAutoReady = lines.length === 0
+        || lines.every(line => !line.fullText?.trim() || (line.autoWordSegments?.length ?? 0) > 0);
+    useLiteLiveUpdate(
+        state.track?.key,
+        nativeLyric.rev,
+        lines,
+        Boolean(state.liveUpdateLyricsEnabled) && nativeAutoReady,
+    );
     const lyrics = useMemo<LyricData | null>(
         () => (parsedLyrics && lines.length ? { ...parsedLyrics, lines } : null),
         [parsedLyrics, lines],
@@ -369,7 +387,9 @@ export function useLiteModel(): LiteModel {
         }
         setState(previous => (sameState(previous, next) ? previous : next));
         // 歌词文档可能很大：只有原生说它有新版本时才重新取、重新解析。
-        if (next.lyricRev !== lyricRef.current.rev) {
+        const nextNativeSegRev = next.nativeSegRev ?? 0;
+        const nativeSegChanged = nextNativeSegRev !== nativeSegRevRef.current;
+        if (next.lyricRev !== lyricRef.current.rev || nativeSegChanged) {
             const nextLyric = readLyric();
             // 切歌太快时拿到的是上一首的歌词（trackKey 对不上）：丢掉它，并让原生重新匹配
             // 当前这首，别把旧歌词套在新歌上。
@@ -378,6 +398,7 @@ export function useLiteModel(): LiteModel {
                 return;
             }
             lyricRef.current = nextLyric;
+            nativeSegRevRef.current = nextNativeSegRev;
             setNativeLyric(nextLyric);
         }
     }, []);

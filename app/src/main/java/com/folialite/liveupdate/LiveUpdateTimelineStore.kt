@@ -58,6 +58,11 @@ object LiveUpdateTimelineStore {
         timeline = null
     }
 
+    /** 原生拆词算好的时间轴（网页推送的自定义分词时间轴仍走 update(raw)）。 */
+    fun publish(timeline: Timeline) {
+        this.timeline = timeline
+    }
+
     /**
      * 返回播放位置对应的当前分词。行间空档返回 null，由服务显示间奏状态。
      * trackKey / lyricRev 不匹配说明是上一首或上一版歌词的时间轴，也返回 null。

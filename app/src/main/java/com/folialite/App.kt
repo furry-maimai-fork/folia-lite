@@ -14,6 +14,8 @@ class App : Application() {
         AiCloudCache.init(this)
         MediaRepo.start(this)
         LyricRepo.start(this)
+        // 原生拆词：监听歌词文档版本，拆好后广播给各 WebView 并驱动 Live Update 时间轴。
+        com.folialite.lyrics.NativeLyricSegmentation.init(this)
         // 歌词 API（Lyricon / SuperLyric / LyricInfo）：按设置里的唯一模式启动对应通道。
         // API 现在要求真实 root；之前版本留下的启用状态如果已经失去 root，启动时清掉，
         // 避免非 root 用户绕过授权页继续使用。检查放后台，不卡启动。

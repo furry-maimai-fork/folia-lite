@@ -327,12 +327,17 @@ export type StateData = {
     cacheCount?: number;
     version: string;
     lyricRev: number;
+    nativeSegRev?: number;
     lyricStatus: string;
     manual: boolean;
 };
 
 export type WordData = { t: string; s: number; e: number };
-export type LineData = { s: number; e: number; t: string; tr?: string; ro?: string; w?: WordData[] };
+export type LineData = {
+    s: number; e: number; t: string; tr?: string; ro?: string; w?: WordData[];
+    /** 原生拆好的 autoWordSegments（切分后逐段拼回去必须等于 t）。 */
+    autoWordSegments?: string[];
+};
 export type LyricData = {
     rev: number;
     /** 这份歌词对应哪首歌（原生给的曲目 key）；对不上说明是上一首的迟到结果。 */
@@ -661,6 +666,7 @@ const demoState: StateData = {
     lyricApiMode: 'send_lyricon',
     version: '1.0.7',
     lyricRev: 1,
+    nativeSegRev: 0,
     lyricStatus: '演示歌词',
     manual: false,
 };

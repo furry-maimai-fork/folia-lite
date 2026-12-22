@@ -1403,9 +1403,9 @@ object LyricRepo {
 
     // ---------- 序列化 ----------
 
-    fun linesToJson(lines: List<LyricLine>): JSONArray {
+    fun linesToJson(lines: List<LyricLine>, autoSegments: List<List<String>>? = null): JSONArray {
         val array = JSONArray()
-        lines.forEach { line ->
+        lines.forEachIndexed { index, line ->
             array.put(
                 JSONObject().apply {
                     put("s", line.startMs)
@@ -1428,6 +1428,10 @@ object LyricRepo {
                                 }
                             },
                         )
+                    }
+                    val segments = autoSegments?.getOrNull(index)
+                    if (!segments.isNullOrEmpty() && segments.joinToString("") == line.text) {
+                        put("autoWordSegments", JSONArray().apply { segments.forEach { put(it) } })
                     }
                 },
             )
@@ -1501,8 +1505,14 @@ object LyricRepo {
 
     fun docJson(): String {
         val currentDoc = doc
+        val revisionSnapshot = revision
+        val autoSegments = if (currentDoc == null) {
+            null
+        } else {
+            NativeLyricSegmentation.linesFor(revisionSnapshot, currentTrack?.key)
+        }
         return JSONObject().apply {
-            put("rev", revision)
+            put("rev", revisionSnapshot)
             put("source", status)
             put("manual", manual)
             put("apiFallback", isApiFallbackActive())
@@ -1512,7 +1522,7 @@ object LyricRepo {
             put("offset", Prefs.lyricOffsetMs)
             put("wordLevel", currentDoc?.wordLevel ?: false)
             put("trackKey", currentTrack?.key ?: "")
-            put("lines", if (currentDoc == null) JSONArray() else linesToJson(currentDoc.lines))
+            put("lines", if (currentDoc == null) JSONArray() else linesToJson(currentDoc.lines, autoSegments))
         }.toString()
     }
 
@@ -1521,4 +1531,3 @@ object LyricRepo {
         return currentDoc.lines.isNotEmpty() && positionMs <= currentDoc.endMs + 5000
     }
 }
-
