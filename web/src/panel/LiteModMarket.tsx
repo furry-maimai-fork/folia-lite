@@ -42,10 +42,11 @@ const HARDCODED_BLACKLIST = new Set([
 const BLACKLIST_API = 'https://dl.folia-ce.cn/mods-blacklist.json';
 
 const MARKET_ORIGIN = 'https://folium-compound.cielaniska.top';
-const previewUrl = (mod: MarketMod) => {
+const previewUrl = (mod: MarketMod, assetBase: string) => {
     const url = mod.preview?.url ?? '';
     if (!url) return '';
-    return url.startsWith('/') ? `${MARKET_ORIGIN}${url}` : url;
+    if (/^https?:\/\//i.test(url)) return url;
+    return `${assetBase.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
 const versionParts = (value: string): number[] => value
@@ -124,6 +125,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
     const { closing, close } = useLiteOverlayClose(onClose);
     useAndroidBack(true, close);
     const [mods, setMods] = useState<MarketMod[]>([]);
+    const [assetBase, setAssetBase] = useState(MARKET_ORIGIN);
     const [apiBlacklist, setApiBlacklist] = useState<Set<string>>(new Set());
     const [installed, setInstalled] = useState<InstalledMod[]>([]);
     const [loading, setLoading] = useState(false);
@@ -153,6 +155,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
             setLoading(false);
             return;
         }
+        setAssetBase((answer.assetBase || answer.origin || MARKET_ORIGIN).replace(/\/+$/, ''));
         try {
             const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
             setMods(Array.isArray(parsed.mods) ? parsed.mods : []);
@@ -333,8 +336,8 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                 {searched.map(mod => (
                     <button key={mod.id} type="button" onClick={() => { detail.reset(); setSelected(mod); setNotice(''); }} className="w-full overflow-hidden rounded-xl border border-[var(--st-line)] bg-[var(--st-fill)] text-left">
                         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--st-fill2)]">
-                            {previewUrl(mod) ? (
-                                <img src={previewUrl(mod)} alt={mod.name} loading="lazy" className="h-full w-full object-cover" />
+                            {previewUrl(mod, assetBase) ? (
+                                <img src={previewUrl(mod, assetBase)} alt={mod.name} loading="lazy" className="h-full w-full object-cover" />
                             ) : (
                                 <div className="flex h-full items-center justify-center text-[color:var(--st-t3)]"><Boxes size={24} /></div>
                             )}
@@ -372,7 +375,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                             <button type="button" onClick={detail.close} className="text-[color:var(--st-t2)]">✕</button>
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[11px] leading-5 text-[color:var(--st-t2)]">
-                            {previewUrl(selected) && <img src={previewUrl(selected)} alt={selected.name} className="mb-3 aspect-[16/9] w-full rounded-lg object-cover" />}
+                            {previewUrl(selected, assetBase) && <img src={previewUrl(selected, assetBase)} alt={selected.name} className="mb-3 aspect-[16/9] w-full rounded-lg object-cover" />}
                             {selected.description || '暂无简介'}
                             <div className="mt-2 flex flex-wrap gap-1">
                                 {(selected.tags ?? []).map(tag => <span key={tag} className="rounded-full bg-[var(--st-fill2)] px-2 py-0.5 text-[9px]">{tag}</span>)}

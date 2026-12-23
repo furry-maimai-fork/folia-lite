@@ -2261,6 +2261,11 @@ export type ModMarketAnswer = {
     error?: string;
     /** 实际响应的市场站点（镜像探测后选择的那一个）。 */
     origin?: string;
+    /** 相对资源（预览图等）应拼接的地址前缀；中继源时可能是转发地址而非 origin 本身。 */
+    assetBase?: string;
+    /** 胜出的源标识（official / vercel-legacy / mirror:... / relay-...），便于诊断。 */
+    source?: string;
+    relay?: boolean;
     mirror?: boolean;
     probeMs?: number;
 };

@@ -15,28 +15,84 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Mod market HTTP calls are made in Kotlin so the WebView never talks to the market directly.
- * 目录和下载会同时探测可用站点（官方 + 备用镜像），选先响应的线路；下载失败会换下一个。
+ *
+ * 目录探测会同时请求官方直连、备用直连镜像和只转发官方站点的 HTTPS 中继；先回来且目录足够新的
+ * 一份直接采用，其余请求立即终止。旧版 vercel 部署只有 13 个模组（catalog v1），只在没有任何
+ * 新鲜源可用时作最后兜底，不能因为响应快就抢跑。目录里的 `mirrors` 会加入后续的直连候选。
+ * 下载与 README 也使用选中的源，失败时换下一个。
  */
 object ModMarketClient {
     const val ORIGIN = "https://folium-compound.cielaniska.top"
 
-    /**
-     * 市场同内容的备用入口。官方目前只有 ciellaniska.top；旧文档里的 vercel.app 仍保留作兜底，
-     * 再加上目录自己通过 `mirrors` 字段公布的地址（上游以后加镜像不用等客户端更新）。
-     */
-    private val ORIGIN_CANDIDATES = listOf(
-        ORIGIN,
-        "https://folium-compound.vercel.app",
-    )
-
-    @Volatile private var preferredOrigin: String = ORIGIN
-    @Volatile private var probeAt: Long = 0L
+    private const val LEGACY_VERCEL_ORIGIN = "https://folium-compound.vercel.app"
+    private const val CATALOG_FORMAT = "folium-market-catalog"
+    /** v3 才有完整的社区/先行测试渠道、预览和 README；v1 是旧站点的残缺目录。 */
+    private const val MIN_FRESH_CATALOG_VERSION = 3
 
     private const val PROBE_TIMEOUT_MS = 6500
-    private const val PROBE_BUDGET_MS = 8000L
+    private const val RELAY_TIMEOUT_MS = 10_000
+    private const val PROBE_BUDGET_MS = 15_000L
+
+    /** 一个可直接拼接路径的目录源。中继的 [base] 是转发前缀，[origin] 仍是官方站点身份。 */
+    private data class MarketSource(
+        val id: String,
+        val origin: String,
+        val base: String = origin,
+        val timeoutMs: Int = PROBE_TIMEOUT_MS,
+        val relay: Boolean = false,
+    ) {
+        fun url(path: String): String = base + path
+    }
+
+    private val OFFICIAL_SOURCE = MarketSource("official", ORIGIN)
+
+    /**
+     * 直接源：官方主站与旧 Vercel 部署。旧部署已停止更新，保留它仅为在所有新源失败时仍有
+     * 一份可展示的目录；不会因为它响应快就选它。目录 `mirrors:[https://...]` 公布的新直连源
+     * 会动态加入 [discoveredOrigins]，无需客户端更新。
+     */
+    private val DIRECT_SOURCE_BASES = listOf(ORIGIN, LEGACY_VERCEL_ORIGIN)
+
+    /**
+     * 通用 HTTPS 中继只把官方路径转发回来，不是新的市场运营方；它们只在直连不好时提供传输兜底。
+     * 请求完成后仍按目录格式与版本校验，真正下载的 zip 再按目录给出的 SHA-256 校验。
+     */
+    private val RELAY_SOURCES = listOf(
+        MarketSource(
+            id = "relay-allorigins",
+            origin = ORIGIN,
+            base = "https://api.allorigins.win/raw?url=https%3A%2F%2Ffolium-compound.cielaniska.top",
+            timeoutMs = RELAY_TIMEOUT_MS,
+            relay = true,
+        ),
+        MarketSource(
+            id = "relay-codetabs",
+            origin = ORIGIN,
+            base = "https://api.codetabs.com/v1/proxy?quest=https%3A%2F%2Ffolium-compound.cielaniska.top",
+            timeoutMs = RELAY_TIMEOUT_MS,
+            relay = true,
+        ),
+        MarketSource(
+            id = "relay-cors-eu",
+            origin = ORIGIN,
+            base = "https://cors.eu.org/https://folium-compound.cielaniska.top",
+            timeoutMs = RELAY_TIMEOUT_MS,
+            relay = true,
+        ),
+    )
+
+    @Volatile private var preferredSource: MarketSource = OFFICIAL_SOURCE
+    @Volatile private var probeAt: Long = 0L
 
     /** 安装任务的进度（callbackId → JSON），由网页轮询读取。 */
     private val progress = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private data class CatalogCandidate(
+        val source: MarketSource,
+        val body: String,
+        val elapsedMs: Long,
+        val version: Int,
+    )
 
     fun updateProgress(id: String, json: String) {
         if (id.isNotBlank()) progress[id] = json
@@ -44,9 +100,28 @@ object ModMarketClient {
 
     fun progressOf(id: String): String = if (id.isBlank()) "" else progress[id].orEmpty()
 
-    private fun validCatalog(body: String?): Boolean {
-        if (body.isNullOrBlank()) return false
-        return runCatching { JSONObject(body).optJSONArray("mods")?.length() ?: 0 }.getOrDefault(0) > 0
+    /** 根是 folium-market-catalog、至少有模组；返回版本号，坏数据返回 -1。 */
+    private fun catalogVersion(body: String?): Int {
+        if (body.isNullOrBlank()) return -1
+        return runCatching {
+            val root = JSONObject(body)
+            val format = root.optString("format", "")
+            if (format.isNotEmpty() && format != CATALOG_FORMAT) return@runCatching -1
+            if ((root.optJSONArray("mods")?.length() ?: 0) <= 0) return@runCatching -1
+            root.optInt("version", 1).takeIf { it >= 1 } ?: -1
+        }.getOrDefault(-1)
+    }
+
+    private fun directSource(base: String): MarketSource {
+        val clean = base.trim().trimEnd('/')
+        return when (clean) {
+            ORIGIN -> OFFICIAL_SOURCE
+            LEGACY_VERCEL_ORIGIN -> MarketSource("vercel-legacy", clean)
+            else -> {
+                val host = runCatching { Uri.parse(clean).host }.getOrNull().orEmpty().ifBlank { clean }
+                MarketSource("mirror:" + host, clean)
+            }
+        }
     }
 
     /** 目录里可选带 mirrors:[...]；收下 https 源，下一次探测一起试。 */
@@ -54,7 +129,7 @@ object ModMarketClient {
         runCatching {
             val mirrors = JSONObject(body).optJSONArray("mirrors") ?: return
             // 没有持久化：下次只要拿到任一份目录就能再次发现；这里不额外信任不认识的字符串。
-            val known = ORIGIN_CANDIDATES.toMutableSet()
+            val known = (DIRECT_SOURCE_BASES + discoveredOrigins).toMutableSet()
             for (index in 0 until mirrors.length()) {
                 val raw = mirrors.optString(index).trim().trimEnd('/')
                 if (raw.startsWith("https://") && raw.length < 160 && known.add(raw)) discover(raw)
@@ -70,72 +145,125 @@ object ModMarketClient {
         }
     }
 
-    private fun allOrigins(): List<String> = (listOf(preferredOrigin) + ORIGIN_CANDIDATES + discoveredOrigins).distinct()
+    /** 优先源（上次最快）在前，其余官方直连、镜像和中继一起参与下一次竞速。 */
+    private fun allSources(): List<MarketSource> {
+        val direct = (DIRECT_SOURCE_BASES + discoveredOrigins).distinct().map(::directSource)
+        return (listOf(preferredSource) + direct + RELAY_SOURCES).distinctBy { it.base }
+    }
 
-    /** 并发探一遍各站点的目录，先用最快回来的；通通失败返回 null（调用方回退缓存）。 */
-    private fun fetchBestCatalog(): Triple<String, String, Long>? {
-        val origins = allOrigins()
-        if (origins.isEmpty()) return null
-        val pool = Executors.newFixedThreadPool(origins.size) { task ->
+    /**
+     * 并发探一遍所有源：先返回且版本足够新的目录直接采用；旧 Vercel v1 只记录为最后的兜底，
+     * 不会因为比官方快而被当成最新目录。全部失败返回 null（调用方回退缓存）。
+     */
+    private fun fetchBestCatalog(): CatalogCandidate? {
+        val sources = allSources()
+        if (sources.isEmpty()) return null
+        val pool = Executors.newFixedThreadPool(sources.size) { task ->
             Thread(task, "mod-market-probe").apply { isDaemon = true }
         }
-        val service = ExecutorCompletionService<Triple<String, String, Long>>(pool)
-        origins.forEach { origin ->
+        val service = ExecutorCompletionService<CatalogCandidate?>(pool)
+        sources.forEach { source ->
             service.submit(Callable {
                 val started = System.nanoTime()
-                val body = Http.get("$origin/catalog.json", mapOf("Accept" to "application/json"), PROBE_TIMEOUT_MS)
+                val body = Http.get(
+                    source.url("/catalog.json"),
+                    mapOf("Accept" to "application/json"),
+                    source.timeoutMs,
+                )
                 val elapsed = (System.nanoTime() - started) / 1_000_000L
-                if (validCatalog(body)) Triple(body as String, origin, elapsed) else null
+                val version = catalogVersion(body)
+                if (version < 0) null else CatalogCandidate(source, body as String, elapsed, version)
             })
         }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROBE_BUDGET_MS)
-        var remaining = origins.size
-        while (remaining > 0) {
-            val left = deadline - System.nanoTime()
-            if (left <= 0) break
-            val future = runCatching { service.poll(left, TimeUnit.NANOSECONDS) }.getOrNull() ?: break
-            remaining -= 1
-            val answer = runCatching { future.get() }.getOrNull() ?: continue
+        var remaining = sources.size
+        var fallback: CatalogCandidate? = null
+        try {
+            while (remaining > 0) {
+                val left = deadline - System.nanoTime()
+                if (left <= 0) break
+                val future = runCatching { service.poll(left, TimeUnit.NANOSECONDS) }.getOrNull() ?: break
+                remaining -= 1
+                val answer = runCatching { future.get() }.getOrNull() ?: continue
+                if (answer.version < MIN_FRESH_CATALOG_VERSION) {
+                    if (fallback == null || answer.version > fallback.version) fallback = answer
+                    continue
+                }
+                preferredSource = answer.source
+                probeAt = System.currentTimeMillis()
+                originsFromCatalog(answer.body)
+                return answer
+            }
+            fallback?.let {
+                preferredSource = it.source
+                probeAt = System.currentTimeMillis()
+                originsFromCatalog(it.body)
+                return it
+            }
+            return null
+        } finally {
             pool.shutdownNow()
-            preferredOrigin = answer.second
-            probeAt = System.currentTimeMillis()
-            originsFromCatalog(answer.first)
-            return answer
         }
-        pool.shutdownNow()
-        return null
+    }
+
+    /**
+     * 把 preview 的相对路径改成当前胜出源的绝对地址，两个市场界面（Lite 自绘页和原版
+     * ModsWindow）都能直接加载；缓存仍保存原始相对目录，换源后不会残留上一条线路的地址。
+     */
+    private fun catalogForWeb(raw: String, source: MarketSource): String {
+        if (raw.isBlank()) return raw
+        return runCatching {
+            val root = JSONObject(raw)
+            val mods = root.optJSONArray("mods") ?: return raw
+            val base = source.base.trimEnd('/')
+            for (index in 0 until mods.length()) {
+                val mod = mods.optJSONObject(index) ?: continue
+                val preview = mod.optJSONObject("preview") ?: continue
+                val url = preview.optString("url", "")
+                if (url.startsWith("/")) preview.put("url", base + url)
+            }
+            root.toString()
+        }.getOrDefault(raw)
+    }
+
+    private fun putSource(answer: JSONObject, source: MarketSource) {
+        answer.put("origin", source.origin)
+        answer.put("assetBase", source.base)
+        answer.put("source", source.id)
+        answer.put("relay", source.relay)
+        answer.put("mirror", source.id != OFFICIAL_SOURCE.id)
     }
 
     fun catalog(context: Context): String {
         val cache = File(context.filesDir, "mod-market/catalog.json")
         val cached = runCatching { if (cache.exists()) cache.readText() else "" }.getOrDefault("")
         val best = fetchBestCatalog()
-        val body = best?.first ?: cached
-        if (best != null && body.isNotBlank() && body != cached) {
+        val raw = best?.body ?: cached
+        if (best != null && raw.isNotBlank() && raw != cached) {
             runCatching {
                 cache.parentFile?.mkdirs()
-                cache.writeText(body)
+                cache.writeText(raw)
             }
         }
+        val source = best?.source ?: preferredSource
         return JSONObject().apply {
-            put("ok", body.isNotBlank())
-            put("body", body)
-            if (best != null) {
-                put("origin", best.second)
-                put("mirror", best.second != ORIGIN)
-                put("probeMs", best.third)
-            }
+            put("ok", raw.isNotBlank())
+            put("body", catalogForWeb(raw, source))
+            putSource(this, source)
+            if (best != null) put("probeMs", best.elapsedMs)
         }.toString()
     }
 
     /** Never touches the network: used from the synchronous Gecko prompt bridge. */
     fun cachedCatalog(context: Context): String {
         val cache = File(context.filesDir, "mod-market/catalog.json")
-        val body = runCatching { if (cache.exists()) cache.readText() else "" }.getOrDefault("")
+        val raw = runCatching { if (cache.exists()) cache.readText() else "" }.getOrDefault("")
+        val source = preferredSource
         return JSONObject().apply {
-            put("ok", body.isNotBlank())
-            put("body", body)
-            if (body.isBlank()) put("error", NativeTexts.marketLoading())
+            put("ok", raw.isNotBlank())
+            put("body", catalogForWeb(raw, source))
+            putSource(this, source)
+            if (raw.isBlank()) put("error", NativeTexts.marketLoading())
         }.toString()
     }
 
@@ -151,7 +279,7 @@ object ModMarketClient {
         val uri = runCatching { Uri.parse(text) }.getOrNull() ?: return null
         if (uri.scheme != "https") return null
         val host = uri.host ?: return null
-        val knownHosts = (ORIGIN_CANDIDATES + discoveredOrigins).mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() }
+        val knownHosts = (DIRECT_SOURCE_BASES + discoveredOrigins).mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() }
         if (host !in knownHosts) return null
         val path = uri.encodedPath ?: return null
         return path
@@ -161,10 +289,43 @@ object ModMarketClient {
         val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return null
         if (uri.scheme != "https") return null
         val host = uri.host ?: return null
-        val known = (ORIGIN_CANDIDATES + discoveredOrigins).firstOrNull {
+        val known = (DIRECT_SOURCE_BASES + discoveredOrigins).firstOrNull {
             runCatching { Uri.parse(it).host == host }.getOrDefault(false)
         }
         return known?.trimEnd('/')
+    }
+
+    /** README 同样跑一遍多源竞速；任何一个先返回非空正文就直接用它，不再按列表慢慢等超时。 */
+    private fun fetchBestReadme(path: String): Pair<MarketSource, String>? {
+        val sources = allSources()
+        if (sources.isEmpty()) return null
+        val pool = Executors.newFixedThreadPool(sources.size) { task ->
+            Thread(task, "mod-market-readme-probe").apply { isDaemon = true }
+        }
+        val service = ExecutorCompletionService<Pair<MarketSource, String>?>(pool)
+        sources.forEach { source ->
+            service.submit(Callable {
+                val body = Http.get(source.url(path), timeoutMs = source.timeoutMs)
+                if (body.isNullOrBlank()) null else Pair(source, body)
+            })
+        }
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROBE_BUDGET_MS)
+        var remaining = sources.size
+        try {
+            while (remaining > 0) {
+                val left = deadline - System.nanoTime()
+                if (left <= 0) break
+                val future = runCatching { service.poll(left, TimeUnit.NANOSECONDS) }.getOrNull() ?: break
+                remaining -= 1
+                val answer = runCatching { future.get() }.getOrNull() ?: continue
+                preferredSource = answer.first
+                probeAt = System.currentTimeMillis()
+                return answer
+            }
+            return null
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     fun readme(context: Context, url: String): String {
@@ -177,26 +338,23 @@ object ModMarketClient {
         if (path == null || path.contains("..")) {
             return JSONObject().put("ok", false).put("error", "invalid-readme").toString()
         }
-        val file = File(context.filesDir, "mod-market/readme-" + (preferredOrigin + path).hashCode() + ".md")
+        val file = File(context.filesDir, "mod-market/readme-" + (ORIGIN + path).hashCode() + ".md")
         val cached = runCatching { if (file.exists()) file.readText() else "" }.getOrDefault("")
-        var body: String? = null
-        for (origin in allOrigins()) {
-            body = Http.get("$origin$path", timeoutMs = PROBE_TIMEOUT_MS)
-            if (!body.isNullOrBlank()) {
-                preferredOrigin = origin
-                break
-            }
-        }
-        val result = body ?: cached
-        if (result.isNotBlank() && result != cached) {
+        val winner = fetchBestReadme(path)
+        val body = winner?.second ?: cached
+        if (winner != null && body != cached) {
             runCatching {
                 file.parentFile?.mkdirs()
-                file.writeText(result)
+                file.writeText(body)
             }
         }
         return JSONObject().apply {
-            put("ok", result.isNotBlank())
-            put("body", result)
+            put("ok", body.isNotBlank())
+            put("body", body)
+            if (winner != null) {
+                put("source", winner.first.id)
+                put("origin", winner.first.origin)
+            }
         }.toString()
     }
 
@@ -213,8 +371,8 @@ object ModMarketClient {
         runCatching { onProgress?.invoke(json) }
     }
 
-    private fun downloadFrom(context: Context, origin: String, path: String, target: String, onProgress: ((JSONObject) -> Unit)?): JSONObject {
-        val safeUrl = origin + path
+    private fun downloadFrom(context: Context, source: MarketSource, path: String, target: String, onProgress: ((JSONObject) -> Unit)?): JSONObject {
+        val safeUrl = source.url(path)
         val temp = File(context.cacheDir, "market-" + System.nanoTime() + ".zip")
         var conn: HttpURLConnection? = null
         try {
@@ -231,7 +389,7 @@ object ModMarketClient {
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
             var received = 0L
             var lastReport = 0L
-            report(onProgress, "download", 0, total, origin)
+            report(onProgress, "download", 0, total, source.origin)
             conn.inputStream.use { input ->
                 temp.outputStream().use { output ->
                     val buffer = ByteArray(16 * 1024)
@@ -245,18 +403,18 @@ object ModMarketClient {
                         val now = System.currentTimeMillis()
                         if (now - lastReport >= 120) {
                             lastReport = now
-                            report(onProgress, "download", received, total, origin)
+                            report(onProgress, "download", received, total, source.origin)
                         }
                     }
                 }
             }
-            report(onProgress, "download", received, total.let { if (it > 0) it else received }, origin)
+            report(onProgress, "download", received, total.let { if (it > 0) it else received }, source.origin)
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             if (actual != target) {
                 temp.delete()
                 return JSONObject().put("ok", false).put("error", NativeTexts.shaFailed()).put("retry", true)
             }
-            report(onProgress, "install", received, total, origin)
+            report(onProgress, "install", received, total, source.origin)
             val result = ModStore.importZip(context, Uri.fromFile(temp))
             temp.delete()
             return result
@@ -278,13 +436,17 @@ object ModMarketClient {
             return JSONObject().put("ok", false).put("error", NativeTexts.marketChecksumInvalid())
         }
         val absoluteOrigin = originForAbsolute(url)
-        val origins = if (absoluteOrigin != null) listOf(absoluteOrigin) + allOrigins().filter { it != absoluteOrigin } else allOrigins()
+        val all = allSources()
+        val sources = if (absoluteOrigin != null) {
+            // 绝对地址明确属于某个直连源时先试它；同身份的其余源保持上次胜出优先。
+            all.sortedBy { if (it.origin == absoluteOrigin) 0 else 1 }
+        } else all
         var lastError = NativeTexts.downloadFailed()
-        for (origin in origins) {
-            val result = downloadFrom(context, origin, path, target, onProgress)
+        for (source in sources) {
+            val result = downloadFrom(context, source, path, target, onProgress)
             if (result.optBoolean("ok")) {
-                preferredOrigin = origin
-                report(onProgress, "done", origin = origin)
+                preferredSource = source
+                report(onProgress, "done", origin = source.origin)
                 return result
             }
             lastError = result.optString("error", lastError)
