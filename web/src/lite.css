@@ -298,6 +298,14 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
     height: var(--lite-viewport-height, 100vh) !important;
 }
 
+/* 壁纸触摸模式（主界面同款底部胶囊）：把进度条的滑块圆点显示出来。
+   ProgressBar 的 [data-folium-part="progress.thumb"] 默认 opacity-0（等模组样式才亮），
+   填充条 / 圆点用的是 --folium-progress-fill → var(--text-primary)，主题变量由
+   LiteOverlayApp 的 .lite-wallpaper-stage wrapper 提供；没有它时填充和圆点一起消失、只剩时间。 */
+.lite-wallpaper-stage [data-folium-part="progress.thumb"] {
+    opacity: 1;
+}
+
 .lite-panel {
     --st-t1: var(--text-primary);
     --st-t2: color-mix(in srgb, var(--text-primary) 62%, transparent);

@@ -7,6 +7,7 @@ import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore'
 import { useVisualizerAssetStore } from '@/stores/useVisualizerAssetStore';
 import { useVisualizerTunings } from '@/components/visualizer/useVisualizerTunings';
 import { useVisualizerBackgroundConfig } from '@/components/visualizer/useVisualizerBackgroundConfig';
+import type { VisualizerBackgroundConfig } from '@/components/visualizer/backgrounds/definition';
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
 import { useSleepTimerStore } from '@/stores/useSleepTimerStore';
 import { usePlayerBottomBarLayoutStore } from '@/stores/usePlayerBottomBarLayoutStore';
@@ -41,11 +42,16 @@ type Props = {
      * 单击屏幕任意空白处 = 收起 / 唤回控制条（不做双击暂停、不做滑动切歌、不进入 HUD）。
      */
     wallpaperTouch?: boolean;
+    /**
+     * 壁纸独立背景（只由 LiteOverlayApp 在壁纸模式传进来）：替代全局的 useVisualizerBackgroundConfig()，
+     * 不写全局 store；场景 / 歌词照常画在这张图片或视频上面。
+     */
+    backgroundOverride?: VisualizerBackgroundConfig;
 };
 
 const NO_LINES: Line[] = [];
 
-export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch = false }: Props) {
+export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch = false, backgroundOverride }: Props) {
     const [panelOpen, setPanelOpen] = useState(false);
     const [subtitleOpen, setSubtitleOpen] = useState(false);
     const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
@@ -66,7 +72,9 @@ export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);
     const cappellaCustomEmojiImages = useVisualizerAssetStore(state => state.cappellaCustomEmojiImages);
     const visualizerTunings = useVisualizerTunings();
-    const background = useVisualizerBackgroundConfig();
+    const storedBackground = useVisualizerBackgroundConfig();
+    // 壁纸独立背景：只替换这个组件拿到的配置，全局 store 里的背景设置保持不动。
+    const background = backgroundOverride ?? storedBackground;
     const mods = useLiteModRegistrations();
     useLiteModRegistry(mods);
     const modVisualizer = mods.find(item => item.kind === 'visualizer' && item.mode === mode);

@@ -121,6 +121,7 @@ class LocalAssetServer private constructor(private val context: Context) {
         val roots = listOf(
             "/user/" to CappellaStore.root(context),
             "/video/" to VideoStore.root(context),
+            "/wallpaper-bg/" to com.folialite.WallpaperBackgroundStore.root(context),
             "/font/" to FontStore.root(context),
             "/spectrum/" to SpectrumStore.root(context),
             "/mods/" to ModStore.root(context),

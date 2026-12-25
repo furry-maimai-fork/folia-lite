@@ -179,6 +179,24 @@ object Prefs {
         get() = sp.getInt("wallpaper_bar_height_dp", 96).coerceIn(32, 300)
         set(value) = sp.edit().putInt("wallpaper_bar_height_dp", value.coerceIn(32, 300)).apply()
 
+    /**
+     * 壁纸独立背景：打开后壁纸层不再用全局的「可视化背景」设置，只画下面的图片 / 视频；
+     * 它也在没有歌词时继续显示（不会因为全局背景是模组 / 视频而整块消失）。
+     */
+    var wallpaperBackgroundEnabled: Boolean
+        get() = sp.getBoolean("wallpaper_bg_enabled", false)
+        set(value) = sp.edit().putBoolean("wallpaper_bg_enabled", value).apply()
+
+    /** 独立壁纸背景的类型："image" 或 "video"。 */
+    var wallpaperBackgroundKind: String
+        get() = if (sp.getString("wallpaper_bg_kind", "image") == "video") "video" else "image"
+        set(value) = sp.edit().putString("wallpaper_bg_kind", if (value == "video") "video" else "image").apply()
+
+    /** 独立壁纸背景当前文件的文件名（在 filesDir/wallpaper-bg/ 下）；空 = 还没上传。 */
+    var wallpaperBackgroundFile: String
+        get() = sp.getString("wallpaper_bg_file", "") ?: ""
+        set(value) = sp.edit().putString("wallpaper_bg_file", value).apply()
+
 
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean

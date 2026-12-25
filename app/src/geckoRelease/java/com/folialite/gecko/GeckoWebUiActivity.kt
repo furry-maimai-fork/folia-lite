@@ -50,6 +50,8 @@ class GeckoWebUiActivity : AppCompatActivity() {
     private var pendingFontCallback: String? = null
     private var pendingAppIconCallback: String? = null
     private var pendingVideoCallback: String? = null
+    private var pendingWallpaperBgCallback: String? = null
+    private var pendingWallpaperBgKind: String = "image"
     private var pendingModCallback: String? = null
     private var pendingCappellaCallback: String? = null
     private var pendingCappellaKind: String? = null
@@ -102,6 +104,18 @@ class GeckoWebUiActivity : AppCompatActivity() {
         }.start()
     }
 
+    private val wallpaperBackgroundPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingWallpaperBgCallback
+        val kind = pendingWallpaperBgKind
+        pendingWallpaperBgCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        val json = if (uri == null) {
+            JSONObject().put("ok", false).put("error", "未选择文件").toString()
+        } else {
+            com.folialite.WallpaperBackgroundStore.importUri(this, uri, kind).toString()
+        }
+        storeCallback(callbackId, json)
+    }
     private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callbackId = pendingVideoCallback
         pendingVideoCallback = null
@@ -334,6 +348,18 @@ class GeckoWebUiActivity : AppCompatActivity() {
                 callbackId,
                 JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenImagePicker()).toString(),
             )
+        }
+    }
+
+    /** 壁纸独立背景：选择图片 / 视频（只给壁纸层用，不写全局背景设置）。 */
+    fun pickWallpaperBackground(kind: String, callbackId: String) {
+        if (pendingWallpaperBgCallback != null) return
+        pendingWallpaperBgCallback = callbackId
+        pendingWallpaperBgKind = if (kind == "video") "video" else "image"
+        val mime = if (pendingWallpaperBgKind == "video") "video/*" else "image/*"
+        runCatching { wallpaperBackgroundPicker.launch(mime) }.onFailure {
+            pendingWallpaperBgCallback = null
+            storeCallback(callbackId, JSONObject().put("ok", false).put("error", "打不开文件选择器").toString())
         }
     }
 

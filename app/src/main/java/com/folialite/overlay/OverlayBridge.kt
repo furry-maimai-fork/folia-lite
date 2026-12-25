@@ -158,6 +158,48 @@ class OverlayBridge(
     @JavascriptInterface
     fun settingsTimeline(): String = com.folialite.SettingsStore.timelineJson()
 
+    /**
+     * 壁纸里的设置面板（走 OverlayBridge，不是主界面的 NativeBridge）也能改壁纸层设置。
+     * 图片 / 视频的「上传」需要 Activity 的选文件器，只能在主界面设置里用；这里只做开关 / 类型 / 清除。
+     */
+    @JavascriptInterface
+    fun setWallpaperTouch(enabled: Boolean): Boolean {
+        Prefs.wallpaperTouchEnabled = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+        return true
+    }
+
+    @JavascriptInterface
+    fun setWallpaperBarHeight(heightDp: Int) {
+        Prefs.wallpaperBarHeightDp = heightDp
+    }
+
+    @JavascriptInterface
+    fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {
+        Prefs.wallpaperBackgroundEnabled = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+        return true
+    }
+
+    @JavascriptInterface
+    fun setWallpaperBackgroundKind(kind: String) {
+        val next = if (kind == "video") "video" else "image"
+        if (Prefs.wallpaperBackgroundKind != next) {
+            val current = com.folialite.WallpaperBackgroundStore.current(context)
+            if (current != null && !current.name.startsWith("$next-")) {
+                com.folialite.WallpaperBackgroundStore.clear(context)
+            }
+            Prefs.wallpaperBackgroundKind = next
+        }
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+    }
+
+    @JavascriptInterface
+    fun clearWallpaperBackground() {
+        com.folialite.WallpaperBackgroundStore.clear(context)
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+    }
+
     /** 悬浮窗自己要能读到频谱设置（主界面不在前台时由它本地分析文件/模拟/麦克风）。 */
     @JavascriptInterface
     fun getSpectrumSettings(): String = SpectrumStore.settingsJson(context)

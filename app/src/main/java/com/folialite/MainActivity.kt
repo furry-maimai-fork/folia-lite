@@ -99,6 +99,23 @@ class MainActivity : AppCompatActivity() {
                 "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json.toString())})",
         )
     }
+    private var pendingWallpaperBgCallback: String? = null
+    private var pendingWallpaperBgKind: String = "image"
+    private val wallpaperBackgroundPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callbackId = pendingWallpaperBgCallback
+        val kind = pendingWallpaperBgKind
+        pendingWallpaperBgCallback = null
+        if (callbackId == null) return@registerForActivityResult
+        val json = if (uri == null) {
+            JSONObject().put("ok", false).put("error", "未选择文件").toString()
+        } else {
+            WallpaperBackgroundStore.importUri(this, uri, kind).toString()
+        }
+        evaluateJs(
+            "window.__foliaWallpaperBackgroundPicked && window.__foliaWallpaperBackgroundPicked(" +
+                "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json)})",
+        )
+    }
     private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callbackId = pendingVideoCallback
         pendingVideoCallback = null
@@ -460,6 +477,24 @@ class MainActivity : AppCompatActivity() {
                 evaluateJs(
                     "window.__foliaVideoPicked && window.__foliaVideoPicked(" +
                         "${JSONObject.quote(callbackId)}, ${JSONObject.quote(JSONObject().put("ok", false).put("error", NativeTexts.cannotOpenVideoPicker()).toString())})",
+                )
+            }
+        }
+    }
+
+    /** 壁纸独立背景：选择图片 / 视频（只看壁纸层用，不写全局背景设置）。 */
+    fun pickWallpaperBackground(kind: String, callbackId: String) {
+        if (pendingWallpaperBgCallback != null) return
+        pendingWallpaperBgCallback = callbackId
+        pendingWallpaperBgKind = if (kind == "video") "video" else "image"
+        val mime = if (pendingWallpaperBgKind == "video") "video/*" else "image/*"
+        runOnUiThread {
+            runCatching { wallpaperBackgroundPicker.launch(mime) }.onFailure {
+                pendingWallpaperBgCallback = null
+                val json = JSONObject().put("ok", false).put("error", "打不开文件选择器").toString()
+                evaluateJs(
+                    "window.__foliaWallpaperBackgroundPicked && window.__foliaWallpaperBackgroundPicked(" +
+                        "${JSONObject.quote(callbackId)}, ${JSONObject.quote(json)})",
                 )
             }
         }

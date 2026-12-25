@@ -104,6 +104,13 @@ class FoliaWallpaperService : WallpaperService() {
                     "/spectrum/",
                     WebViewAssetLoader.InternalStoragePathHandler(this@FoliaWallpaperService, SpectrumStore.root(this@FoliaWallpaperService)),
                 )
+                .addPathHandler(
+                    "/wallpaper-bg/",
+                    WebViewAssetLoader.InternalStoragePathHandler(
+                        this@FoliaWallpaperService,
+                        com.folialite.WallpaperBackgroundStore.root(this@FoliaWallpaperService),
+                    ),
+                )
                 .addPathHandler("/mods/", ModAssetHandler(ModStore.root(this@FoliaWallpaperService)))
                 .build()
         }

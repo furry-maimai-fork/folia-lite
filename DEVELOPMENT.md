@@ -211,6 +211,24 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
   主界面那套双击暂停/滑动切歌/场景手势；`onGesturePointerDown/Up` 在 wallpaperTouch 时直接 return。
   `wallpaperBarHeight` 只在本页用 `usePlayerChromeSettingsStore.setState({ playerBottomBarOffset })` 覆盖
   主界面胶囊的底部抬高量（不写 localStorage）。切换动画走同一个 store / `OverlayBridge.storageSet` 广播。
+- **独立壁纸背景**：`Prefs.wallpaperBackgroundEnabled / Kind / File`；文件在 `filesDir/wallpaper-bg/`
+  （`WallpaperBackgroundStore`，一次只留一个，换类型会清掉不匹配的旧文件）。壁纸 WebView 的 assetLoader
+  加了 `/wallpaper-bg/` 路径处理器，Gecko 的 `LocalAssetServer` 也加了同一条路由。JS 侧的
+  `web/src/app/wallpaperBackground.tsx` 只在 `LiteOverlayApp` 里被 import，用
+  `appendVisualizerBackgroundEntry` 注册一个私有 mode `mod:wallpaper:own`：`LiteOverlayApp` 在
+  `wallpaperBackgroundEnabled && wallpaperBackgroundFile` 时把传给 SceneHost / VisualizerBackdropLayers 的
+  background 配置换成 `{...background, mode:'mod:wallpaper:own', wallpaperOwnAsset:{kind,url}}`（`useMemo`），
+  entry.render 读 `config.wallpaperOwnAsset` 画 `<img>` / `<video muted loop autoplay playsInline object-cover>`。
+  不写 `visualizerBackgroundMode` / 全局视频 store；主界面不 import 这个模块，所以全局背景选择器里看不到它。
+  触摸模式下通过新加的 `LitePlayerPage.backgroundOverride` prop 传进去。
+  无歌词分支也补了 `ModBackgroundHost`（以前只画 VisualizerBackdropLayers，模组背景会消失）——独立背景开着时
+  不渲染全局模组背景。
+- 底部胶囊在壁纸触摸模式下曾经只剩时间、进度条填充和圆点都不见：根因是触摸分支直接 return
+  `<LitePlayerPage>`，漏了原来那层带 `--text-primary` 等 CSS 变量的主题 wrapper；FloatingPlayerControls
+  的默认 primaryColor 是 `var(--text-primary)`，变量没定义 → `progress.fill` / `progress.thumb` 的
+  background 失效。现在用 div.lite-wallpaper-stage + themeStyle 包住 LitePlayerPage。另外
+  `progress.thumb` 上游默认 `opacity-0`（留给模组样式），`lite.css` 里对 `.lite-wallpaper-stage [data-folium-part="progress.thumb"]`
+  给了 `opacity: 1`，所以壁纸底部胶囊也显示进度圆点。
 - **没有歌词时只显示静态背景**：`LiteOverlayApp` 里 `!model.song || model.lines.length === 0` 时只渲染
   `VisualizerBackdropLayers`（staticMode / backgroundStaticMode / paused），不渲染歌词样式与控件。
   **不要**把壁纸休眠挂到 `MainActivity.onDestroy` / `onTaskRemoved`：用户划掉 Folia-Lite 自己的后台时

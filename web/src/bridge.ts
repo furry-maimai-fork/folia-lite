@@ -317,6 +317,11 @@ export type StateData = {
     wallpaperTouchEnabled?: boolean;
     /** 壁纸层播放条距底部的高度（dp），只作用于壁纸层。 */
     wallpaperBarHeight?: number;
+    /** 壁纸独立背景：只给壁纸层用的图片 / 视频，不跟全局的背景设置。 */
+    wallpaperBackgroundEnabled?: boolean;
+    wallpaperBackgroundKind?: 'image' | 'video' | string;
+    /** 已上传的壁纸背景文件名（空 = 还没上传）；路径是 /wallpaper-bg/<name>。 */
+    wallpaperBackgroundFile?: string;
     statusBarLyricsEnabled?: boolean;
     statusBarLyricsBackgroundOpacity?: number;
     statusBarLyricsWidth?: number;
@@ -481,6 +486,10 @@ type NativeBridge = {
     setWallpaperTouch?: (enabled: boolean) => boolean;
     /** 壁纸层播放条距底部的高度（dp），只影响壁纸层。 */
     setWallpaperBarHeight?: (heightDp: number) => void;
+    setWallpaperBackgroundEnabled?: (enabled: boolean) => boolean;
+    setWallpaperBackgroundKind?: (kind: string) => void;
+    clearWallpaperBackground?: () => void;
+    pickWallpaperBackground?: (kind: string, callbackId: string) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1715,6 +1724,79 @@ export function setWallpaperBarHeight(heightDp: number) {
     } catch (_) {
         // ignore
     }
+}
+
+/** 壁纸独立背景：开关、类型、上传 / 清除。只影响壁纸层，不写全局背景 store。 */
+export function setWallpaperBackgroundEnabled(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setWallpaperBackgroundEnabled?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+export function setWallpaperBackgroundKind(kind: 'image' | 'video') {
+    try {
+        bridge?.setWallpaperBackgroundKind?.(kind);
+    } catch (_) {
+        // ignore
+    }
+}
+
+export function clearWallpaperBackground() {
+    try {
+        bridge?.clearWallpaperBackground?.();
+    } catch (_) {
+        // ignore
+    }
+}
+
+export type NativeWallpaperBackgroundAsset = {
+    ok?: boolean;
+    name?: string;
+    kind?: string;
+    size?: number;
+    error?: string;
+};
+
+let wallpaperBgCallback: ((asset: NativeWallpaperBackgroundAsset) => void) | null = null;
+let wallpaperBgCallbackId = '';
+let wallpaperBgHookInstalled = false;
+
+export function pickWallpaperBackground(kind: 'image' | 'video'): Promise<NativeWallpaperBackgroundAsset> {
+    return new Promise((resolve, reject) => {
+        if (!bridge?.pickWallpaperBackground) {
+            reject(new Error('当前环境不支持选择壁纸背景'));
+            return;
+        }
+        if (!wallpaperBgHookInstalled) {
+            wallpaperBgHookInstalled = true;
+            (window as unknown as {
+                __foliaWallpaperBackgroundPicked?: (id: string, raw: string) => void;
+            }).__foliaWallpaperBackgroundPicked = (id, raw) => {
+                if (id !== wallpaperBgCallbackId || !wallpaperBgCallback) return;
+                const callback = wallpaperBgCallback;
+                wallpaperBgCallback = null;
+                wallpaperBgCallbackId = '';
+                try {
+                    callback(JSON.parse(raw) as NativeWallpaperBackgroundAsset);
+                } catch {
+                    callback({ ok: false, error: '返回格式错误' });
+                }
+            };
+        }
+        wallpaperBgCallbackId = `lite-wallpaper-bg-${Date.now()}`;
+        wallpaperBgCallback = asset => {
+            if (asset.ok && asset.name) resolve(asset);
+            else reject(new Error(asset.error || '未选择文件'));
+        };
+        bridge.pickWallpaperBackground(kind, wallpaperBgCallbackId);
+        pollNativeCallback(wallpaperBgCallbackId, '__foliaWallpaperBackgroundPicked');
+    });
+}
+
+export function wallpaperBackgroundAssetUrl(name: string): string {
+    return `${window.location.origin}/wallpaper-bg/${encodeURIComponent(name)}`;
 }
 
 /** 状态栏歌词总开关；返回 false 表示还缺悬浮窗权限。 */

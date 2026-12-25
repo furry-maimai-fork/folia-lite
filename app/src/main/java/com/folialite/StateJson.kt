@@ -181,6 +181,10 @@ object StateJson {
             put("wallpaperRunning", com.folialite.wallpaper.FoliaWallpaperService.running)
             put("wallpaperTouchEnabled", Prefs.wallpaperTouchEnabled)
             put("wallpaperBarHeight", Prefs.wallpaperBarHeightDp)
+            // 壁纸独立背景（只作用于壁纸层，和全局的 visualizerBackgroundMode / 视频背景互不影响）。
+            put("wallpaperBackgroundEnabled", Prefs.wallpaperBackgroundEnabled)
+            put("wallpaperBackgroundKind", Prefs.wallpaperBackgroundKind)
+            put("wallpaperBackgroundFile", WallpaperBackgroundStore.stateName(context))
             put("statusBarLyricsEnabled", Prefs.statusBarLyricsEnabled)
             put("statusBarLyricsBackgroundOpacity", Prefs.statusBarLyricsBackgroundOpacity)
             put("statusBarLyricsWidth", Prefs.statusBarLyricsWidth)

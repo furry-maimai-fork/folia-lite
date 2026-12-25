@@ -207,6 +207,32 @@ class GeckoNativeBridge(private val context: Context) {
                     Prefs.wallpaperBarHeightDp = args.optInt(0, 96)
                     ""
                 }
+                "setWallpaperBackgroundEnabled" -> {
+                    Prefs.wallpaperBackgroundEnabled = args.optBoolean(0)
+                    com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+                    "__FOLIA_TRUE__"
+                }
+                "setWallpaperBackgroundKind" -> {
+                    val next = if (args.optString(0) == "video") "video" else "image"
+                    if (Prefs.wallpaperBackgroundKind != next) {
+                        val current = com.folialite.WallpaperBackgroundStore.current(context)
+                        if (current != null && !current.name.startsWith("$next-")) {
+                            com.folialite.WallpaperBackgroundStore.clear(context)
+                        }
+                        Prefs.wallpaperBackgroundKind = next
+                    }
+                    com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+                    ""
+                }
+                "clearWallpaperBackground" -> {
+                    com.folialite.WallpaperBackgroundStore.clear(context)
+                    com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+                    ""
+                }
+                "pickWallpaperBackground" -> {
+                    (context as? GeckoWebUiActivity)?.pickWallpaperBackground(args.optString(0), args.optString(1))
+                    ""
+                }
                 "setStatusBarLyricsEnabled" -> {
                     val enabled = args.optBoolean(0)
                     if (enabled && !Settings.canDrawOverlays(context)) {

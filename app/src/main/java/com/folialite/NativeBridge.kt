@@ -926,6 +926,39 @@ class NativeBridge(private val activity: MainActivity) {
         Prefs.wallpaperBarHeightDp = heightDp
     }
 
+    /** 壁纸独立背景开 / 关：打开后壁纸只用自己上传的图片或视频，不再跟全局背景设置。 */
+    @JavascriptInterface
+    fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {
+        Prefs.wallpaperBackgroundEnabled = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+        return true
+    }
+
+    /** 壁纸独立背景的类型（"image" / "video"）；换类型时把不匹配的旧文件清掉，等用户重新上传。 */
+    @JavascriptInterface
+    fun setWallpaperBackgroundKind(kind: String) {
+        val next = if (kind == "video") "video" else "image"
+        if (Prefs.wallpaperBackgroundKind != next) {
+            val current = WallpaperBackgroundStore.current(activity)
+            if (current != null && !current.name.startsWith("$next-")) {
+                WallpaperBackgroundStore.clear(activity)
+            }
+            Prefs.wallpaperBackgroundKind = next
+        }
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    @JavascriptInterface
+    fun clearWallpaperBackground() {
+        WallpaperBackgroundStore.clear(activity)
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    @JavascriptInterface
+    fun pickWallpaperBackground(kind: String, callbackId: String) {
+        activity.pickWallpaperBackground(kind, callbackId)
+    }
+
     /** 状态栏歌词开关。悬浮窗权限还没给时打开授权页，并把开关留在旧状态。 */
     @JavascriptInterface
     fun setStatusBarLyricsEnabled(enabled: Boolean): Boolean {
