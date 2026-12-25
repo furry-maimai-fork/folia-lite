@@ -36,11 +36,16 @@ import { lt } from '../i18n/liteT';
 type Props = {
     model: LiteModel;
     lockMode?: boolean;
+    /**
+     * 壁纸触摸支持（壁纸层专用）：只留底部控制条 + 面板，不要右上角 HUD 投影按钮 / 睡眠标签等；
+     * 单击屏幕任意空白处 = 收起 / 唤回控制条（不做双击暂停、不做滑动切歌、不进入 HUD）。
+     */
+    wallpaperTouch?: boolean;
 };
 
 const NO_LINES: Line[] = [];
 
-export default function LitePlayerPage({ model, lockMode = false }: Props) {
+export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch = false }: Props) {
     const [panelOpen, setPanelOpen] = useState(false);
     const [subtitleOpen, setSubtitleOpen] = useState(false);
     const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
@@ -178,6 +183,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
     // still gets its drag/click events, but tapping blank space can still
     // hide/show the player chrome. Machi's drag is its camera angle — never a song swipe.
     useEffect(() => {
+        if (wallpaperTouch) return undefined;
         if (mode !== 'monet' && mode !== 'diorama' && mode !== 'machi') return undefined;
         let tapStart: { id: number; x: number; y: number; time: number } | null = null;
         let touchStart: { x: number; y: number; time: number } | null = null;
@@ -280,7 +286,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
             window.removeEventListener('touchstart', onTouchStart, true);
             window.removeEventListener('touchend', onTouchEnd, true);
         };
-    }, [mode, hudActive, model.state.gestureSwipeSwitch, model.state.gestureDoubleTapPause]);
+    }, [mode, hudActive, model.state.gestureSwipeSwitch, model.state.gestureDoubleTapPause, wallpaperTouch]);
 
     const gestureRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
     const tapTimerRef = useRef<number | null>(null);
@@ -307,7 +313,49 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
         ));
     };
 
+    /*
+     * 壁纸触摸支持：只吃「点一下」。原生把壁纸上的点击转成 DOM pointerdown/up 后：
+     * - 落在按钮 / 面板 / 胶囊等交互控件上 → 交给它们自己处理；
+     * - 落在空白处 → 单击立即收起 / 唤回整套控制条（和主界面点空白一样，但不等双击判定）。
+     * 不走 onGesturePointerUp 的滑动切歌 / 双击暂停；原生那头也已经过滤掉滑动和长按。
+     */
+    useEffect(() => {
+        if (!wallpaperTouch) return undefined;
+        const interactive = 'button,a,input,select,textarea,label,[contenteditable="true"],[role="button"],'
+            + '[data-gesture-ignore],[data-ponder="player-bar"],[data-compact-capsule],[data-capsule-action],'
+            + '.lite-panel,.lite-panel-sheet';
+        let start: { id: number; x: number; y: number; time: number } | null = null;
+        const onDown = (event: PointerEvent) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (target && target.closest(interactive)) {
+                start = null;
+                return;
+            }
+            start = { id: event.pointerId, x: event.clientX, y: event.clientY, time: Date.now() };
+        };
+        const onUp = (event: PointerEvent) => {
+            const down = start;
+            start = null;
+            if (!down || down.id !== event.pointerId) return;
+            if (Math.abs(event.clientX - down.x) > 16 || Math.abs(event.clientY - down.y) > 16) return;
+            if (Date.now() - down.time > 450) return;
+            handleSurfaceClick();
+        };
+        const onCancel = () => {
+            start = null;
+        };
+        window.addEventListener('pointerdown', onDown, true);
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onCancel, true);
+        return () => {
+            window.removeEventListener('pointerdown', onDown, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onCancel, true);
+        };
+    }, [wallpaperTouch]);
+
     const onGesturePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (wallpaperTouch) return;
         if (hudActive || event.pointerType === 'mouse' && event.button !== 0) return;
         if (gestureBlocked(event.target)) {
             gestureRef.current = null;
@@ -327,6 +375,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
     };
 
     const onGesturePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (wallpaperTouch) return;
         const start = gestureRef.current;
         gestureRef.current = null;
         if (!start || start.id !== event.pointerId || hudActive) return;
@@ -433,7 +482,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
                 </PlayerBottomBarLayoutContext.Provider>
             </div>
 
-            {!hudActive && (
+            {!wallpaperTouch && !hudActive && (
                 <button
                     type="button"
                     aria-label={lt("auto.8c1fc13d56", "HUD 投影")}
@@ -453,7 +502,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
                     <FloatingPlayerControls {...floating} />
                 </div>
             )}
-            {!hudActive && sleepLabel && (
+            {!wallpaperTouch && !hudActive && sleepLabel && (
                 <div
                     className="lite-chrome-item pointer-events-none absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md"
                     style={{
@@ -467,7 +516,7 @@ export default function LitePlayerPage({ model, lockMode = false }: Props) {
             )}
             {!hudActive && (
                 <>
-                    <LiteLyricFilterQuickAction />
+                    {!wallpaperTouch && <LiteLyricFilterQuickAction />}
                     <LitePanel
                         model={model}
                         isOpen={panelOpen}

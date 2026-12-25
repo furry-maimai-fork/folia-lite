@@ -411,7 +411,7 @@ export default function LiteOverlayApp() {
      * 触摸由原生过滤成「点击」后经 __foliaWallpaperTap 回传。
      */
     if (WALLPAPER_MODE && model.state.wallpaperTouchEnabled) {
-        return <LitePlayerPage model={model} />;
+        return <LitePlayerPage model={model} wallpaperTouch />;
     }
 
     return (

@@ -1,5 +1,6 @@
 package com.folialite.wallpaper
 
+import android.app.KeyguardManager
 import android.app.Presentation
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -7,12 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.wallpaper.WallpaperService
 import android.util.Log
 import android.view.Gravity
@@ -39,6 +43,7 @@ import com.folialite.ThemePush
 import com.folialite.VideoStore
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
+import com.folialite.overlay.ForegroundApps
 import com.folialite.overlay.OverlayBridge
 import org.json.JSONObject
 
@@ -73,6 +78,12 @@ class FoliaWallpaperService : WallpaperService() {
         private var touchDownX = 0f
         private var touchDownY = 0f
         private val touchSlop by lazy { 24f * resources.displayMetrics.density }
+
+        // 触摸代理窗（SYSTEM_ALERT_WINDOW 全屏透明层）：很多国产桌面根本不把触摸转给壁纸引擎，
+        // 所以有「悬浮窗 + 使用情况访问」权限时改由桌面上的透明 overlay 收触摸，再回传页面。
+        private var touchProxy: View? = null
+        private var touchProxyRetryAt = 0L
+        private var engineTouchEnabled: Boolean? = null
 
         private val assetLoader by lazy {
             WebViewAssetLoader.Builder()
@@ -136,9 +147,11 @@ class FoliaWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            // 只有「触摸支持」打开时才向系统要桌面上的触摸事件，否则桌面手势完全不受影响。
-            setTouchEventsEnabled(Prefs.wallpaperTouchEnabled)
+            // 只有「触摸支持」打开时才向系统要触摸事件。有悬浮窗 + 使用情况权限时用透明代理窗，
+            // 没有权限时退回 WallpaperService.Engine.onTouchEvent（能不能收到看桌面）。
             instance = this
+            applyTouchStrategy()
+            handler.postDelayed(touchProxyTick, 600L)
             LyricRepo.addListener(lyricListener)
             MediaRepo.addListener(mediaListener)
             ContextCompat.registerReceiver(
@@ -194,17 +207,24 @@ class FoliaWallpaperService : WallpaperService() {
          * pointerdown/up + click，跟真实点击走同一条 React 事件链。
          */
         override fun onTouchEvent(event: MotionEvent) {
+            // 代理窗可用时引擎这路已被关掉，避免和代理窗重复收到同一笔点击（否则会点两次）。
+            if (!Prefs.wallpaperTouchEnabled) return
+            handleTapTracking(event, event.x, event.y)
+        }
+
+        /** 点击过滤器，给壁纸引擎 / 透明代理窗两路输入用；(x, y) 是壁纸表面像素坐标。 */
+        private fun handleTapTracking(event: MotionEvent, x: Float, y: Float) {
             if (!Prefs.wallpaperTouchEnabled) return
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchCancelled = false
-                    touchDownX = event.x
-                    touchDownY = event.y
+                    touchDownX = x
+                    touchDownY = y
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (touchCancelled) return
-                    val moved = kotlin.math.abs(event.x - touchDownX) > touchSlop ||
-                        kotlin.math.abs(event.y - touchDownY) > touchSlop
+                    val moved = kotlin.math.abs(x - touchDownX) > touchSlop ||
+                        kotlin.math.abs(y - touchDownY) > touchSlop
                     if (moved || event.pointerCount > 1 ||
                         SystemClock.uptimeMillis() - event.downTime > 600L
                     ) {
@@ -215,15 +235,116 @@ class FoliaWallpaperService : WallpaperService() {
                     touchCancelled = true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val moved = kotlin.math.abs(event.x - touchDownX) > touchSlop ||
-                        kotlin.math.abs(event.y - touchDownY) > touchSlop
+                    val moved = kotlin.math.abs(x - touchDownX) > touchSlop ||
+                        kotlin.math.abs(y - touchDownY) > touchSlop
                     val tooLong = event.eventTime - event.downTime > 600L
-                    if (!touchCancelled && !moved && !tooLong) dispatchTap(event.x, event.y)
+                    if (!touchCancelled && !moved && !tooLong) dispatchTap(x, y)
                     touchCancelled = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     touchCancelled = false
                 }
+            }
+        }
+
+        /** 有没有条件走透明代理窗：需要「显示在其他应用上层」+「使用情况访问」（判断桌面是否在前台）。 */
+        private fun proxyCapable(): Boolean = runCatching {
+            Settings.canDrawOverlays(this@FoliaWallpaperService) &&
+                ForegroundApps.hasUsageAccess(this@FoliaWallpaperService)
+        }.getOrDefault(false)
+
+        /**
+         * 决定触摸走哪一路：代理窗可用 → 引擎这路关掉（只吃代理窗的一次点击）；
+         * 没这两个权限 → 退回 Engine.onTouchEvent（有些桌面会转发，有些不转发）。
+         */
+        private fun applyTouchStrategy() {
+            val want = Prefs.wallpaperTouchEnabled && !proxyCapable()
+            if (engineTouchEnabled == want) return
+            engineTouchEnabled = want
+            runCatching { setTouchEventsEnabled(want) }.onFailure { Log.w(TAG, "setTouchEventsEnabled failed", it) }
+        }
+
+        private val touchProxyTick = object : Runnable {
+            override fun run() {
+                if (destroyed) return
+                runCatching {
+                    applyTouchStrategy()
+                    syncTouchProxy()
+                }.onFailure { Log.w(TAG, "touch proxy tick failed", it) }
+                handler.postDelayed(this, 450L)
+            }
+        }
+
+        /**
+         * 只有「触摸支持开 + 壁纸显示开 + 当前是本应用的动态壁纸 + 亮屏解锁 + 桌面在前台」
+         * 才挂透明触摸代理窗；切到别的 App / 锁屏 / 进后台立刻摘掉，不会挡住别的界面。
+         */
+        private fun syncTouchProxy() {
+            val svc = this@FoliaWallpaperService
+            if (!Prefs.wallpaperTouchEnabled || !Prefs.wallpaperDisplayEnabled || !proxyCapable() ||
+                !running || web == null || !surfaceReady
+            ) {
+                hideTouchProxy()
+                return
+            }
+            val interactive = svc.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+            val locked = svc.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+            val pkg = ForegroundApps.currentPackage(svc)
+            val onHome = pkg != null && pkg != svc.packageName && ForegroundApps.isLauncher(svc, pkg)
+            val show = interactive && !locked && onHome && isActiveWallpaper(svc)
+            if (!show) {
+                hideTouchProxy()
+                return
+            }
+            if (touchProxy != null) return
+            if (SystemClock.uptimeMillis() < touchProxyRetryAt) return
+            val wm = svc.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                    WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                title = "folia-wallpaper-touch"
+            }
+            val view = TouchProxyView(svc)
+            try {
+                wm.addView(view, params)
+                touchProxy = view
+                Log.i(TAG, "touch proxy attached on launcher=$pkg")
+            } catch (error: Throwable) {
+                touchProxyRetryAt = SystemClock.uptimeMillis() + 5000L
+                Log.w(TAG, "add touch proxy failed", error)
+            }
+        }
+
+        private fun hideTouchProxy() {
+            val view = touchProxy ?: return
+            touchProxy = null
+            runCatching {
+                (this@FoliaWallpaperService.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(view)
+            }.onFailure { Log.w(TAG, "remove touch proxy failed", it) }
+            Log.i(TAG, "touch proxy detached")
+        }
+
+        /** 全屏透明触摸层：坐标按代理窗实际尺寸缩放到壁纸表面，再走同一个点击过滤器。 */
+        private inner class TouchProxyView(context: Context) : View(context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val w = width.coerceAtLeast(1)
+                val h = height.coerceAtLeast(1)
+                if (surfaceW <= 0 || surfaceH <= 0) return true
+                val sx = event.x * surfaceW / w
+                val sy = event.y * surfaceH / h
+                handleTapTracking(event, sx, sy)
+                return true
             }
         }
 
@@ -318,6 +439,8 @@ class FoliaWallpaperService : WallpaperService() {
             runCatching { this@FoliaWallpaperService.unregisterReceiver(themeReceiver) }
             runCatching { this@FoliaWallpaperService.unregisterReceiver(assetReceiver) }
             if (instance === this) instance = null
+            handler.removeCallbacks(touchProxyTick)
+            hideTouchProxy()
             stopRendering()
             super.onDestroy()
         }
@@ -483,8 +606,9 @@ class FoliaWallpaperService : WallpaperService() {
         fun syncWithPrefs() {
             handler.post {
                 if (destroyed) return@post
-                setTouchEventsEnabled(Prefs.wallpaperTouchEnabled)
+                applyTouchStrategy()
                 if (!surfaceReady) return@post
+                syncTouchProxy()
                 if (!Prefs.wallpaperDisplayEnabled) {
                     if (display != null) {
                         stopRendering()

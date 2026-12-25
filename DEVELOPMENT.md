@@ -191,13 +191,24 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
 - 开关关闭时不要 destroy Engine，只需释放 WebView / 虚拟屏并 `lockCanvas` 画纯深色底（要等
   `VirtualDisplay.release()` 异步断开 BufferQueue 之后再画，否则会 already connected）。
 - 不要对挂着 Presentation 的 WebView 调 `onPause()`：页面会变 hidden、rAF 停摆、canvas 尺寸变 0。
-- 触摸支持（`wallpaper_touch_enabled`）：只有打开时才 `setTouchEventsEnabled(true)`。虚拟屏没有输入设备，
-  `Engine.onTouchEvent` 收到的桌面触摸只滤成「点击」（位移超过 24dp、按住超过 600ms、第二根手指都作废）。
+- 触摸支持（`wallpaper_touch_enabled`）：只有打开时才 `setTouchEventsEnabled(true)`（没走代理窗时）。
+  虚拟屏没有输入设备；很多国产桌面根本不把触摸转给壁纸引擎，所以优先用**全屏透明触摸代理窗**：
+  `FoliaWallpaperService` 自己的 450ms tick（`syncTouchProxy`）在「触摸支持 + 壁纸显示 + 有悬浮窗
+  (`SYSTEM_ALERT_WINDOW`) + 有使用情况访问权限 + 当前已是本应用动态壁纸 + 亮屏解锁 + 桌面在前台
+  (`ForegroundApps.currentPackage/isLauncher`)」时，用 `WindowManager.addView(TYPE_APPLICATION_OVERLAY,
+  FLAG_NOT_FOCUSABLE, 透明)` 挂一个 `TouchProxyView`；条件不满足立刻 removeView。代理窗收触摸后把坐标
+  按 view/surface 尺寸缩放后走同一个 `handleTapTracking` 过滤器；有代理窗时 `setTouchEventsEnabled(false)`
+  避免同一笔点击收两次。没有两个权限时退回 `Engine.onTouchEvent`（有些桌面转发，有些不转发）。
+  设置页在触摸支持下方会对缺少的「显示在其他应用上层」/「使用情况访问」分别给「去授权」。
+- 点击过滤器：位移超过 24dp、按住超过 600ms、第二根手指都作废；只有原地抬手才 dispatchTap。
   点击不要 `webView.dispatchTouchEvent`（虚拟屏里的 WebView 对合成 MotionEvent 命中不稳定），而是把表面
   坐标换算成 CSS 坐标，evaluateJs 调页面 `window.__foliaWallpaperTap(x, y)`：`elementFromPoint` 命中后派
   pointerdown/up + mousedown/up + click；range 输入按点击横坐标算值写回。强制横屏时 WebView 顺时针转了
   90°，逆变换是 `localX = surfaceY, localY = surfaceW - surfaceX`，再除 density。
-- 触摸支持打开时壁纸页（`LiteOverlayApp`）直接渲染主界面同款的 `LitePlayerPage`（不是另写一条控件条）。
+- 触摸支持打开时壁纸页（`LiteOverlayApp`）渲染主界面同款的 `LitePlayerPage`，传 `wallpaperTouch`：
+  隐藏右上角 HUD 投影按钮、睡眠标签、歌词过滤快捷按钮，只留底部控制条 + 面板；窗口级 pointerdown/up
+  监听在空白处单点切换内部 `uiHidden`（`handleSurfaceClick`，和主界面点空白一样收起/唤回），不注册
+  主界面那套双击暂停/滑动切歌/场景手势；`onGesturePointerDown/Up` 在 wallpaperTouch 时直接 return。
   `wallpaperBarHeight` 只在本页用 `usePlayerChromeSettingsStore.setState({ playerBottomBarOffset })` 覆盖
   主界面胶囊的底部抬高量（不写 localStorage）。切换动画走同一个 store / `OverlayBridge.storageSet` 广播。
 - **没有歌词时只显示静态背景**：`LiteOverlayApp` 里 `!model.song || model.lines.length === 0` 时只渲染
