@@ -2761,30 +2761,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 onChange={value => applyWallpaperTouch(value)}
                             />
                         </PanelRow>
-                        {wallpaperTouch && !model.state.overlayPermission && (
-                            <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">
-                                <span>{lt('settings.wallpaperTouchNeedsOverlay', '还需要「显示在其他应用上层」权限：桌面上的透明触摸层靠它接收点击')}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => openPermission('overlay')}
-                                    className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
-                                >
-                                    {lt('auto.762ec4b3a1', '去授权')}
-                                </button>
-                            </div>
-                        )}
-                        {wallpaperTouch && model.state.overlayPermission && !model.state.overlayUsageAccess && (
-                            <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">
-                                <span>{lt('settings.wallpaperTouchNeedsUsage', '还需要「使用情况访问」权限：用来判断什么时候该显示透明触摸层')}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => openPermission('usage')}
-                                    className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
-                                >
-                                    {lt('auto.762ec4b3a1', '去授权')}
-                                </button>
-                            </div>
-                        )}
                         {wallpaperTouch && (
                             <PanelRow
                                 label={lt('settings.wallpaperBarHeight', '播放条高度')}

@@ -191,15 +191,18 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
 - 开关关闭时不要 destroy Engine，只需释放 WebView / 虚拟屏并 `lockCanvas` 画纯深色底（要等
   `VirtualDisplay.release()` 异步断开 BufferQueue 之后再画，否则会 already connected）。
 - 不要对挂着 Presentation 的 WebView 调 `onPause()`：页面会变 hidden、rAF 停摆、canvas 尺寸变 0。
-- 触摸支持（`wallpaper_touch_enabled`）：只有打开时才 `setTouchEventsEnabled(true)`（没走代理窗时）。
-  虚拟屏没有输入设备；很多国产桌面根本不把触摸转给壁纸引擎，所以优先用**全屏透明触摸代理窗**：
-  `FoliaWallpaperService` 自己的 450ms tick（`syncTouchProxy`）在「触摸支持 + 壁纸显示 + 有悬浮窗
-  (`SYSTEM_ALERT_WINDOW`) + 有使用情况访问权限 + 当前已是本应用动态壁纸 + 亮屏解锁 + 桌面在前台
-  (`ForegroundApps.currentPackage/isLauncher`)」时，用 `WindowManager.addView(TYPE_APPLICATION_OVERLAY,
-  FLAG_NOT_FOCUSABLE, 透明)` 挂一个 `TouchProxyView`；条件不满足立刻 removeView。代理窗收触摸后把坐标
-  按 view/surface 尺寸缩放后走同一个 `handleTapTracking` 过滤器；有代理窗时 `setTouchEventsEnabled(false)`
-  避免同一笔点击收两次。没有两个权限时退回 `Engine.onTouchEvent`（有些桌面转发，有些不转发）。
-  设置页在触摸支持下方会对缺少的「显示在其他应用上层」/「使用情况访问」分别给「去授权」。
+- 触摸支持（`wallpaper_touch_enabled`）：**当前 `TOUCH_PROXY_ENABLED = false`，透明代理窗关闭**，
+  触摸只走壁纸自带 API：打开触摸支持时 `setTouchEventsEnabled(true)` → `Engine.onTouchEvent` 收桌面
+  转发到壁纸窗口的触摸。`onTouchEvent` / `handleTapTracking` / `dispatchTap` 都打了 `FoliaWallpaper`
+  tag 的 Log.d（action、坐标、moved/tooLong/cancelled、css 坐标），`adb logcat -s FoliaWallpaper` 可看
+  到底有没有收到事件；设置页不再因为触摸支持显示悬浮窗/使用情况访问的授权提示。
+  代理窗那套代码（`proxyCapable()` / `syncTouchProxy()` / `touchProxyTick` / `TouchProxyView` /
+  `OverlayBridge` 里那几个 setter）还留着，但被 `TOUCH_PROXY_ENABLED=false` 短路，等 adb 确认引擎路是否
+  能收到事件后再决定删或重新打开。它原本的设计：450ms tick 在「触摸支持 + 壁纸显示 + 有
+  `SYSTEM_ALERT_WINDOW` + 有使用情况访问权限 + 当前已是本应用动态壁纸 + 亮屏解锁 + 桌面在前台」时，
+  用 `WindowManager.addView(TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE, 透明)` 挂 `TouchProxyView`，
+  条件不满足立刻 removeView；代理窗收到触摸后缩放坐标走同一个 `handleTapTracking` 过滤器。启用代理窗时
+  必须 `setTouchEventsEnabled(false)` 避免同一笔点击收两次。
 - 点击过滤器：位移超过 24dp、按住超过 600ms、第二根手指都作废；只有原地抬手才 dispatchTap。
   点击不要 `webView.dispatchTouchEvent`（虚拟屏里的 WebView 对合成 MotionEvent 命中不稳定），而是把表面
   坐标换算成 CSS 坐标，evaluateJs 调页面 `window.__foliaWallpaperTap(x, y)`：`elementFromPoint` 命中后派

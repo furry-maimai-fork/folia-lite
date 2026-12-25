@@ -154,11 +154,11 @@ class FoliaWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            // 只有「触摸支持」打开时才向系统要触摸事件。有悬浮窗 + 使用情况权限时用透明代理窗，
-            // 没有权限时退回 WallpaperService.Engine.onTouchEvent（能不能收到看桌面）。
+            // 触摸走 WallpaperService 自带的 API（setTouchEventsEnabled + Engine.onTouchEvent）：
+            // 透明代理窗暂时关闭（TOUCH_PROXY_ENABLED=false），方便用 adb 确认引擎到底收不收得到桌面转发。
             instance = this
             applyTouchStrategy()
-            handler.postDelayed(touchProxyTick, 600L)
+            if (TOUCH_PROXY_ENABLED) handler.postDelayed(touchProxyTick, 600L)
             LyricRepo.addListener(lyricListener)
             MediaRepo.addListener(mediaListener)
             ContextCompat.registerReceiver(
@@ -215,6 +215,7 @@ class FoliaWallpaperService : WallpaperService() {
          */
         override fun onTouchEvent(event: MotionEvent) {
             // 代理窗可用时引擎这路已被关掉，避免和代理窗重复收到同一笔点击（否则会点两次）。
+            Log.d(TAG, "engine touch action=${event.actionMasked} x=${event.x} y=${event.y} ptrs=${event.pointerCount} touchEnabled=${Prefs.wallpaperTouchEnabled}")
             if (!Prefs.wallpaperTouchEnabled) return
             handleTapTracking(event, event.x, event.y)
         }
@@ -245,6 +246,7 @@ class FoliaWallpaperService : WallpaperService() {
                     val moved = kotlin.math.abs(x - touchDownX) > touchSlop ||
                         kotlin.math.abs(y - touchDownY) > touchSlop
                     val tooLong = event.eventTime - event.downTime > 600L
+                    Log.d(TAG, "tap check moved=$moved tooLong=$tooLong cancelled=$touchCancelled")
                     if (!touchCancelled && !moved && !tooLong) dispatchTap(x, y)
                     touchCancelled = false
                 }
@@ -254,8 +256,11 @@ class FoliaWallpaperService : WallpaperService() {
             }
         }
 
-        /** 有没有条件走透明代理窗：需要「显示在其他应用上层」+「使用情况访问」（判断桌面是否在前台）。 */
-        private fun proxyCapable(): Boolean = runCatching {
+        /**
+         * 有没有条件走透明代理窗：需要「显示在其他应用上层」+「使用情况访问」（判断桌面是否在前台）。
+         * 现在 TOUCH_PROXY_ENABLED=false：不用代理窗，只靠 WallpaperService.Engine.onTouchEvent。
+         */
+        private fun proxyCapable(): Boolean = TOUCH_PROXY_ENABLED && runCatching {
             Settings.canDrawOverlays(this@FoliaWallpaperService) &&
                 ForegroundApps.hasUsageAccess(this@FoliaWallpaperService)
         }.getOrDefault(false)
@@ -273,7 +278,7 @@ class FoliaWallpaperService : WallpaperService() {
 
         private val touchProxyTick = object : Runnable {
             override fun run() {
-                if (destroyed) return
+                if (destroyed || !TOUCH_PROXY_ENABLED) return
                 runCatching {
                     applyTouchStrategy()
                     syncTouchProxy()
@@ -377,6 +382,7 @@ class FoliaWallpaperService : WallpaperService() {
             }
             val cssX = localX / density
             val cssY = localY / density
+            Log.d(TAG, "dispatchTap surface=$surfaceX,$surfaceY css=$cssX,$cssY density=$density forced=$forced view=${view.width}x${view.height}")
             evaluate("window.__foliaWallpaperTap&&window.__foliaWallpaperTap($cssX,$cssY)")
         }
 
@@ -656,6 +662,13 @@ class FoliaWallpaperService : WallpaperService() {
 
     companion object {
         private const val TAG = "FoliaWallpaper"
+
+        /**
+         * 临时关掉「全屏透明触摸代理窗」（2.5.1 里那种靠 SYSTEM_ALERT_WINDOW 收点击的方式）。
+         * 关掉后触摸只走壁纸自带 API：Engine.setTouchEventsEnabled(true) → Engine.onTouchEvent。
+         * 等 adb 确认桌面是否把触摸转发给壁纸窗口之后，再决定要不要重新打开。
+         */
+        private const val TOUCH_PROXY_ENABLED = false
 
         /** 和悬浮窗同一套舞台页，只是 wallpaper=1 时保留背景 / 场景并且整页不透明。 */
         const val WALLPAPER_URL =
