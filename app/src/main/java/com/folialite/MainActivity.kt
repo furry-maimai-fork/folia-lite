@@ -337,6 +337,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // 从系统壁纸预览 / 授权页回来：下次 state() 立刻看到新的壁纸归属与权限。
         StateJson.invalidatePermissionCache()
+        // 重新打开 App：如果壁纸因「最近任务划掉」停在静态一帧背景，恢复成实时舞台。
+        com.folialite.wallpaper.FoliaWallpaperService.wake(applicationContext)
         applyForceLandscape()
         applySystemBars()
         OverlayService.setAppForeground(true)
@@ -640,6 +642,10 @@ class MainActivity : AppCompatActivity() {
         runCatching { unregisterReceiver(assetReceiver) }
         if (::web.isInitialized) {
             web.destroy()
+        }
+        // 最近任务划掉（返回键只是 moveTaskToBack，不会走到这里）：壁纸收成「只有背景」的一帧静态图，不再更新。
+        if (!isChangingConfigurations) {
+            com.folialite.wallpaper.FoliaWallpaperService.enterDormant(applicationContext)
         }
         super.onDestroy()
     }

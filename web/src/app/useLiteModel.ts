@@ -242,6 +242,11 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.overlayEnabled === b.overlayEnabled
         && a.overlayAllApps === b.overlayAllApps
         && a.overlayOpacity === b.overlayOpacity
+        && a.wallpaperDisplayEnabled === b.wallpaperDisplayEnabled
+        && a.wallpaperActive === b.wallpaperActive
+        && a.wallpaperRunning === b.wallpaperRunning
+        && a.wallpaperTouchEnabled === b.wallpaperTouchEnabled
+        && a.wallpaperBarHeight === b.wallpaperBarHeight
         && a.overlayRunning === b.overlayRunning
         && a.overlayPermission === b.overlayPermission
         && a.overlayUsageAccess === b.overlayUsageAccess

@@ -176,6 +176,37 @@ class GeckoNativeBridge(private val context: Context) {
                     OverlayService.refreshOpacity()
                     ""
                 }
+                "setWallpaperDisplay" -> {
+                    val enabled = args.optBoolean(0)
+                    Prefs.wallpaperDisplayEnabled = enabled
+                    com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+                    if (!enabled) {
+                        "__FOLIA_TRUE__"
+                    } else if (com.folialite.wallpaper.FoliaWallpaperService.isActiveWallpaper(context)) {
+                        "__FOLIA_TRUE__"
+                    } else {
+                        (context as? Activity)?.runOnUiThread {
+                            com.folialite.wallpaper.WallpaperGuide.open(context)
+                        } ?: com.folialite.wallpaper.WallpaperGuide.open(context)
+                        "__FOLIA_FALSE__"
+                    }
+                }
+                "reloadOverlay" -> {
+                    if (Prefs.overlayEnabled) runCatching { OverlayService.evaluateJs("location.reload()") }
+                    if (Prefs.wallpaperDisplayEnabled) {
+                        com.folialite.wallpaper.FoliaWallpaperService.reload(context)
+                    }
+                    ""
+                }
+                "setWallpaperTouch" -> {
+                    Prefs.wallpaperTouchEnabled = args.optBoolean(0)
+                    com.folialite.wallpaper.FoliaWallpaperService.syncConfig(context)
+                    "__FOLIA_TRUE__"
+                }
+                "setWallpaperBarHeight" -> {
+                    Prefs.wallpaperBarHeightDp = args.optInt(0, 96)
+                    ""
+                }
                 "setStatusBarLyricsEnabled" -> {
                     val enabled = args.optBoolean(0)
                     if (enabled && !Settings.canDrawOverlays(context)) {
@@ -505,11 +536,29 @@ class GeckoNativeBridge(private val context: Context) {
                 "storageAll" -> com.folialite.SettingsStore.all()
                 "storageGet" -> com.folialite.SettingsStore.get(args.optString(0))
                 "storageSet" -> {
-                    com.folialite.SettingsStore.set(args.optString(0), args.optString(1))
+                    val key = args.optString(0)
+                    val previous = com.folialite.SettingsStore.get(key)
+                    com.folialite.SettingsStore.set(key, args.optString(1))
+                    if (key == "scene_id" || key == "scene_options") {
+                        if (Prefs.wallpaperDisplayEnabled) {
+                            com.folialite.wallpaper.FoliaWallpaperService.reload(context)
+                        }
+                    }
+                    if (key == "visualizer_mode" && previous != args.optString(1)) {
+                        val script = "window.__foliaVisualizerModeChanged&&window.__foliaVisualizerModeChanged(${JSONObject.quote(args.optString(1))})"
+                        runCatching { OverlayService.evaluateJs(script) }
+                        runCatching { RemoteWindowService.evaluateJs(script) }
+                        runCatching { com.folialite.LockScreenActivity.evaluateJs(script) }
+                        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
+                    }
                     ""
                 }
                 "storageRemove" -> {
-                    com.folialite.SettingsStore.remove(args.optString(0))
+                    val key = args.optString(0)
+                    com.folialite.SettingsStore.remove(key)
+                    if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+                        com.folialite.wallpaper.FoliaWallpaperService.reload(context)
+                    }
                     ""
                 }
                 "storageKeys" -> com.folialite.SettingsStore.keys()
@@ -793,6 +842,10 @@ class GeckoNativeBridge(private val context: Context) {
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:${context.packageName}"),
             )
+            "wallpaper" -> {
+                com.folialite.wallpaper.WallpaperGuide.open(context)
+                return
+            }
             else -> return
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

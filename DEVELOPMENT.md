@@ -191,6 +191,23 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
 - 开关关闭时不要 destroy Engine，只需释放 WebView / 虚拟屏并 `lockCanvas` 画纯深色底（要等
   `VirtualDisplay.release()` 异步断开 BufferQueue 之后再画，否则会 already connected）。
 - 不要对挂着 Presentation 的 WebView 调 `onPause()`：页面会变 hidden、rAF 停摆、canvas 尺寸变 0。
+- 触摸支持（`wallpaper_touch_enabled`）：只有打开时才 `setTouchEventsEnabled(true)`。虚拟屏没有输入设备，
+  `Engine.onTouchEvent` 收到的桌面触摸要过滤成「点击」再 `webView.dispatchTouchEvent`：位移超过
+  24dp、按住超过 600ms 或第二根手指 → 发 CANCEL；原地抬手才发 UP。壁纸页的播放条（`WallpaperControls.tsx`）
+  出现条件、位置分别读 `state.wallpaperTouchEnabled` / `state.wallpaperBarHeight`（距底部 dp，只供壁纸层）；
+  不要用 `isPlayerChromeHidden=false` 去显示整套主界面控件。切换动画要在壁纸页调用
+  `handleSetVisualizerMode`，`OverlayBridge.storageSet` 必须像 `NativeBridge.storageSet` 一样广播
+  `__foliaVisualizerModeChanged`，否则主界面不会跟着变。
+- 划掉后台后的休眠（`wallpaper_dormant`）：`MainActivity.onDestroy`（非配置变更）和
+  `WallpaperService.onTaskRemoved` 两边都调 `enterDormant`（返回键是 `moveTaskToBack`，不会触发）。
+  流程：标记同步写盘 → evaluate `window.__foliaWallpaperBackgroundOnly()` → 页面只渲染
+  `VisualizerBackdropLayers`（staticMode/paused）两帧后回调 `notifyWallpaperBackgroundReady` →
+  `PixelCopy.request(presentation.window, …)` 抓一帧存到 `filesDir/wallpaper-dormant.png` →
+  `stopRendering()`（销毁 WebView / VirtualDisplay）→ 等 BufferQueue 释放后用 `lockCanvas` 把这张图
+  铺满壁纸表面。之后没有任何定时器 / 渲染。进程被杀重启时看到 `wallpaper_dormant=true` 就直接画这张图。
+  重新打开 App（两个主 Activity 的 `onResume`）调 `wake()`：清标记、重建 WebView、恢复实时舞台。
+- `useLiteModel.sameState` 是手写字段比较：新加了 `StateData` 字段（壁纸的 enabled/active/running/touch/height）
+  一定要记得加进去，否则轮询回来的新值会被当成「没变」而被丢掉。
 - 「动态壁纸权限」不是运行时权限：`WallpaperGuide.open()` 拉起
   `ACTION_CHANGE_LIVE_WALLPAPER`（带 `EXTRA_LIVE_WALLPAPER_COMPONENT`），用户在系统预览里点
   「设为壁纸」即可。是否已是本应用的壁纸用 `WallpaperManager.wallpaperInfo` 判断（`StateJson`

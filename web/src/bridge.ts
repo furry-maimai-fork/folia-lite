@@ -311,6 +311,10 @@ export type StateData = {
     wallpaperActive?: boolean;
     /** 壁纸服务正在渲染舞台（开关打开且系统壁纸是本应用）。 */
     wallpaperRunning?: boolean;
+    /** 壁纸层触摸支持：只转发点击给壁纸页上的播放控件，不吃手势。 */
+    wallpaperTouchEnabled?: boolean;
+    /** 壁纸层播放条距底部的高度（dp），只作用于壁纸层。 */
+    wallpaperBarHeight?: number;
     statusBarLyricsEnabled?: boolean;
     statusBarLyricsBackgroundOpacity?: number;
     statusBarLyricsWidth?: number;
@@ -471,6 +475,10 @@ type NativeBridge = {
     reloadOverlay?: () => void;
     /** 壁纸显示开关；返回 false 表示还没把本应用设为动态壁纸（原生已打开系统预览）。 */
     setWallpaperDisplay?: (enabled: boolean) => boolean;
+    /** 壁纸层触摸支持（只吃点击）；原生按它决定是否向系统要桌面触摸事件。 */
+    setWallpaperTouch?: (enabled: boolean) => boolean;
+    /** 壁纸层播放条距底部的高度（dp），只影响壁纸层。 */
+    setWallpaperBarHeight?: (heightDp: number) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1684,6 +1692,24 @@ export function setWallpaperDisplay(enabled: boolean): boolean {
         return Boolean(bridge?.setWallpaperDisplay?.(enabled));
     } catch (_) {
         return false;
+    }
+}
+
+/** 壁纸层触摸支持：打开后桌面上的点击会转发到壁纸里的播放控件（只吃点击，不吃手势）。 */
+export function setWallpaperTouch(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setWallpaperTouch?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
+/** 壁纸层播放条距屏幕底部的高度（dp），只写原生设置、只对壁纸层生效。 */
+export function setWallpaperBarHeight(heightDp: number) {
+    try {
+        bridge?.setWallpaperBarHeight?.(Math.round(heightDp));
+    } catch (_) {
+        // ignore
     }
 }
 

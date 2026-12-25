@@ -87,6 +87,12 @@ class OverlayBridge(
         if (onStageReady != null) onStageReady.invoke() else OverlayService.markContentReady()
     }
 
+    /** 壁纸页面已切到「只有背景」的画面：原生现在可以抓这一帧做静态休眠壁纸了。 */
+    @JavascriptInterface
+    fun notifyWallpaperBackgroundReady() {
+        com.folialite.wallpaper.FoliaWallpaperService.markBackgroundReady()
+    }
+
     @JavascriptInterface
     fun listApps(): String = com.folialite.AppVisibility.listJson(context)
 
@@ -115,14 +121,30 @@ class OverlayBridge(
 
     @JavascriptInterface
     fun storageSet(key: String, value: String) {
+        val previous = com.folialite.SettingsStore.get(key)
         com.folialite.SettingsStore.set(key, value)
         if (key == "scene_id") OverlayService.refreshVisibility()
+        // 壁纸 / 悬浮窗 / 锁屏里手动换歌词动画：和主界面一样广播给所有页面（各页只改 store，不再写回）。
+        if (key == "visualizer_mode" && previous != value) {
+            val script = "window.__foliaVisualizerModeChanged&&window.__foliaVisualizerModeChanged(${JSONObject.quote(value)})"
+            runCatching { com.folialite.MainActivity.evaluateJsGlobal(script) }
+            runCatching { OverlayService.evaluateJs(script) }
+            runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(script) }
+            runCatching { com.folialite.LockScreenActivity.evaluateJs(script) }
+            runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
+        }
+        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+            com.folialite.wallpaper.FoliaWallpaperService.reload(context)
+        }
     }
 
     @JavascriptInterface
     fun storageRemove(key: String) {
         com.folialite.SettingsStore.remove(key)
         if (key == "scene_id") OverlayService.refreshVisibility()
+        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+            com.folialite.wallpaper.FoliaWallpaperService.reload(context)
+        }
     }
 
     @JavascriptInterface

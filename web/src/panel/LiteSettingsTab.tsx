@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -592,6 +592,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [overlayOpacity, setOverlayOpacityState] = useState(model.state.overlayOpacity ?? 1);
     const [wallpaperEnabled, setWallpaperEnabled] = useState(Boolean(model.state.wallpaperDisplayEnabled));
     const [wallpaperActive, setWallpaperActive] = useState(Boolean(model.state.wallpaperActive));
+    const [wallpaperTouch, setWallpaperTouchState] = useState(Boolean(model.state.wallpaperTouchEnabled));
+    const [wallpaperBarHeight, setWallpaperBarHeightState] = useState(Number(model.state.wallpaperBarHeight ?? 96));
     const [statusBarLyricsEnabled, setStatusBarLyricsEnabledState] = useState(Boolean(model.state.statusBarLyricsEnabled));
     const [statusBarLyricsOpacity, setStatusBarLyricsOpacityState] = useState(Number(model.state.statusBarLyricsBackgroundOpacity ?? 0.62));
     const [statusBarLyricsWidth, setStatusBarLyricsWidthState] = useState(Number(model.state.statusBarLyricsWidth ?? 0.8));
@@ -755,7 +757,14 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     useEffect(() => {
         setWallpaperEnabled(Boolean(model.state.wallpaperDisplayEnabled));
         setWallpaperActive(Boolean(model.state.wallpaperActive));
-    }, [model.state.wallpaperDisplayEnabled, model.state.wallpaperActive]);
+        setWallpaperTouchState(Boolean(model.state.wallpaperTouchEnabled));
+        setWallpaperBarHeightState(Number(model.state.wallpaperBarHeight ?? 96));
+    }, [
+        model.state.wallpaperDisplayEnabled,
+        model.state.wallpaperActive,
+        model.state.wallpaperTouchEnabled,
+        model.state.wallpaperBarHeight,
+    ]);
     useEffect(() => {
         setStatusBarLyricsEnabledState(Boolean(model.state.statusBarLyricsEnabled));
     }, [model.state.statusBarLyricsEnabled]);
@@ -816,6 +825,18 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setWallpaperEnabled(enabled);
         const ok = setWallpaperDisplay(enabled);
         if (enabled && !ok) setWallpaperActive(false);
+    };
+
+    // 壁纸层触摸支持 / 播放条高度：都写进原生 Prefs（SettingsStore 之外的 lite 偏好），
+    // 壁纸页轮询 state 时拿到；高度只给壁纸层用，不影响主界面播放条。
+    const applyWallpaperTouch = (enabled: boolean) => {
+        setWallpaperTouchState(enabled);
+        setWallpaperTouch(enabled);
+    };
+    const applyWallpaperBarHeight = (height: number) => {
+        const next = Math.max(0, Math.min(300, Math.round(height)));
+        setWallpaperBarHeightState(next);
+        setWallpaperBarHeight(next);
     };
 
     const applyStatusBarLyrics = (enabled: boolean) => {
@@ -2670,6 +2691,38 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             </button>
                         </div>
                     )
+                )}
+                {wallpaperEnabled && (
+                    <>
+                        <PanelRow
+                            label={lt('settings.wallpaperTouch', '触摸支持')}
+                            hint={wallpaperTouch
+                                ? lt('settings.wallpaperTouchHintOn', '已开启：只响应点击，可在桌面上直接点壁纸里的控件')
+                                : lt('settings.wallpaperTouchHintOff', '打开后可点壁纸上的控件：暂停 / 播放、上一首、下一首、切换动画')}
+                        >
+                            <Toggle
+                                checked={wallpaperTouch}
+                                onChange={value => applyWallpaperTouch(value)}
+                            />
+                        </PanelRow>
+                        {wallpaperTouch && (
+                            <PanelRow
+                                label={lt('settings.wallpaperBarHeight', '播放条高度')}
+                                hint={ltp('settings.wallpaperBarHeightHint', '距屏幕底部 {{n}} dp，只对壁纸层生效', { n: wallpaperBarHeight })}
+                            >
+                                <div className="w-[150px]">
+                                    <Slider
+                                        value={wallpaperBarHeight}
+                                        min={0}
+                                        max={300}
+                                        step={1}
+                                        onChange={value => applyWallpaperBarHeight(value)}
+                                        format={value => `${Math.round(value)} dp`}
+                                    />
+                                </div>
+                            </PanelRow>
+                        )}
+                    </>
                 )}
                 <PanelRow
                     label={lt('settings.statusBarLyrics', '状态栏歌词')}

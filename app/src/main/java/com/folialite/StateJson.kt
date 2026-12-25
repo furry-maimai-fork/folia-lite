@@ -178,6 +178,8 @@ object StateJson {
             put("wallpaperDisplayEnabled", Prefs.wallpaperDisplayEnabled)
             put("wallpaperActive", cachedWallpaperActive)
             put("wallpaperRunning", com.folialite.wallpaper.FoliaWallpaperService.running)
+            put("wallpaperTouchEnabled", Prefs.wallpaperTouchEnabled)
+            put("wallpaperBarHeight", Prefs.wallpaperBarHeightDp)
             put("statusBarLyricsEnabled", Prefs.statusBarLyricsEnabled)
             put("statusBarLyricsBackgroundOpacity", Prefs.statusBarLyricsBackgroundOpacity)
             put("statusBarLyricsWidth", Prefs.statusBarLyricsWidth)

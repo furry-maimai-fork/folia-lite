@@ -903,6 +903,20 @@ class NativeBridge(private val activity: MainActivity) {
         return false
     }
 
+    /** 壁纸层触摸支持：打开后只把点击转发给壁纸页的播放控件，手势仍交给桌面。 */
+    @JavascriptInterface
+    fun setWallpaperTouch(enabled: Boolean): Boolean {
+        Prefs.wallpaperTouchEnabled = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+        return true
+    }
+
+    /** 壁纸层播放条距底部的高度（dp）：只写进原生设置，由壁纸页轮询 state 时应用。 */
+    @JavascriptInterface
+    fun setWallpaperBarHeight(heightDp: Int) {
+        Prefs.wallpaperBarHeightDp = heightDp
+    }
+
     /** 状态栏歌词开关。悬浮窗权限还没给时打开授权页，并把开关留在旧状态。 */
     @JavascriptInterface
     fun setStatusBarLyricsEnabled(enabled: Boolean): Boolean {

@@ -166,6 +166,30 @@ object Prefs {
         get() = sp.getBoolean("wallpaper_display_enabled", false)
         set(value) = sp.edit().putBoolean("wallpaper_display_enabled", value).apply()
 
+    /**
+     * 壁纸层的触摸支持：打开后 WallpaperService 才向系统要触摸事件，并且只把「点击」
+     * （位移不超过阈值、抬手够快）转发给壁纸 WebView 的控件；滑动 / 拖拽手势不转发，交还桌面。
+     */
+    var wallpaperTouchEnabled: Boolean
+        get() = sp.getBoolean("wallpaper_touch_enabled", false)
+        set(value) = sp.edit().putBoolean("wallpaper_touch_enabled", value).apply()
+
+    /** 壁纸层播放条距屏幕底部的高度（dp）；只在壁纸页面生效，不影响主界面播放条的位置。 */
+    var wallpaperBarHeightDp: Int
+        get() = sp.getInt("wallpaper_bar_height_dp", 96).coerceIn(0, 300)
+        set(value) = sp.edit().putInt("wallpaper_bar_height_dp", value.coerceIn(0, 300)).apply()
+
+    /**
+     * 从最近任务划掉主界面后，壁纸进入「只显示一帧背景」的休眠态：不再有任何更新。
+     * 重新打开 App（MainActivity.onResume）时清掉，壁纸恢复成实时舞台。
+     * 用 commit() 同步落盘：划任务后进程可能在下一毫秒就被系统收走。
+     */
+    var wallpaperDormant: Boolean
+        get() = sp.getBoolean("wallpaper_dormant", false)
+        set(value) {
+            sp.edit().putBoolean("wallpaper_dormant", value).commit()
+        }
+
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean
         get() = sp.getBoolean("status_bar_lyrics_enabled", false)

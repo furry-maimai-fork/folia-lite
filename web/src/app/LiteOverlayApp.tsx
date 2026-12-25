@@ -21,6 +21,8 @@ import { ModBackgroundHost, useLiteModRegistrations, useLiteModRegistry } from '
 import { areLiteModsLoaded } from './liteMods';
 import { installOverlayModTransparency } from './overlayModTransparency';
 import SceneHost from '@/components/scenes/engine/SceneHost';
+import { VisualizerBackdropLayers } from '@/components/visualizer/VisualizerBackdrop';
+import WallpaperControls from './WallpaperControls';
 
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
 /** 壁纸显示：同一块舞台直接画到动态壁纸上——界面壳全都没有，但背景 / 视频 / 场景都保留。 */
@@ -200,6 +202,41 @@ export default function LiteOverlayApp() {
         };
     }, [model.refresh]);
 
+    /*
+     * 从最近任务划掉应用后：原生会把壁纸切成「只有背景的一帧静态画面」——
+     * 这里负责把画面切成只剩背景层（没有歌词样式、没有控件），画好两帧后通知原生来抓图；
+     * 原生抓到图就销毁 WebView 并一直显示那张图，不再有任何更新。
+     */
+    const [wallpaperBgOnly, setWallpaperBgOnly] = useState(false);
+    useEffect(() => {
+        if (!WALLPAPER_MODE) return undefined;
+        const host = window as unknown as { __foliaWallpaperBackgroundOnly?: () => void };
+        const handler = () => setWallpaperBgOnly(true);
+        host.__foliaWallpaperBackgroundOnly = handler;
+        return () => {
+            if (host.__foliaWallpaperBackgroundOnly === handler) delete host.__foliaWallpaperBackgroundOnly;
+        };
+    }, []);
+    useEffect(() => {
+        if (!WALLPAPER_MODE || !wallpaperBgOnly) return undefined;
+        let raf1 = 0;
+        let raf2 = 0;
+        let timer = 0;
+        raf1 = window.requestAnimationFrame(() => {
+            raf2 = window.requestAnimationFrame(() => {
+                timer = window.setTimeout(() => {
+                    (window as unknown as { FoliaNative?: { notifyWallpaperBackgroundReady?: () => void } })
+                        .FoliaNative?.notifyWallpaperBackgroundReady?.();
+                }, 80);
+            });
+        });
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            window.cancelAnimationFrame(raf2);
+            window.clearTimeout(timer);
+        };
+    }, [wallpaperBgOnly]);
+
     // 歌词舞台首帧画好后再通知原生淡入；否则会先闪一下空舞台，更新歌词时也会闪。
     const hasLyrics = model.lines.length > 0;
     useEffect(() => {
@@ -300,6 +337,28 @@ export default function LiteOverlayApp() {
                 : `lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
             style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
         >
+            {WALLPAPER_MODE && wallpaperBgOnly ? (
+                // 「后台划掉」后的静态壁纸：只保留背景层，没有歌词样式 / 文字 / 触摸控件。
+                <div className="absolute inset-0" style={{ backgroundColor: 'var(--bg-color)' }}>
+                    <VisualizerBackdropLayers
+                        theme={displayTheme}
+                        audioPower={audioPower}
+                        audioBands={audioBands}
+                        renderBackground
+                        sharedProps={{
+                            coverUrl: model.coverUrl,
+                            isDaylight: false,
+                            seed: model.song?.id ?? 'folia-lite',
+                            background: effectiveBackground,
+                            staticMode: true,
+                            backgroundStaticMode: true,
+                            paused: true,
+                            isPreviewMode: false,
+                        }}
+                    />
+                </div>
+            ) : (
+            <>
             <PlayerBottomBarLayoutContext.Provider value>
                 {mode.startsWith('mod:') && !modVisualizer && areLiteModsLoaded() ? (
                     <div className="absolute inset-0 z-0 flex items-center justify-center bg-transparent px-6 text-center text-[12px] text-white/55">{lt("auto.ef5b18873a", "模组没加载或已关掉，换个歌词样式试试")}</div>
@@ -311,6 +370,14 @@ export default function LiteOverlayApp() {
                     </>
                 )}
             </PlayerBottomBarLayoutContext.Provider>
+            {/* 壁纸触摸支持：只显示一块可点的播放条（上一首 / 播放暂停 / 下一首 / 切换动画）。
+                触摸由原生 WallpaperService 过滤成「点击」再转发进来，手势不会传到这里。 */}
+            {WALLPAPER_MODE && model.state.wallpaperTouchEnabled && (
+                <WallpaperControls
+                    model={model}
+                    heightDp={Number(model.state.wallpaperBarHeight ?? 96)}
+                />
+            )}
             {remoteCard?.visible && !LOCK_SCREEN_MODE && (
                 /*
                  * 锁定状态的妙控窗并到舞台上画：两个 overlay 窗口叠加时，Android 12+ 按「同一 UID
@@ -345,6 +412,8 @@ export default function LiteOverlayApp() {
                         }}
                     />
                 </div>
+            )}
+            </>
             )}
         </div>
     );
