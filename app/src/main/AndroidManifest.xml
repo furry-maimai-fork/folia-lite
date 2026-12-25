@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-feature
+        android:name="android.software.live_wallpaper"
+        android:required="false" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -233,6 +236,23 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="live lyric word notification" />
+        </service>
+
+        <!--
+          壁纸显示：系统绑定本服务后，Engine 用 VirtualDisplay + Presentation 承载一块
+          硬件加速的 WebView，把可视化舞台（含背景与场景）直接画成动态壁纸。
+        -->
+        <service
+            android:name=".wallpaper.FoliaWallpaperService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/folia_wallpaper" />
         </service>
 
         <!-- 多端同步被控端：HTTP 45871..45880 + UDP 45870 发现，后台保持可被控制端访问。 -->

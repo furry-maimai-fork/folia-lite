@@ -226,6 +226,7 @@ class NativeBridge(private val activity: MainActivity) {
         runCatching { OverlayService.evaluateJs(code) }
         runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(code) }
         runCatching { LockScreenActivity.evaluateJs(code) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(code) }
     }
 
     @JavascriptInterface
@@ -610,6 +611,7 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun reloadOverlay() {
         if (Prefs.overlayEnabled) OverlayService.reload(activity)
+        if (Prefs.wallpaperDisplayEnabled) com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
     }
 
     /** 全局帧率上限：把新值广播给其它 WebView（悬浮窗、妙控窗、锁屏）。 */
@@ -619,6 +621,7 @@ class NativeBridge(private val activity: MainActivity) {
         runCatching { OverlayService.evaluateJs(script) }
         runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(script) }
         runCatching { LockScreenActivity.evaluateJs(script) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
     }
 
     /** 设置变更：让其它 WebView 重读模组设置等配置（主界面写入 localStorage 后调用）。 */
@@ -628,6 +631,7 @@ class NativeBridge(private val activity: MainActivity) {
         runCatching { OverlayService.evaluateJs(script) }
         runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(script) }
         runCatching { LockScreenActivity.evaluateJs(script) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
     }
 
     @JavascriptInterface
@@ -725,6 +729,10 @@ class NativeBridge(private val activity: MainActivity) {
         val previous = SettingsStore.get(key)
         SettingsStore.set(key, value)
         if (key == "scene_id") OverlayService.refreshVisibility()
+        // 场景 / 场景参数是壁纸舞台要画的一部分：改了必须让壁纸页重读 SettingsStore。
+        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+            com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
+        }
         // 手动换歌词样式：直接通知其它 WebView 就地切换，避免整页 reload。
         // 每首随机换样式走 RandomVisualizerStore 自己的 __foliaRandomVisualizerMode 广播。
         if (key == "visualizer_mode" && previous != value) {
@@ -732,6 +740,7 @@ class NativeBridge(private val activity: MainActivity) {
             runCatching { OverlayService.evaluateJs(script) }
             runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(script) }
             runCatching { LockScreenActivity.evaluateJs(script) }
+            runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
         }
     }
 
@@ -739,6 +748,9 @@ class NativeBridge(private val activity: MainActivity) {
     fun storageRemove(key: String) {
         SettingsStore.remove(key)
         if (key == "scene_id") OverlayService.refreshVisibility()
+        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+            com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
+        }
     }
 
     @JavascriptInterface
@@ -875,6 +887,20 @@ class NativeBridge(private val activity: MainActivity) {
     fun setOverlayOpacity(opacity: Float) {
         Prefs.overlayOpacity = opacity
         OverlayService.refreshOpacity()
+    }
+
+    /**
+     * 壁纸显示开关。返回 true 表示本应用已经是当前动态壁纸（或已经关掉渲染）；
+     * 返回 false 表示还缺动态壁纸权限——原生已拉起系统预览页，用户在确认页点「设为壁纸」即可。
+     */
+    @JavascriptInterface
+    fun setWallpaperDisplay(enabled: Boolean): Boolean {
+        Prefs.wallpaperDisplayEnabled = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+        if (!enabled) return true
+        if (com.folialite.wallpaper.FoliaWallpaperService.isActiveWallpaper(activity)) return true
+        activity.runOnUiThread { com.folialite.wallpaper.WallpaperGuide.open(activity) }
+        return false
     }
 
     /** 状态栏歌词开关。悬浮窗权限还没给时打开授权页，并把开关留在旧状态。 */
@@ -1033,6 +1059,7 @@ class NativeBridge(private val activity: MainActivity) {
         if (kind == "notification") activity.openNotificationAccess()
         if (kind == "overlay") activity.openOverlayPermission()
         if (kind == "usage") activity.openUsageAccess()
+        if (kind == "wallpaper") activity.runOnUiThread { com.folialite.wallpaper.WallpaperGuide.open(activity) }
         if (kind == "appIcon") {
             runCatching {
                 activity.startActivity(

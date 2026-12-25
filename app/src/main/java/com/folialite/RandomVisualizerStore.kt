@@ -90,6 +90,7 @@ object RandomVisualizerStore {
         runCatching { com.folialite.overlay.OverlayService.evaluateJs(code) }
         runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(code) }
         runCatching { LockScreenActivity.evaluateJs(code) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(code) }
     }
 
     /** 原生一侧的换歌/设置变化入口：选完直接落盘并广播，不依赖网页 JS 还在不在跑。 */

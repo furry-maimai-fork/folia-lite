@@ -158,6 +158,14 @@ object Prefs {
         get() = sp.getFloat("overlay_opacity", 1f)
         set(value) = sp.edit().putFloat("overlay_opacity", value.coerceIn(0.1f, 1f)).apply()
 
+    /**
+     * 壁纸显示：把可视化舞台（保留背景与场景，隐藏所有界面元素）直接画成动态壁纸。
+     * 只有本应用的动态壁纸服务是当前壁纸、且该开关为 true 时才会真的渲染。
+     */
+    var wallpaperDisplayEnabled: Boolean
+        get() = sp.getBoolean("wallpaper_display_enabled", false)
+        set(value) = sp.edit().putBoolean("wallpaper_display_enabled", value).apply()
+
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean
         get() = sp.getBoolean("status_bar_lyrics_enabled", false)

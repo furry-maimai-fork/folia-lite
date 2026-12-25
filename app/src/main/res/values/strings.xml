@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Folia-Lite</string>
+    <string name="wallpaper_description">把歌词舞台变成动态壁纸：只保留画面，支持背景与场景</string>
 </resources>

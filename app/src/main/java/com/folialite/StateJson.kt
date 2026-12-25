@@ -44,6 +44,12 @@ object StateJson {
     private var cachedOverlayPermission = false
     private var cachedUsageAccess = false
     private var cachedBatteryIgnored = false
+    private var cachedWallpaperActive = false
+
+    /** 从系统壁纸页 / 授权页回来时调用：下一次 state() 立刻重新读权限与壁纸归属。 */
+    fun invalidatePermissionCache() {
+        permissionsAt = 0L
+    }
     private var cacheStatsAt = 0L
     private var cachedCacheSize = 0L
     private var cachedCacheCount = 0
@@ -55,6 +61,7 @@ object StateJson {
         cachedOverlayPermission = Settings.canDrawOverlays(context)
         cachedUsageAccess = ForegroundApps.hasUsageAccess(context)
         cachedBatteryIgnored = BatteryOptimization.isIgnoring(context)
+        cachedWallpaperActive = com.folialite.wallpaper.FoliaWallpaperService.isActiveWallpaper(context)
         permissionsAt = now
     }
 
@@ -168,6 +175,9 @@ object StateJson {
             put("overlayEnabled", Prefs.overlayEnabled)
             put("overlayAllApps", Prefs.overlayAllApps)
             put("overlayOpacity", Prefs.overlayOpacity)
+            put("wallpaperDisplayEnabled", Prefs.wallpaperDisplayEnabled)
+            put("wallpaperActive", cachedWallpaperActive)
+            put("wallpaperRunning", com.folialite.wallpaper.FoliaWallpaperService.running)
             put("statusBarLyricsEnabled", Prefs.statusBarLyricsEnabled)
             put("statusBarLyricsBackgroundOpacity", Prefs.statusBarLyricsBackgroundOpacity)
             put("statusBarLyricsWidth", Prefs.statusBarLyricsWidth)

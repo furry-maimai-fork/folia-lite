@@ -223,6 +223,7 @@ object StyleSync {
         runCatching { OverlayService.evaluateJs(script) }
         runCatching { RemoteWindowService.evaluateJs(script) }
         runCatching { LockScreenActivity.evaluateJs(script) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
     }
 
     private fun broadcastApplyLocked(style: JSONObject, source: String) {

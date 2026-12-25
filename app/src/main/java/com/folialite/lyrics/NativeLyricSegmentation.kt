@@ -96,6 +96,7 @@ object NativeLyricSegmentation {
             runCatching { OverlayService.evaluateJs(script) }
             runCatching { RemoteWindowService.evaluateJs(script) }
             runCatching { LockScreenActivity.evaluateJs(script) }
+            runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
             runCatching { LiveUpdateLyricsService.refreshNow() }
         }
     }

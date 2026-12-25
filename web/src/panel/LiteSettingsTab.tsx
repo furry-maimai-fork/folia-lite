@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -590,6 +590,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [overlayEnabled, setOverlayEnabled] = useState(Boolean(model.state.overlayEnabled));
     const [overlayAllApps, setOverlayAllApps] = useState(Boolean(model.state.overlayAllApps));
     const [overlayOpacity, setOverlayOpacityState] = useState(model.state.overlayOpacity ?? 1);
+    const [wallpaperEnabled, setWallpaperEnabled] = useState(Boolean(model.state.wallpaperDisplayEnabled));
+    const [wallpaperActive, setWallpaperActive] = useState(Boolean(model.state.wallpaperActive));
     const [statusBarLyricsEnabled, setStatusBarLyricsEnabledState] = useState(Boolean(model.state.statusBarLyricsEnabled));
     const [statusBarLyricsOpacity, setStatusBarLyricsOpacityState] = useState(Number(model.state.statusBarLyricsBackgroundOpacity ?? 0.62));
     const [statusBarLyricsWidth, setStatusBarLyricsWidthState] = useState(Number(model.state.statusBarLyricsWidth ?? 0.8));
@@ -751,6 +753,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(model.state.overlayOpacity ?? 1);
     }, [model.state.overlayEnabled, model.state.overlayAllApps, model.state.overlayOpacity]);
     useEffect(() => {
+        setWallpaperEnabled(Boolean(model.state.wallpaperDisplayEnabled));
+        setWallpaperActive(Boolean(model.state.wallpaperActive));
+    }, [model.state.wallpaperDisplayEnabled, model.state.wallpaperActive]);
+    useEffect(() => {
         setStatusBarLyricsEnabledState(Boolean(model.state.statusBarLyricsEnabled));
     }, [model.state.statusBarLyricsEnabled]);
     useEffect(() => {
@@ -803,6 +809,13 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setOverlayOpacityState(opacity);
         // 缺悬浮窗权限时原生会自己打开授权页，这里不再重复拉一次。
         setOverlay(enabled, allApps, opacity);
+    };
+
+    // 壁纸显示：打开时若还不是动态壁纸，原生直接拉起系统的动态壁纸预览（点「设为壁纸」即替换）。
+    const applyWallpaperDisplay = (enabled: boolean) => {
+        setWallpaperEnabled(enabled);
+        const ok = setWallpaperDisplay(enabled);
+        if (enabled && !ok) setWallpaperActive(false);
     };
 
     const applyStatusBarLyrics = (enabled: boolean) => {
@@ -2625,6 +2638,39 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         )}
                     </>
                 </LiteCollapse>
+                <PanelRow
+                    label={lt('settings.wallpaperDisplay', '壁纸显示')}
+                    hint={wallpaperEnabled
+                        ? (wallpaperActive
+                            ? lt('settings.wallpaperOnHint', '已把舞台设为动态壁纸：隐藏界面，保留背景与场景')
+                            : lt('settings.wallpaperNeedPermission', '需要授予动态壁纸权限'))
+                        : (wallpaperActive
+                            ? lt('settings.wallpaperDisabledStillActive', '壁纸显示已关；系统壁纸仍是 Folia，可在系统壁纸里换回')
+                            : lt('settings.wallpaperOffHint', '把歌词舞台放到桌面，隐藏界面，支持背景与场景'))}
+                >
+                    <Toggle
+                        checked={wallpaperEnabled}
+                        onChange={value => applyWallpaperDisplay(value)}
+                    />
+                </PanelRow>
+                {wallpaperEnabled && (
+                    wallpaperActive ? (
+                        <div className="mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">
+                            {lt('settings.wallpaperActiveHint', '已是当前动态壁纸：歌词、主题、背景与场景会跟随设置实时更新。')}
+                        </div>
+                    ) : (
+                        <div className="mb-1 flex items-center justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">
+                            <span>{lt('settings.wallpaperPermissionHint', '点「去授权」打开系统动态壁纸预览，在预览里点「设为壁纸」即可直接替换当前壁纸。')}</span>
+                            <button
+                                type="button"
+                                onClick={() => openPermission('wallpaper')}
+                                className="shrink-0 rounded-lg bg-[var(--st-accent)] px-2 py-1 text-[10px] text-[color:var(--st-on-accent)]"
+                            >
+                                {lt('settings.wallpaperGrant', '去授权')}
+                            </button>
+                        </div>
+                    )
+                )}
                 <PanelRow
                     label={lt('settings.statusBarLyrics', '状态栏歌词')}
                     hint={statusBarLyricsEnabled

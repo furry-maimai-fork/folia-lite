@@ -17,11 +17,16 @@ import { useLiteFx } from './useLiteFx';
 import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
-import { useLiteModRegistrations, useLiteModRegistry } from './LiteModHost';
+import { ModBackgroundHost, useLiteModRegistrations, useLiteModRegistry } from './LiteModHost';
 import { areLiteModsLoaded } from './liteMods';
 import { installOverlayModTransparency } from './overlayModTransparency';
+import SceneHost from '@/components/scenes/engine/SceneHost';
 
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
+/** 壁纸显示：同一块舞台直接画到动态壁纸上——界面壳全都没有，但背景 / 视频 / 场景都保留。 */
+const WALLPAPER_MODE = new URLSearchParams(window.location.search).get('wallpaper') === '1';
+/** 锁屏和壁纸都是完整舞台（有背景、可吃场景）；悬浮窗才是只要一层透明歌词。 */
+const FULL_STAGE_MODE = LOCK_SCREEN_MODE || WALLPAPER_MODE;
 import type { Line } from '@/types';
 
 import { lt } from '../i18n/liteT';
@@ -35,7 +40,7 @@ export default function LiteOverlayApp() {
     // 悬浮窗没有宿主背景，screen 混合的 LIZI 系舞台会把黑底留在窗口上；在模组动态加载之前
     // 装好宿主垫片，把黑底按亮度转成透明。锁屏模式有背景层，不需要也不该动它。
     useLayoutEffect(() => {
-        if (!LOCK_SCREEN_MODE) installOverlayModTransparency();
+        if (!FULL_STAGE_MODE) installOverlayModTransparency();
     }, []);
     // 原生资产要先落到 asset store：StyleSync 挂载时就会应用 cappella tuning，
     // 晚一步的话「自定义表情包」守卫看到空包，会把 emojiPackSource 改回内置。
@@ -77,11 +82,11 @@ export default function LiteOverlayApp() {
      */
     const effectiveBackground = modBackground
         ? { ...background, mode: undefined, transparent: true }
-        : LOCK_SCREEN_MODE ? background : { ...background, transparent: true };
+        : FULL_STAGE_MODE ? background : { ...background, transparent: true };
     // 悬浮窗里不要样式自己铺的不透明层：花火把夜空调到 0；莫奈藏掉右侧那张封面立绘，
-    // 只留歌词等文字。都只改传给舞台的副本，保存的调谐值不变，锁屏仍保留原样。
+    // 只留歌词等文字。都只改传给舞台的副本，保存的调谐值不变，锁屏 / 壁纸仍保留原样。
     const effectiveVisualizerTunings = useMemo(() => {
-        if (LOCK_SCREEN_MODE) return visualizerTunings;
+        if (FULL_STAGE_MODE) return visualizerTunings;
         const bundle = visualizerTunings as Record<string, unknown>;
         if (mode === 'hanabi') {
             const tuning = bundle.hanabi;
@@ -236,51 +241,63 @@ export default function LiteOverlayApp() {
         };
     }, []);
 
-    const renderStage = (theme: typeof model.theme, opacity: number) => (
-        <div className="absolute inset-0" style={{ opacity, transition: 'opacity 240ms ease' }}>
-            <VisualizerRenderer
-                mode={mode}
-                animateStyleSwitch
-                visualizerTunings={effectiveVisualizerTunings}
-                background={effectiveBackground}
-                currentTime={currentTime}
-                duration={model.duration}
-                currentLineIndex={model.currentLineIndex}
-                lines={model.lines.length ? model.lines : NO_LINES}
-                theme={theme}
-                isDaylight={false}
-                cappellaCustomAvatarImages={cappellaCustomAvatarImages}
-                cappellaCustomEmojiImages={cappellaCustomEmojiImages}
-                audioPower={audioPower}
-                audioBands={audioBands}
-                songTitle={model.song?.name}
-                songArtist={model.song?.artists?.[0]?.name}
-                songAlbum={model.song?.album?.name}
-                coverUrl={model.coverUrl}
-                showText
-                seed={model.song?.id ?? 'folia-lite'}
-                paused={model.playerState !== 'PLAYING'}
-                lyricsFontScale={typography.lyricsFontScale}
-                subtitleFontScale={typography.subtitleFontScale}
-                subtitleOverlayLayout={typography.subtitleOverlayLayout}
-                subtitleOverlayOpacity={typography.subtitleOverlayOpacity}
-                subtitleOverlayBackground={typography.subtitleOverlayBackground}
-                hideTranslationSubtitle={typography.hideTranslationSubtitle}
-                showSubtitleTranslation={!typography.hideTranslationSubtitle}
-                subtitleContentMode={typography.subtitleContentMode}
-                subtitleUpcomingLyricsBlur={typography.subtitleUpcomingLyricsBlur}
-                isPlayerChromeHidden
-                isPanelOpen={false}
-                alwaysShowBackButton={false}
-                onBack={undefined}
-                onLyricLineSeek={undefined}
-            />
-        </div>
-    );
+    const renderStage = (theme: typeof model.theme, opacity: number) => {
+        const stageProps = {
+            mode,
+            animateStyleSwitch: true,
+            visualizerTunings: effectiveVisualizerTunings,
+            background: effectiveBackground,
+            currentTime,
+            duration: model.duration,
+            currentLineIndex: model.currentLineIndex,
+            lines: model.lines.length ? model.lines : NO_LINES,
+            theme,
+            isDaylight: false,
+            cappellaCustomAvatarImages,
+            cappellaCustomEmojiImages,
+            audioPower,
+            audioBands,
+            songTitle: model.song?.name,
+            songArtist: model.song?.artists?.[0]?.name,
+            songAlbum: model.song?.album?.name,
+            coverUrl: model.coverUrl,
+            showText: true,
+            seed: model.song?.id ?? 'folia-lite',
+            paused: model.playerState !== 'PLAYING',
+            lyricsFontScale: typography.lyricsFontScale,
+            subtitleFontScale: typography.subtitleFontScale,
+            subtitleOverlayLayout: typography.subtitleOverlayLayout,
+            subtitleOverlayOpacity: typography.subtitleOverlayOpacity,
+            subtitleOverlayBackground: typography.subtitleOverlayBackground,
+            hideTranslationSubtitle: typography.hideTranslationSubtitle,
+            showSubtitleTranslation: !typography.hideTranslationSubtitle,
+            subtitleContentMode: typography.subtitleContentMode,
+            subtitleUpcomingLyricsBlur: typography.subtitleUpcomingLyricsBlur,
+            isPlayerChromeHidden: true,
+            isPanelOpen: false,
+            alwaysShowBackButton: false,
+            onBack: undefined,
+            onLyricLineSeek: undefined,
+        };
+        return (
+            <div className="absolute inset-0" style={{ opacity, transition: 'opacity 240ms ease' }}>
+                {WALLPAPER_MODE && modBackground && (
+                    <ModBackgroundHost model={model} registration={modBackground} />
+                )}
+                {/* 壁纸就是主界面那块完整舞台：SceneHost 没选场景时等价于原来的 VisualizerRenderer，
+                    选了场景（含模组 / 数据包场景）就在壁纸上真正加载并跑起来，WebGL 走 Presentation 的硬件加速。 */}
+                {WALLPAPER_MODE
+                    ? <SceneHost {...stageProps} />
+                    : <VisualizerRenderer {...stageProps} />}
+            </div>
+        );
+    };
 
     return (
         <div
-            className={`lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
+            className={WALLPAPER_MODE
+                ? 'lite-wallpaper-stage fixed inset-0 overflow-hidden'
+                : `lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
             style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
         >
             <PlayerBottomBarLayoutContext.Provider value>
@@ -288,8 +305,9 @@ export default function LiteOverlayApp() {
                     <div className="absolute inset-0 z-0 flex items-center justify-center bg-transparent px-6 text-center text-[12px] text-white/55">{lt("auto.ef5b18873a", "模组没加载或已关掉，换个歌词样式试试")}</div>
                 ) : (
                     <>
-                        {outgoingTheme && renderStage(outgoingTheme, 1)}
-                        {renderStage(displayTheme, stageVisible ? 1 : 0)}
+                        {/* 壁纸里同一块场景不能同时挂两份（两个 WebGL 上下文）；主题换色直接交给舞台和场景自己过渡。 */}
+                        {!WALLPAPER_MODE && outgoingTheme && renderStage(outgoingTheme, 1)}
+                        {renderStage(displayTheme, WALLPAPER_MODE ? 1 : (stageVisible ? 1 : 0))}
                     </>
                 )}
             </PlayerBottomBarLayoutContext.Provider>

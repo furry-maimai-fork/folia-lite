@@ -463,6 +463,7 @@ object SystemAudioBus {
         OverlayService.evaluateJs(code)
         RemoteWindowService.evaluateJs(code)
         LockScreenActivity.evaluateJs(code)
+        com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(code)
     }
 
     fun pushState(state: String, message: String) {
@@ -472,5 +473,6 @@ object SystemAudioBus {
         OverlayService.evaluateJs(code)
         RemoteWindowService.evaluateJs(code)
         LockScreenActivity.evaluateJs(code)
+        com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(code)
     }
 }

@@ -335,6 +335,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 从系统壁纸预览 / 授权页回来：下次 state() 立刻看到新的壁纸归属与权限。
+        StateJson.invalidatePermissionCache()
         applyForceLandscape()
         applySystemBars()
         OverlayService.setAppForeground(true)

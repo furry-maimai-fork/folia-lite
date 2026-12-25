@@ -148,6 +148,8 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     { id: 'status-bar-lyrics-avoid-width', labelKey: 'lite.settings.statusBarLyricsAvoidWidth', label: '避开区域宽度', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
     { id: 'status-bar-lyrics-avoid-offset', labelKey: 'lite.settings.statusBarLyricsAvoidOffsetX', label: '避开区域位置', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
     { id: 'status-bar-lyrics-font', labelKey: 'lite.settings.statusBarLyricsFontSize', label: '字号', path: OVERLAY, kind: 'slider', gate: '状态栏歌词', gateKey: 'lite.settings.statusBarLyrics' },
+    { id: 'wallpaper-display', labelKey: 'lite.settings.wallpaperDisplay', label: '壁纸显示', path: OVERLAY, kind: 'toggle' },
+    { id: 'wallpaper-grant', labelKey: 'lite.settings.wallpaperGrant', label: '去授权', path: OVERLAY, inRow: '壁纸显示', kind: 'button', gate: '壁纸显示', gateKey: 'lite.settings.wallpaperDisplay' },
     { id: 'fixed-wake', labelKey: 'auto.48f51d41cf', label: '固定唤醒平台', path: OVERLAY, kind: 'toggle', gate: '悬浮窗', gateKey: 'auto.1727a144e2' },
 
     // ── 性能与歌词 ────────────────────────────────────────────────

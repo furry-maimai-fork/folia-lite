@@ -305,6 +305,12 @@ export type StateData = {
     overlayEnabled?: boolean;
     overlayAllApps?: boolean;
     overlayOpacity?: number;
+    /** 壁纸显示：把歌词舞台（保留背景与场景）画成动态壁纸。 */
+    wallpaperDisplayEnabled?: boolean;
+    /** 系统当前动态壁纸就是本应用的壁纸服务。 */
+    wallpaperActive?: boolean;
+    /** 壁纸服务正在渲染舞台（开关打开且系统壁纸是本应用）。 */
+    wallpaperRunning?: boolean;
     statusBarLyricsEnabled?: boolean;
     statusBarLyricsBackgroundOpacity?: number;
     statusBarLyricsWidth?: number;
@@ -463,6 +469,8 @@ type NativeBridge = {
     checkUpdate?: (force: boolean) => boolean;
     ignoreUpdate?: (version: string) => void;
     reloadOverlay?: () => void;
+    /** 壁纸显示开关；返回 false 表示还没把本应用设为动态壁纸（原生已打开系统预览）。 */
+    setWallpaperDisplay?: (enabled: boolean) => boolean;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1667,6 +1675,18 @@ export function setOverlayOpacity(opacity: number) {
     }
 }
 
+/**
+ * 壁纸显示开关。返回 false 表示还缺动态壁纸权限：原生已经打开了系统给本应用动态壁纸的
+ * 预览页，用户点「设为壁纸」后当前壁纸就被替换成 Folia 的舞台。
+ */
+export function setWallpaperDisplay(enabled: boolean): boolean {
+    try {
+        return Boolean(bridge?.setWallpaperDisplay?.(enabled));
+    } catch (_) {
+        return false;
+    }
+}
+
 /** 状态栏歌词总开关；返回 false 表示还缺悬浮窗权限。 */
 export function setStatusBarLyricsEnabled(enabled: boolean): boolean {
     try {
@@ -1829,7 +1849,7 @@ export async function fetchLyricPreview(candidateId: string): Promise<string> {
     return '';
 }
 
-export function openPermission(kind: 'notification' | 'overlay' | 'usage' | 'appIcon') {
+export function openPermission(kind: 'notification' | 'overlay' | 'usage' | 'appIcon' | 'wallpaper') {
     if (bridge?.openPermission) bridge.openPermission(kind);
 }
 

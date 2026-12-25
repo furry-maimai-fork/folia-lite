@@ -100,6 +100,7 @@ object SpectrumStore {
         runCatching { OverlayService.evaluateJs(code) }
         runCatching { com.folialite.remote.RemoteWindowService.evaluateJs(code) }
         runCatching { LockScreenActivity.evaluateJs(code) }
+        runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(code) }
     }
 
     private fun displayName(context: Context, uri: Uri): String {

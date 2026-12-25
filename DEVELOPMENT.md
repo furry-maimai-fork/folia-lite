@@ -174,6 +174,28 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
 - 名单过滤开启时，不再叠加“仅桌面显示”的 launcher 检查
 - 名单过滤依赖“使用情况访问”权限；没有权限时原生跳转授权页
 
+壁纸显示（`wallpaper/`，设置项 `wallpaper_display_enabled`）：
+
+- `FoliaWallpaperService` 是动态壁纸服务。`WallpaperService.Engine` 拿到的 Surface 不能直接挂硬件加速
+  WebView，所以每个 Engine 用一块私有 `VirtualDisplay` 接住这张 Surface，再在虚拟屏上 show 一个
+  `Presentation`，WebView 放在 Presentation 里（WebGL 场景依赖这条链路）。
+- 壁纸页复用悬浮窗的舞台页：`index.html?page=wallpaper&mode=overlay&wallpaper=1`。`wallpaper=1`
+  时不套 `.lite-overlay-stage`（那套会去背景），背景 / 视频背景 / 场景 / 模组背景都保留，界面壳没有。
+- 数据必须原生自洽：壁纸 WebView 用 `OverlayBridge` 直接读进程里的 `MediaRepo` / `LyricRepo` /
+  `Prefs` / `SettingsStore`，不依赖主界面 WebView 是否存活。原生在 `LyricRepo`、`MediaRepo`
+  变化时 evaluateJs 刷新页面，并注册 `ThemePush` / `AssetPush` 广播；`StyleSync`、随机样式、
+  原生分词、频谱、帧率、模组设置等每一处向其它 WebView 的推送都要同时
+  `FoliaWallpaperService.evaluateJs(script)`。
+- 主界面改舞台参数（调谐 / 背景 / 主题 / 字体 / 视频层）后走 `reloadOverlay()`，原生会按开关
+  分别重载悬浮窗和壁纸页；`scene_id` / `scene_options` 的 `storageSet` 也会重载壁纸页。
+- 开关关闭时不要 destroy Engine，只需释放 WebView / 虚拟屏并 `lockCanvas` 画纯深色底（要等
+  `VirtualDisplay.release()` 异步断开 BufferQueue 之后再画，否则会 already connected）。
+- 不要对挂着 Presentation 的 WebView 调 `onPause()`：页面会变 hidden、rAF 停摆、canvas 尺寸变 0。
+- 「动态壁纸权限」不是运行时权限：`WallpaperGuide.open()` 拉起
+  `ACTION_CHANGE_LIVE_WALLPAPER`（带 `EXTRA_LIVE_WALLPAPER_COMPONENT`），用户在系统预览里点
+  「设为壁纸」即可。是否已是本应用的壁纸用 `WallpaperManager.wallpaperInfo` 判断（`StateJson`
+  里有 5 秒缓存，Activity `onResume` 调 `StateJson.invalidatePermissionCache()`）。
+
 ## 5. 双版本兼容
 
 ### 5.1 构建标志

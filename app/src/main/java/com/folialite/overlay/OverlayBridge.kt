@@ -22,6 +22,13 @@ class OverlayBridge(
     private val onLockScreenChromeVisible: ((Boolean) -> Unit)? = null,
     private val onCloseRemoteWindow: (() -> Unit)? = null,
     private val onLockScreenSwipeExitEnabled: ((Boolean) -> Unit)? = null,
+    /** 舞台首帧画好时的回调；不传就沿用悬浮窗（OverlayService）那一份。 */
+    private val onStageReady: (() -> Unit)? = null,
+    /**
+     * 把一段 JS 送回「这块桥所属的舞台页面」。壁纸页传自己的容器；
+     * 不传（悬浮窗 / 锁屏 / 妙控窗）就沿用 OverlayService.evaluateJs。
+     */
+    private val stageEvaluateJs: ((String) -> Unit)? = null,
 ) {
     @JavascriptInterface
     fun state(): String = StateJson.build(context, includeQueue = false)
@@ -77,7 +84,7 @@ class OverlayBridge(
     /** 舞台页面首帧已经画好，原生这时才淡入，避免先闪一下空舞台。 */
     @JavascriptInterface
     fun notifyOverlayReady() {
-        OverlayService.markContentReady()
+        if (onStageReady != null) onStageReady.invoke() else OverlayService.markContentReady()
     }
 
     @JavascriptInterface
@@ -248,10 +255,10 @@ class OverlayBridge(
                 put("error", result.error)
                 put("cached", result.cached)
             }.toString()
-            OverlayService.evaluateJs(
-                "window.__foliaAiResult && window.__foliaAiResult(" +
-                    "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
-            )
+            val script = "window.__foliaAiResult && window.__foliaAiResult(" +
+                "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})"
+            val evaluate = stageEvaluateJs
+            if (evaluate != null) evaluate(script) else OverlayService.evaluateJs(script)
         }
     }
 }

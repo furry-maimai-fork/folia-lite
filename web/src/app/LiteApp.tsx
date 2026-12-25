@@ -128,7 +128,8 @@ export default function LiteApp() {
     useEffect(() => {
         let timer: number | undefined;
         const trigger = () => {
-            if (!model.state.overlayEnabled) return;
+            // reloadOverlay 的原生实现会按开关分别重载悬浮窗和壁纸页（同一个舞台参数来源）。
+            if (!model.state.overlayEnabled && !model.state.wallpaperDisplayEnabled) return;
             if (timer !== undefined) window.clearTimeout(timer);
             timer = window.setTimeout(() => reloadOverlay(), 350);
         };
@@ -150,7 +151,7 @@ export default function LiteApp() {
             if (timer !== undefined) window.clearTimeout(timer);
             unsubscribe.forEach(fn => fn());
         };
-    }, [model.state.overlayEnabled]);
+    }, [model.state.overlayEnabled, model.state.wallpaperDisplayEnabled]);
 
     // 原版这些图片资源由 useAppPreferences 恢复；Lite 补一份最小版本，否则上传按钮永远灰着。
     useLiteVideoBackground();
