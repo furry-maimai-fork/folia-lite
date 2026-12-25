@@ -177,7 +177,7 @@ const SettingsSection = ({ title, children }: {
                                 ✕
                             </button>
                         </div>
-                        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+                        <div className="lite-settings-section-body min-h-0 flex-1 overflow-y-auto px-2 pb-3">
                             {children}
                         </div>
                     </div>
@@ -2324,6 +2324,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         }}
                     />
                 </PanelRow>
+                <LiteCollapse open={remoteWindowEnabled}>
+                    <>
                 {!usageAccess && remoteOnlyApps && (
                     <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
                         <span>{lt("auto.39c504b4db", "需要「使用情况访问」权限才能识别当前前台应用")}</span>
@@ -2347,8 +2349,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         <Toggle checked={remoteOnlyApps} onChange={value => { setRemoteOnlyApps(value); setAppFilter('remote', value, getAppFilter('remote').packages, remoteFilterMode); if (value) setAppFilterKind('remote'); }} />
                     </div>
                 </PanelRow>
-                <LiteCollapse open={remoteWindowEnabled}>
-                    <>
                         <PanelRow label={lt("auto.a99520dcf0", "妙控窗透明度")}>
                             <div className="w-[150px]">
                                 <Slider
@@ -2632,6 +2632,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => applyOverlay(value, overlayAllApps, overlayOpacity)}
                     />
                 </PanelRow>
+                <LiteCollapse open={overlayEnabled}>
+                    <>
                 {!usageAccess && overlayOnlyApps && (
                     <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
                         <span>{lt("auto.39c504b4db", "需要「使用情况访问」权限才能识别当前前台应用")}</span>
@@ -2655,8 +2657,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         <Toggle checked={overlayOnlyApps} onChange={value => { setOverlayOnlyApps(value); setAppFilter('overlay', value, getAppFilter('overlay').packages, overlayFilterMode); if (value) setAppFilterKind('overlay'); }} />
                     </div>
                 </PanelRow>
-                <LiteCollapse open={overlayEnabled}>
-                    <>
                         {!model.state.overlayPermission && (
                             <div className="mb-1 flex items-center justify-between rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] text-[color:var(--st-t2)]">
                                 <span>{lt("auto.78562294c1", "需要「显示在其他应用上层」权限")}</span>
@@ -2730,6 +2730,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         onChange={value => applyWallpaperDisplay(value)}
                     />
                 </PanelRow>
+                <div className={wallpaperEnabled ? 'lite-subsettings' : 'hidden'}>
                 {wallpaperEnabled && (
                     wallpaperActive ? (
                         <div className="mb-1 rounded-xl bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">
@@ -2761,7 +2762,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 onChange={value => applyWallpaperTouch(value)}
                             />
                         </PanelRow>
-                        {wallpaperTouch && (
+                        <LiteCollapse open={wallpaperTouch}>
                             <PanelRow
                                 label={lt('settings.wallpaperBarHeight', '播放条高度')}
                                 hint={ltp('settings.wallpaperBarHeightHint', '距屏幕底部 {{n}} dp，只对壁纸层生效', { n: wallpaperBarHeight })}
@@ -2777,7 +2778,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                     />
                                 </div>
                             </PanelRow>
-                        )}
+                        </LiteCollapse>
                     </>
                 )}
                 {wallpaperEnabled && (
@@ -2793,7 +2794,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 onChange={value => applyWallpaperOwnBackground(value)}
                             />
                         </PanelRow>
-                        {wallpaperOwnBackgroundEnabled && (
+                        <LiteCollapse open={wallpaperOwnBackgroundEnabled}>
                             <div className="mb-2 rounded-xl bg-[var(--st-fill)] px-3 py-2.5">
                                 <div className="flex items-center justify-between gap-3">
                                     <span className="text-[11px] text-[color:var(--st-t2)]">{lt('settings.wallpaperOwnBackgroundKind', '背景类型')}</span>
@@ -2837,9 +2838,10 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 )}
                                 <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">{lt('settings.wallpaperOwnBackgroundOnlyWallpaper', '只作用于壁纸层。图片按铺满裁切；视频静音循环播放。')}</div>
                             </div>
-                        )}
+                        </LiteCollapse>
                     </>
                 )}
+                </div>
                 <PanelRow
                     label={lt('settings.statusBarLyrics', '状态栏歌词')}
                     hint={statusBarLyricsEnabled
