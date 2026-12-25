@@ -239,6 +239,15 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
   `FoliaWallpaperService.refreshOrientation`。别忘 `useLiteModel.sameState` 也要比对这个字段。
 - `useLiteModel.sameState` 是手写字段比较：新加了 `StateData` 字段（壁纸的 enabled/active/running/touch/
   height、forceLandscapeWallpaper）一定要记得加进去，否则轮询回来的新值会被当成「没变」而被丢掉。
+- **AI 主题的无缝注入（不要 reload 其它界面）**：`useLiteTheme.persist()` 里以前在
+  `pushThemeNative(serialized)` 之后还调了 `reloadOverlay()`，NativeBridge 会 `OverlayService.reload()` /
+  `FoliaWallpaperService.reload()` → `webView.reload()`，把悬浮窗/壁纸整页销毁重载 → 每次 AI 主题生效闪一下。
+  现在 persist **不再 reload**：主题走 `ThemePush.push` 广播 → 每个页面的 `__foliaThemePushed`（由
+  useLiteTheme 注册，所有 Lite 页面共享 useLiteModel）就地 `setDualTheme` → `model.theme` → LiteOverlayApp 的
+  displayTheme/outgoingTheme 交叉过渡，颜色变量、场景等自然更新。WebView 被冻结没收到广播时，
+  900ms 的 `applyNative()` 轮询 `readNativeThemeCache()` 兜底，同样只 setState 不重载。`__foliaThemePushed`
+  成功后要把 `nativeThemeRef.current = raw` 对齐，否则兜底轮询会把同一主题再 set 一次、多一轮过渡。
+  不要再把 reload 加回来；`LiteApp` 里那个 visualizer 设置变化触发的 reloadOverlay 是另一回事（不是主题）。
 - **设置时间轴（SettingsStore 时间轴）**：主界面可能没在前台/已经被划掉，壁纸层的设置面板会用本地
   store 改设置。所有写入都落进同一个 `SettingsStore`（`filesDir/ui-settings.json`），并追加到
   `filesDir/settings-timeline/timeline.json`：`{rev, updatedAt, writer, entries:[{rev,at,writer,key,value?|removed}]}`

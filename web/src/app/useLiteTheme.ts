@@ -39,7 +39,6 @@ import {
     cachedAiTheme,
     pushThemeNative,
     readNativeThemeCache,
-    reloadOverlay,
     saveAiThemeNative,
     writeNativeThemeCache,
 } from '../bridge';
@@ -188,8 +187,10 @@ export function useLiteTheme(
         void saveToCache('last_dual_theme', normalized).catch(() => {});
         if (key) void saveToCache(`dual_theme_${key}`, normalized).catch(() => {});
         saveStoredLastAppliedThemePointer(nextMode);
-        // 主界面改主题后让悬浮窗重新读同一份缓存；悬浮窗自己没有这个方法，安全忽略。
-        reloadOverlay();
+        // 不在这里 reloadOverlay()：主题已经通过上面 pushThemeNative 的 ThemePush 广播 + 原生
+        // activeThemeJson 缓存动态送进悬浮窗 / 锁屏 / 妙控窗 / 壁纸的 __foliaThemePushed（或在它们的
+        // 900ms applyNative 兜底轮询里读到），各页就地 setDualTheme 做颜色过渡。以前这里调
+        // reload 会把悬浮窗/壁纸 WebView 整个销毁重建，每次 AI 主题生效都闪一下。
     }, []);
 
     // 原生广播：无论哪个页面生成了主题，另外两个页面都立即应用同一份。
@@ -216,6 +217,9 @@ export function useLiteTheme(
                     songKey: parsed.songKey ?? songKey,
                 });
                 localStorage.setItem(ACTIVE_THEME_KEY, serialized);
+                // 已经收到这次 push 并就地应用了：把原生缓存指针对齐，别让 900ms 的 applyNative
+                // 兜底轮询又把同一份主题 set 一次（会触发第二次过渡）。
+                nativeThemeRef.current = raw;
             } catch {
                 // 广播内容不合法就忽略，等下一次同步。
             }
