@@ -55,6 +55,13 @@
             (function () {
                 const native = window.FoliaNative;
                 if (!native || typeof native.storageGet !== 'function') return;
+                // 设置时间轴：本页每次写原生 SettingsStore 后记下最新 rev；主界面回到前台时
+                // 用 __foliaSeenSettingsRev 和原生 settingsRevision() 比较，原生更新就重载读回。
+                const rememberRev = () => {
+                    try {
+                        window.__foliaSeenSettingsRev = Number(native.settingsRevision()) || 0;
+                    } catch (_) {}
+                };
                 try {
                     // One-time migration from the old per-origin localStorage.
                     const old = window.localStorage;
@@ -75,12 +82,15 @@
                     };
                     proto.setItem = function (key, value) {
                         native.storageSet(String(key), String(value));
+                        rememberRev();
                     };
                     proto.removeItem = function (key) {
                         native.storageRemove(String(key));
+                        rememberRev();
                     };
                     proto.clear = function () {
                         native.storageClear();
+                        rememberRev();
                     };
                     proto.key = function (index) {
                         try {
@@ -103,6 +113,7 @@
                             },
                         });
                     } catch (_) {}
+                    rememberRev();
                 } catch (_) {}
             })();
         </script>

@@ -17,12 +17,14 @@ import { useLiteFx } from './useLiteFx';
 import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import { useLiteRandomVisualizerMode } from './useLiteRandomVisualizerMode';
+import { useLiteUiScale } from './useLiteUiScale';
 import { ModBackgroundHost, useLiteModRegistrations, useLiteModRegistry } from './LiteModHost';
 import { areLiteModsLoaded } from './liteMods';
 import { installOverlayModTransparency } from './overlayModTransparency';
 import SceneHost from '@/components/scenes/engine/SceneHost';
 import { VisualizerBackdropLayers } from '@/components/visualizer/VisualizerBackdrop';
-import WallpaperControls from './WallpaperControls';
+import LitePlayerPage from '../pages/LitePlayerPage';
+import { usePlayerChromeSettingsStore } from '@/stores/usePlayerChromeSettingsStore';
 
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
 /** 壁纸显示：同一块舞台直接画到动态壁纸上——界面壳全都没有，但背景 / 视频 / 场景都保留。 */
@@ -48,6 +50,8 @@ export default function LiteOverlayApp() {
     // 晚一步的话「自定义表情包」守卫看到空包，会把 emojiPackSource 改回内置。
     useLiteAssets();
     const model = useLiteModel();
+    // 触摸支持时会渲染主界面同款的 LitePlayerPage，界面缩放也要跟主界面用同一个值。
+    useLiteUiScale(model.state.uiScale);
     useLiteVideoBackground();
 
     const randomEnabled = useVisualizerSettingsStore(state => state.randomVisualizerModePerSong);
@@ -203,39 +207,77 @@ export default function LiteOverlayApp() {
     }, [model.refresh]);
 
     /*
-     * 从最近任务划掉应用后：原生会把壁纸切成「只有背景的一帧静态画面」——
-     * 这里负责把画面切成只剩背景层（没有歌词样式、没有控件），画好两帧后通知原生来抓图；
-     * 原生抓到图就销毁 WebView 并一直显示那张图，不再有任何更新。
+     * 壁纸层的「点击回传」：WallpaperService.onTouchEvent 把一次合法点击的表面坐标发过来，
+     * 这里换算成 CSS 坐标后自己命中元素并派发 pointerdown/up + click。
+     * 虚拟屏里的 WebView 对合成 MotionEvent 的命中不稳定，所以走页面内同一套 DOM 事件链；
+     * 每次只发一组 down/up/click，不发 pointermove（不拖拽、不识别手势）。
      */
-    const [wallpaperBgOnly, setWallpaperBgOnly] = useState(false);
     useEffect(() => {
         if (!WALLPAPER_MODE) return undefined;
-        const host = window as unknown as { __foliaWallpaperBackgroundOnly?: () => void };
-        const handler = () => setWallpaperBgOnly(true);
-        host.__foliaWallpaperBackgroundOnly = handler;
+        const host = window as unknown as { __foliaWallpaperTap?: (x: number, y: number) => boolean };
+        host.__foliaWallpaperTap = (x, y) => {
+            try {
+                const target = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (!target) return false;
+                // <input type=range>：合成 click 不会改值，按点击的横向位置直接算值写回。
+                const range = target instanceof HTMLInputElement && target.type === 'range'
+                    ? target
+                    : (target.closest('input[type=range]') as HTMLInputElement | null);
+                if (range) {
+                    const rect = range.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (x - rect.left) / Math.max(1, rect.width)));
+                    const min = Number(range.min || 0);
+                    const max = Number(range.max || 100);
+                    const step = Number(range.step || 1);
+                    const raw = min + ratio * (max - min);
+                    const value = Math.max(min, Math.min(max, Math.round(raw / step) * step));
+                    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                    setter?.call(range, String(value));
+                    range.dispatchEvent(new Event('input', { bubbles: true }));
+                    range.dispatchEvent(new Event('change', { bubbles: true }));
+                    return true;
+                }
+                const init = {
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                    view: window,
+                    clientX: x,
+                    clientY: y,
+                    button: 0,
+                };
+                try {
+                    target.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerId: 1, pointerType: 'touch', isPrimary: true, buttons: 1 }));
+                    target.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerId: 1, pointerType: 'touch', isPrimary: true, buttons: 0 }));
+                } catch (_) {
+                    // 老内核没有 PointerEvent 就算了，后面的 click 仍会走 React 的 onClick。
+                }
+                try {
+                    target.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }));
+                    target.dispatchEvent(new MouseEvent('mouseup', init));
+                } catch (_) {
+                    // ignore
+                }
+                target.dispatchEvent(new MouseEvent('click', init));
+                return true;
+            } catch (_) {
+                return false;
+            }
+        };
         return () => {
-            if (host.__foliaWallpaperBackgroundOnly === handler) delete host.__foliaWallpaperBackgroundOnly;
+            delete host.__foliaWallpaperTap;
         };
     }, []);
-    useEffect(() => {
-        if (!WALLPAPER_MODE || !wallpaperBgOnly) return undefined;
-        let raf1 = 0;
-        let raf2 = 0;
-        let timer = 0;
-        raf1 = window.requestAnimationFrame(() => {
-            raf2 = window.requestAnimationFrame(() => {
-                timer = window.setTimeout(() => {
-                    (window as unknown as { FoliaNative?: { notifyWallpaperBackgroundReady?: () => void } })
-                        .FoliaNative?.notifyWallpaperBackgroundReady?.();
-                }, 80);
-            });
-        });
-        return () => {
-            window.cancelAnimationFrame(raf1);
-            window.cancelAnimationFrame(raf2);
-            window.clearTimeout(timer);
-        };
-    }, [wallpaperBgOnly]);
+
+    /*
+     * 「播放条高度」只作用于壁纸层：主界面的底部胶囊用的是同一个全局偏移量 playerBottomBarOffset。
+     * 这里只在本页内存里把它改成壁纸设置的值（setState 不写 localStorage），主界面播放条不受影响。
+     */
+    useLayoutEffect(() => {
+        if (!WALLPAPER_MODE) return;
+        const height = Math.max(32, Math.min(300, Math.round(Number(model.state.wallpaperBarHeight ?? 96))));
+        usePlayerChromeSettingsStore.setState({ playerBottomBarOffset: height });
+    }, [model.state.wallpaperBarHeight]);
 
     // 歌词舞台首帧画好后再通知原生淡入；否则会先闪一下空舞台，更新歌词时也会闪。
     const hasLyrics = model.lines.length > 0;
@@ -330,15 +372,17 @@ export default function LiteOverlayApp() {
         );
     };
 
-    return (
-        <div
-            className={WALLPAPER_MODE
-                ? 'lite-wallpaper-stage fixed inset-0 overflow-hidden'
-                : `lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
-            style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
-        >
-            {WALLPAPER_MODE && wallpaperBgOnly ? (
-                // 「后台划掉」后的静态壁纸：只保留背景层，没有歌词样式 / 文字 / 触摸控件。
+    /*
+     * 没有歌词（没歌 / 歌词还没匹配到 / 播放器被划掉）时，壁纸只剩背景：隐藏歌词、控件等所有 UI；
+     * 背景用 staticMode + paused 渲染，不再跟着时钟 / 频谱跳动 —— 无歌词时空舞台会一直乱跳又低帧。
+     */
+    const noLyrics = !model.song || model.lines.length === 0;
+    if (WALLPAPER_MODE && noLyrics) {
+        return (
+            <div
+                className="lite-wallpaper-stage fixed inset-0 overflow-hidden"
+                style={{ ...themeStyle, backgroundColor: 'var(--bg-color)', color: 'var(--text-primary)' }}
+            >
                 <div className="absolute inset-0" style={{ backgroundColor: 'var(--bg-color)' }}>
                     <VisualizerBackdropLayers
                         theme={displayTheme}
@@ -357,8 +401,26 @@ export default function LiteOverlayApp() {
                         }}
                     />
                 </div>
-            ) : (
-            <>
+            </div>
+        );
+    }
+
+    /*
+     * 触摸支持打开后，壁纸直接渲染主界面同款的 LitePlayerPage：一样的底部播放条、快捷按钮、
+     * 右下角面板把手，以及可以调所有设置的完整面板。它只是画在壁纸的虚拟屏窗口里；
+     * 触摸由原生过滤成「点击」后经 __foliaWallpaperTap 回传。
+     */
+    if (WALLPAPER_MODE && model.state.wallpaperTouchEnabled) {
+        return <LitePlayerPage model={model} />;
+    }
+
+    return (
+        <div
+            className={WALLPAPER_MODE
+                ? 'lite-wallpaper-stage fixed inset-0 overflow-hidden'
+                : `lite-overlay-stage fixed inset-0 overflow-hidden${LOCK_SCREEN_MODE ? ' lite-lock-stage' : ''}`}
+            style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
+        >
             <PlayerBottomBarLayoutContext.Provider value>
                 {mode.startsWith('mod:') && !modVisualizer && areLiteModsLoaded() ? (
                     <div className="absolute inset-0 z-0 flex items-center justify-center bg-transparent px-6 text-center text-[12px] text-white/55">{lt("auto.ef5b18873a", "模组没加载或已关掉，换个歌词样式试试")}</div>
@@ -370,14 +432,6 @@ export default function LiteOverlayApp() {
                     </>
                 )}
             </PlayerBottomBarLayoutContext.Provider>
-            {/* 壁纸触摸支持：只显示一块可点的播放条（上一首 / 播放暂停 / 下一首 / 切换动画）。
-                触摸由原生 WallpaperService 过滤成「点击」再转发进来，手势不会传到这里。 */}
-            {WALLPAPER_MODE && model.state.wallpaperTouchEnabled && (
-                <WallpaperControls
-                    model={model}
-                    heightDp={Number(model.state.wallpaperBarHeight ?? 96)}
-                />
-            )}
             {remoteCard?.visible && !LOCK_SCREEN_MODE && (
                 /*
                  * 锁定状态的妙控窗并到舞台上画：两个 overlay 窗口叠加时，Android 12+ 按「同一 UID
@@ -412,8 +466,6 @@ export default function LiteOverlayApp() {
                         }}
                     />
                 </div>
-            )}
-            </>
             )}
         </div>
     );

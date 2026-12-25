@@ -6,10 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -18,12 +15,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.util.Log
+import android.view.Gravity
 import android.view.MotionEvent
-import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -43,8 +41,6 @@ import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
 import com.folialite.overlay.OverlayBridge
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * 「壁纸显示」：把和悬浮窗同一块可视化舞台（保留背景 / 视频背景 / 场景，去掉全部界面壳）
@@ -72,14 +68,11 @@ class FoliaWallpaperService : WallpaperService() {
         private var destroyed = false
         private var lastLyricRev = -1
         private var lastMediaSig = ""
+        private var rootView: FrameLayout? = null
         private var touchCancelled = false
         private var touchDownX = 0f
         private var touchDownY = 0f
         private val touchSlop by lazy { 24f * resources.displayMetrics.density }
-        private var dormantCaptured = false
-        private var dormantBitmap: Bitmap? = null
-
-        private fun dormantFile(): File = File(this@FoliaWallpaperService.filesDir, "wallpaper-dormant.png")
 
         private val assetLoader by lazy {
             WebViewAssetLoader.Builder()
@@ -173,12 +166,6 @@ class FoliaWallpaperService : WallpaperService() {
                 drawFallback(holder)
                 return
             }
-            if (Prefs.wallpaperDormant) {
-                // 主界面被最近任务划掉后的休眠态：只画保存下来的那一帧背景，不创建 WebView、不更新。
-                if (display != null || web != null) stopRendering()
-                drawDormant(holder)
-                return
-            }
             val vd = display
             if (vd == null || web == null) {
                 startRendering(holder)
@@ -188,6 +175,7 @@ class FoliaWallpaperService : WallpaperService() {
             runCatching {
                 if (vd.surface != holder.surface) vd.surface = holder.surface
                 vd.resize(width, height, resources.displayMetrics.densityDpi)
+                applyOrientation()
                 evaluate(REFRESH_JS)
             }.onFailure {
                 Log.w(TAG, "resize virtual display failed, rebuilding", it)
@@ -198,11 +186,12 @@ class FoliaWallpaperService : WallpaperService() {
         /**
          * 壁纸层的触摸：只吃「点击」。
          *
-         * 系统（桌面）只会把落在壁纸上的触摸送到这里；滑动翻页等手势本来就被桌面消费。
-         * 这里再滤一次：按下后位移超过 touchSlop、按住太久（> 600ms）或出现第二根手指就发
-         * ACTION_CANCEL，不让 WebView 里的控件进入拖动 / 长按；只有原地抬手才作为一次点击
-         * 转发给虚拟屏 Presentation 里的 WebView。虚拟屏没有真实输入设备，所以直接
-         * dispatchTouchEvent，坐标按壁纸表面 → WebView 视图尺寸换算。
+         * 系统（桌面）会把落在壁纸上的触摸也送一份到这里；滑动翻页等手势本来就被桌面消费。
+         * 这里再滤一次：按下后位移超过 touchSlop、按住太久（> 600ms）或出现第二根手指就作废，
+         * 只有原地抬手才当成一次点击。点击不再直接 dispatchTouchEvent（虚拟屏里的 WebView
+         * 对合成 MotionEvent 的命中不稳定），而是把坐标换算成页面 CSS 坐标，调页面里的
+         * `window.__foliaWallpaperTap(x, y)`：由它 elementFromPoint 命中元素并派发
+         * pointerdown/up + click，跟真实点击走同一条 React 事件链。
          */
         override fun onTouchEvent(event: MotionEvent) {
             if (!Prefs.wallpaperTouchEnabled) return
@@ -211,7 +200,6 @@ class FoliaWallpaperService : WallpaperService() {
                     touchCancelled = false
                     touchDownX = event.x
                     touchDownY = event.y
-                    forwardTouch(event, MotionEvent.ACTION_DOWN)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (touchCancelled) return
@@ -221,49 +209,83 @@ class FoliaWallpaperService : WallpaperService() {
                         SystemClock.uptimeMillis() - event.downTime > 600L
                     ) {
                         touchCancelled = true
-                        forwardTouch(event, MotionEvent.ACTION_CANCEL)
                     }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (!touchCancelled) {
-                        touchCancelled = true
-                        forwardTouch(event, MotionEvent.ACTION_CANCEL)
-                    }
+                    touchCancelled = true
                 }
                 MotionEvent.ACTION_UP -> {
                     val moved = kotlin.math.abs(event.x - touchDownX) > touchSlop ||
                         kotlin.math.abs(event.y - touchDownY) > touchSlop
                     val tooLong = event.eventTime - event.downTime > 600L
-                    if (!touchCancelled && !moved && !tooLong) {
-                        forwardTouch(event, MotionEvent.ACTION_UP)
-                    } else if (!touchCancelled) {
-                        forwardTouch(event, MotionEvent.ACTION_CANCEL)
-                    }
+                    if (!touchCancelled && !moved && !tooLong) dispatchTap(event.x, event.y)
                     touchCancelled = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    if (!touchCancelled) forwardTouch(event, MotionEvent.ACTION_CANCEL)
                     touchCancelled = false
                 }
             }
         }
 
-        private fun forwardTouch(event: MotionEvent, action: Int) {
+        /**
+         * 表面像素 → 页面 CSS 像素，调页面里的点击分发函数。
+         * 强制横屏时 WebView 在容器里顺时针转了 90°（布局尺寸为长边 × 短边），坐标要逆变换：
+         *   localX = surfaceY, localY = surfaceW - surfaceX
+         * 普通模式 view 尺寸就是表面尺寸，直接按 density 换成 CSS px。
+         */
+        private fun dispatchTap(surfaceX: Float, surfaceY: Float) {
             val view = web ?: return
             if (!running) return
-            val sx = if (surfaceW > 0 && view.width > 0) view.width.toFloat() / surfaceW else 1f
-            val sy = if (surfaceH > 0 && view.height > 0) view.height.toFloat() / surfaceH else 1f
-            // 从原事件复制，保留 source / toolType / downTime；只改 action 和坐标。
-            val copy = MotionEvent.obtain(event)
-            copy.action = action
-            copy.setLocation(event.x * sx, event.y * sy)
-            try {
-                view.dispatchTouchEvent(copy)
-            } catch (error: Throwable) {
-                Log.w(TAG, "dispatch touch failed", error)
-            } finally {
-                copy.recycle()
+            val density = resources.displayMetrics.density.coerceAtLeast(0.5f)
+            val forced = Prefs.forceLandscape && Prefs.forceLandscapeWallpaper && surfaceH > surfaceW
+            val localX: Float
+            val localY: Float
+            if (forced) {
+                localX = surfaceY
+                localY = surfaceW - surfaceX
+            } else {
+                localX = surfaceX * (if (view.width > 0) view.width.toFloat() / surfaceW else 1f)
+                localY = surfaceY * (if (view.height > 0) view.height.toFloat() / surfaceH else 1f)
             }
+            val cssX = localX / density
+            val cssY = localY / density
+            evaluate("window.__foliaWallpaperTap&&window.__foliaWallpaperTap($cssX,$cssY)")
+        }
+
+        /**
+         * 壁纸页被强制横屏时：和悬浮窗一样，不转系统，只把里面的 WebView 在容器里顺时针转 90°，
+         * 让内容按「长边 × 短边」排版；只影响壁纸层（Prefs.forceLandscapeWallpaper）。
+         */
+        private fun applyOrientation() {
+            val view = web ?: return
+            val root = rootView ?: return
+            if (surfaceW <= 0 || surfaceH <= 0) return
+            val forced = Prefs.forceLandscape && Prefs.forceLandscapeWallpaper && surfaceH > surfaceW
+            val child = (view.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            if (forced) {
+                val longSide = maxOf(surfaceW, surfaceH)
+                val shortSide = minOf(surfaceW, surfaceH)
+                child.width = longSide
+                child.height = shortSide
+                child.gravity = Gravity.TOP or Gravity.START
+                view.layoutParams = child
+                view.rotation = 90f
+                view.translationX = -(longSide - shortSide) / 2f
+                view.translationY = (longSide - shortSide) / 2f
+            } else {
+                child.width = FrameLayout.LayoutParams.MATCH_PARENT
+                child.height = FrameLayout.LayoutParams.MATCH_PARENT
+                child.gravity = Gravity.TOP or Gravity.START
+                view.layoutParams = child
+                view.rotation = 0f
+                view.translationX = 0f
+                view.translationY = 0f
+            }
+            view.requestLayout()
+            root.requestLayout()
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
@@ -297,8 +319,6 @@ class FoliaWallpaperService : WallpaperService() {
             runCatching { this@FoliaWallpaperService.unregisterReceiver(assetReceiver) }
             if (instance === this) instance = null
             stopRendering()
-            dormantBitmap?.let { runCatching { it.recycle() } }
-            dormantBitmap = null
             super.onDestroy()
         }
 
@@ -320,8 +340,20 @@ class FoliaWallpaperService : WallpaperService() {
             display = vd
             val p = Presentation(this@FoliaWallpaperService, vd.display, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
             val view = createWebView(p.context)
+            // 包一层 FrameLayout：强制横屏（壁纸）时和 OverlayService 一样在里面旋转 WebView。
+            val container = FrameLayout(this@FoliaWallpaperService).apply {
+                clipChildren = false
+                clipToPadding = false
+                addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
             p.setContentView(
-                view,
+                container,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
             )
             p.window?.apply {
@@ -342,9 +374,11 @@ class FoliaWallpaperService : WallpaperService() {
                 return
             }
             presentation = p
+            rootView = container
             web = view
             running = true
             Log.i(TAG, "rendering started ${w}x${h} dpi=$dpi")
+            applyOrientation()
             lastLyricRev = LyricRepo.revision
             lastMediaSig = mediaSignature()
             // 页面首帧 / 状态初始化完成后再催一次，免得错过启动瞬间的原生事件。
@@ -357,6 +391,7 @@ class FoliaWallpaperService : WallpaperService() {
             val vd = display
             // 先清字段：dismiss 会回调 OnDismissListener，别让它把下一次重建的状态清掉。
             web = null
+            rootView = null
             presentation = null
             display = null
             // 先把 Presentation 窗口摘掉（WebView 已不在 window 上），再 destroy / release。
@@ -380,134 +415,6 @@ class FoliaWallpaperService : WallpaperService() {
                     holder.unlockCanvasAndPost(canvas)
                 }
             }.onFailure { Log.w(TAG, "draw fallback failed", it) }
-        }
-
-        /* ────────────────── 最近任务划掉后的「一帧静态背景」休眠态 ────────────────── */
-
-        /**
-         * 主界面任务被划掉：让页面先隐藏歌词 / 控件、只画背景层；
-         * 页面画好后会回调 [captureDormant]，兜底 1.5 秒后也抓一次。
-         */
-        fun enterDormant() {
-            handler.post {
-                if (destroyed) return@post
-                if (!Prefs.wallpaperDormant) Prefs.wallpaperDormant = true
-                if (dormantCaptured) return@post
-                if (display == null || web == null) return@post
-                evaluate("window.__foliaWallpaperBackgroundOnly && window.__foliaWallpaperBackgroundOnly()")
-                handler.postDelayed({ captureDormant() }, 1500L)
-            }
-        }
-
-        /** 把当前「只有背景」的画面抓成一帧存起来，然后销毁 WebView，只留这张静态图。 */
-        fun captureDormant() {
-            handler.post { captureDormantNow() }
-        }
-
-        private fun captureDormantNow() {
-            if (destroyed || dormantCaptured) return
-            if (!Prefs.wallpaperDormant) return
-            val p = presentation ?: return
-            val window = p.window ?: return
-            val w = surfaceW
-            val h = surfaceH
-            if (w <= 0 || h <= 0) return
-            dormantCaptured = true
-            val bitmap = try {
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            } catch (error: Throwable) {
-                Log.w(TAG, "dormant bitmap alloc failed", error)
-                null
-            } ?: return
-            try {
-                PixelCopy.request(window, bitmap, { result ->
-                    if (destroyed || !Prefs.wallpaperDormant) {
-                        bitmap.recycle()
-                        return@request
-                    }
-                    if (result == PixelCopy.SUCCESS) {
-                        Log.i(TAG, "dormant frame captured ${bitmap.width}x${bitmap.height}")
-                        saveDormantBitmap(bitmap)
-                        freezeToDormantBitmap()
-                    } else {
-                        // 抓图失败：至少页面已经切成「只有背景」的静态画面，保持住等下次打开 App 重建。
-                        Log.w(TAG, "PixelCopy failed: $result; keeping background-only page")
-                        dormantCaptured = false
-                        bitmap.recycle()
-                    }
-                }, handler)
-            } catch (error: Throwable) {
-                Log.w(TAG, "PixelCopy request failed", error)
-                dormantCaptured = false
-                bitmap.recycle()
-            }
-        }
-
-        private fun saveDormantBitmap(bitmap: Bitmap) {
-            runCatching {
-                FileOutputStream(dormantFile()).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-            }.onFailure { Log.w(TAG, "save dormant bitmap failed", it) }
-            val previous = dormantBitmap
-            dormantBitmap = bitmap
-            if (previous != null && previous !== bitmap) runCatching { previous.recycle() }
-        }
-
-        /** 停掉 WebView / 虚拟屏（不再有任何更新），等 BufferQueue 放开后把静态帧画到壁纸表面。 */
-        private fun freezeToDormantBitmap() {
-            val holder = surfaceHolder
-            stopRendering()
-            handler.postDelayed({
-                if (!destroyed && surfaceReady && Prefs.wallpaperDormant && display == null) drawDormant(holder)
-            }, 350L)
-        }
-
-        private fun loadDormantBitmap(): Bitmap? {
-            val file = dormantFile()
-            if (!file.exists()) return null
-            return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.also { dormantBitmap = it }
-        }
-
-        /** 只画这一张静态图：全屏缩放、一次 lockCanvas，不跑任何 WebView / 动画。 */
-        private fun drawDormant(holder: SurfaceHolder) {
-            runCatching {
-                val canvas = holder.lockCanvas() ?: return
-                try {
-                    canvas.drawColor(Color.rgb(9, 9, 11))
-                    val bitmap = dormantBitmap ?: loadDormantBitmap()
-                    if (bitmap != null && !bitmap.isRecycled) {
-                        // 居中裁切铺满：转屏后静态帧比例变了也不拉伸变形。
-                        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                        val dw = canvas.width.toFloat()
-                        val dh = canvas.height.toFloat()
-                        val bw = bitmap.width.toFloat()
-                        val bh = bitmap.height.toFloat()
-                        if (dw > 0f && dh > 0f && bw > 0f && bh > 0f) {
-                            val scale = maxOf(dw / bw, dh / bh)
-                            canvas.save()
-                            canvas.translate((dw - bw * scale) / 2f, (dh - bh * scale) / 2f)
-                            canvas.scale(scale, scale)
-                            canvas.drawBitmap(bitmap, 0f, 0f, paint)
-                            canvas.restore()
-                        }
-                    }
-                } finally {
-                    holder.unlockCanvasAndPost(canvas)
-                }
-            }.onFailure { Log.w(TAG, "draw dormant bitmap failed", it) }
-        }
-
-        /** 重新打开 App：清掉休眠、重建 WebView，恢复实时舞台。 */
-        fun wakeFromDormant() {
-            handler.post {
-                if (destroyed) return@post
-                if (!Prefs.wallpaperDormant) return@post
-                Prefs.wallpaperDormant = false
-                dormantCaptured = false
-                dormantBitmap?.let { runCatching { it.recycle() } }
-                dormantBitmap = null
-                if (!surfaceReady || !Prefs.wallpaperDisplayEnabled) return@post
-                startRendering(surfaceHolder)
-            }
         }
 
         private fun createWebView(context: Context): WebView = WebView(context).apply {
@@ -560,6 +467,10 @@ class FoliaWallpaperService : WallpaperService() {
             loadUrl(WALLPAPER_URL)
         }
 
+        fun refreshOrientation() {
+            handler.post { applyOrientation() }
+        }
+
         fun evaluate(script: String) {
             if (destroyed) return
             handler.post {
@@ -574,8 +485,6 @@ class FoliaWallpaperService : WallpaperService() {
                 if (destroyed) return@post
                 setTouchEventsEnabled(Prefs.wallpaperTouchEnabled)
                 if (!surfaceReady) return@post
-                // 休眠态只认 wake()；别因为旁路的设置同步把 WebView 又建起来。
-                if (Prefs.wallpaperDormant) return@post
                 if (!Prefs.wallpaperDisplayEnabled) {
                     if (display != null) {
                         stopRendering()
@@ -586,14 +495,18 @@ class FoliaWallpaperService : WallpaperService() {
                     }
                     return@post
                 }
-                if (display == null) startRendering(surfaceHolder) else evaluate(REFRESH_JS)
+                if (display == null) {
+                    startRendering(surfaceHolder)
+                } else {
+                    applyOrientation()
+                    evaluate(REFRESH_JS)
+                }
             }
         }
 
         fun reloadPage() {
             handler.post {
                 if (destroyed) return@post
-                if (Prefs.wallpaperDormant) return@post
                 if (!Prefs.wallpaperDisplayEnabled) {
                     syncWithPrefs()
                     return@post
@@ -608,15 +521,6 @@ class FoliaWallpaperService : WallpaperService() {
                 runCatching { view.reload() }
             }
         }
-    }
-
-    /**
-     * 系统在最近任务里划掉本应用时会回调这里（部分 ROM 只在 Activity 侧回调，那里也接了一份）。
-     * 划掉之后壁纸只留一帧静态背景，不再随媒体 / 歌词更新。
-     */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        enterDormant(applicationContext)
-        super.onTaskRemoved(rootIntent)
     }
 
     companion object {
@@ -663,26 +567,9 @@ class FoliaWallpaperService : WallpaperService() {
             instance?.syncWithPrefs()
         }
 
-        /** 壁纸页已经把画面切成「只有背景」：开始抓这一帧。 */
-        fun markBackgroundReady() {
-            instance?.captureDormant()
-        }
-
-        /**
-         * 最近任务把主界面划掉：壁纸进入「只显示一帧背景」的休眠态。
-         * 先同步落盘标志（进程可能马上被系统收走），再让正在跑的 Engine 抓图并停掉 WebView。
-         */
-        fun enterDormant(@Suppress("UNUSED_PARAMETER") context: Context) {
-            if (!Prefs.wallpaperDisplayEnabled) return
-            if (!Prefs.wallpaperDormant) Prefs.wallpaperDormant = true
-            instance?.enterDormant()
-        }
-
-        /** 用户重新打开 App：结束休眠，重建 WebView，恢复实时舞台。 */
-        fun wake(@Suppress("UNUSED_PARAMETER") context: Context) {
-            if (!Prefs.wallpaperDormant) return
-            val engine = instance
-            if (engine != null) engine.wakeFromDormant() else Prefs.wallpaperDormant = false
+        /** 「强制横屏 → 壁纸」设置变化后调用：重排壁纸 WebView 的横竖方向。 */
+        fun refreshOrientation(@Suppress("UNUSED_PARAMETER") context: Context) {
+            instance?.refreshOrientation()
         }
     }
 }

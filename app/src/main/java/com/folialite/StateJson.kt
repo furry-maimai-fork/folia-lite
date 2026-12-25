@@ -153,6 +153,7 @@ object StateJson {
             put("forceLandscapeOverlay", Prefs.forceLandscapeOverlay)
             put("forceLandscapeLock", Prefs.forceLandscapeLock)
             put("forceLandscapeRemote", Prefs.forceLandscapeRemote)
+            put("forceLandscapeWallpaper", Prefs.forceLandscapeWallpaper)
             put("aiLyricMatchEnabled", Prefs.aiLyricMatchEnabled)
             put("aiLyricPackages", Prefs.aiLyricPackages)
             put("remoteWindowEnabled", Prefs.remoteWindowEnabled)

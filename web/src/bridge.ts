@@ -276,6 +276,8 @@ export type StateData = {
     forceLandscapeOverlay?: boolean;
     forceLandscapeLock?: boolean;
     forceLandscapeRemote?: boolean;
+    /** 强制横屏：壁纸层（只转壁纸里的 WebView，不动系统方向）。 */
+    forceLandscapeWallpaper?: boolean;
     aiLyricMatchEnabled?: boolean;
     aiLyricPackages?: string;
     remoteWindowEnabled?: boolean;
@@ -403,7 +405,7 @@ type NativeBridge = {
     setLockScreenVisualizer?: (enabled: boolean) => void;
     setPlaybackGestures?: (doubleTapPause: boolean, swipeSwitch: boolean) => void;
     setUiScale?: (scale: number) => void;
-    setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean, remote: boolean) => void;
+    setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean, remote: boolean, wallpaper: boolean) => void;
     setAiLyricMatch?: (enabled: boolean, packagesJson: string) => void;
     setRemoteWindow?: (enabled: boolean) => void;
     setRemoteWindowStyle?: (opacity: number, color: string) => void;
@@ -634,6 +636,7 @@ const demoState: StateData = {
     forceLandscapeOverlay: false,
     forceLandscapeLock: false,
     forceLandscapeRemote: false,
+    forceLandscapeWallpaper: false,
     aiLyricMatchEnabled: false,
     aiLyricPackages: '[]',
     remoteWindowEnabled: false,
@@ -1045,9 +1048,10 @@ export function setForceLandscape(
     overlay: boolean,
     lock: boolean,
     remote: boolean,
+    wallpaper = false,
 ) {
     try {
-        bridge?.setForceLandscape?.(enabled, main, overlay, lock, remote);
+        bridge?.setForceLandscape?.(enabled, main, overlay, lock, remote, wallpaper);
     } catch (_) {
         // ignore
     }

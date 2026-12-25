@@ -87,11 +87,6 @@ class OverlayBridge(
         if (onStageReady != null) onStageReady.invoke() else OverlayService.markContentReady()
     }
 
-    /** 壁纸页面已切到「只有背景」的画面：原生现在可以抓这一帧做静态休眠壁纸了。 */
-    @JavascriptInterface
-    fun notifyWallpaperBackgroundReady() {
-        com.folialite.wallpaper.FoliaWallpaperService.markBackgroundReady()
-    }
 
     @JavascriptInterface
     fun listApps(): String = com.folialite.AppVisibility.listJson(context)
@@ -122,7 +117,7 @@ class OverlayBridge(
     @JavascriptInterface
     fun storageSet(key: String, value: String) {
         val previous = com.folialite.SettingsStore.get(key)
-        com.folialite.SettingsStore.set(key, value)
+        com.folialite.SettingsStore.set(key, value, "stage")
         if (key == "scene_id") OverlayService.refreshVisibility()
         // 壁纸 / 悬浮窗 / 锁屏里手动换歌词动画：和主界面一样广播给所有页面（各页只改 store，不再写回）。
         if (key == "visualizer_mode" && previous != value) {
@@ -140,7 +135,7 @@ class OverlayBridge(
 
     @JavascriptInterface
     fun storageRemove(key: String) {
-        com.folialite.SettingsStore.remove(key)
+        com.folialite.SettingsStore.remove(key, "stage")
         if (key == "scene_id") OverlayService.refreshVisibility()
         if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(context)
@@ -151,10 +146,17 @@ class OverlayBridge(
     fun storageKeys(): String = com.folialite.SettingsStore.keys()
 
     @JavascriptInterface
-    fun storageClear() = com.folialite.SettingsStore.clear()
+    fun storageClear() = com.folialite.SettingsStore.clear("stage")
 
     @JavascriptInterface
-    fun storageImport(raw: String) = com.folialite.SettingsStore.importAll(raw)
+    fun storageImport(raw: String) = com.folialite.SettingsStore.importAll(raw, "stage")
+
+    /** 设置时间轴版本号 / 内容：壁纸 / 悬浮窗等舞台页也能看到原生时间轴。 */
+    @JavascriptInterface
+    fun settingsRevision(): Long = com.folialite.SettingsStore.revision()
+
+    @JavascriptInterface
+    fun settingsTimeline(): String = com.folialite.SettingsStore.timelineJson()
 
     /** 悬浮窗自己要能读到频谱设置（主界面不在前台时由它本地分析文件/模拟/麦克风）。 */
     @JavascriptInterface

@@ -356,11 +356,13 @@ class GeckoNativeBridge(private val context: Context) {
                     val overlay = args.optBoolean(2)
                     val lock = args.optBoolean(3)
                     val remote = args.optBoolean(4)
+                    val wallpaper = args.optBoolean(5)
                     Prefs.forceLandscape = enabled
                     Prefs.forceLandscapeMain = main
                     Prefs.forceLandscapeOverlay = overlay
                     Prefs.forceLandscapeLock = lock
                     Prefs.forceLandscapeRemote = remote
+                    Prefs.forceLandscapeWallpaper = wallpaper
                     val activity = context as? Activity
                     activity?.runOnUiThread {
                         activity.requestedOrientation = if (enabled && main) {
@@ -371,6 +373,7 @@ class GeckoNativeBridge(private val context: Context) {
                     }
                     com.folialite.overlay.OverlayService.refreshOrientation(context)
                     com.folialite.remote.RemoteWindowService.refreshOrientation(context)
+                    com.folialite.wallpaper.FoliaWallpaperService.refreshOrientation(context)
                     ""
                 }
                 /* ---------------------------------------------------------- 多端同步（与 NativeBridge 对齐） */
@@ -533,12 +536,14 @@ class GeckoNativeBridge(private val context: Context) {
                     ""
                 }
                 "isGeckoBuild" -> "__FOLIA_TRUE__"
+                "settingsRevision" -> com.folialite.SettingsStore.revision().toString()
+                "settingsTimeline" -> com.folialite.SettingsStore.timelineJson()
                 "storageAll" -> com.folialite.SettingsStore.all()
                 "storageGet" -> com.folialite.SettingsStore.get(args.optString(0))
                 "storageSet" -> {
                     val key = args.optString(0)
                     val previous = com.folialite.SettingsStore.get(key)
-                    com.folialite.SettingsStore.set(key, args.optString(1))
+                    com.folialite.SettingsStore.set(key, args.optString(1), "main")
                     if (key == "scene_id" || key == "scene_options") {
                         if (Prefs.wallpaperDisplayEnabled) {
                             com.folialite.wallpaper.FoliaWallpaperService.reload(context)
@@ -555,7 +560,7 @@ class GeckoNativeBridge(private val context: Context) {
                 }
                 "storageRemove" -> {
                     val key = args.optString(0)
-                    com.folialite.SettingsStore.remove(key)
+                    com.folialite.SettingsStore.remove(key, "main")
                     if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
                         com.folialite.wallpaper.FoliaWallpaperService.reload(context)
                     }

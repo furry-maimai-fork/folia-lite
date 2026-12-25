@@ -176,19 +176,9 @@ object Prefs {
 
     /** 壁纸层播放条距屏幕底部的高度（dp）；只在壁纸页面生效，不影响主界面播放条的位置。 */
     var wallpaperBarHeightDp: Int
-        get() = sp.getInt("wallpaper_bar_height_dp", 96).coerceIn(0, 300)
-        set(value) = sp.edit().putInt("wallpaper_bar_height_dp", value.coerceIn(0, 300)).apply()
+        get() = sp.getInt("wallpaper_bar_height_dp", 96).coerceIn(32, 300)
+        set(value) = sp.edit().putInt("wallpaper_bar_height_dp", value.coerceIn(32, 300)).apply()
 
-    /**
-     * 从最近任务划掉主界面后，壁纸进入「只显示一帧背景」的休眠态：不再有任何更新。
-     * 重新打开 App（MainActivity.onResume）时清掉，壁纸恢复成实时舞台。
-     * 用 commit() 同步落盘：划任务后进程可能在下一毫秒就被系统收走。
-     */
-    var wallpaperDormant: Boolean
-        get() = sp.getBoolean("wallpaper_dormant", false)
-        set(value) {
-            sp.edit().putBoolean("wallpaper_dormant", value).commit()
-        }
 
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean
@@ -341,6 +331,11 @@ object Prefs {
     var forceLandscapeRemote: Boolean
         get() = sp.getBoolean("force_landscape_remote", false)
         set(value) { sp.edit().putBoolean("force_landscape_remote", value).commit() }
+
+    /** 强制横屏：壁纸层（VirtualDisplay 里的 WebView 自己转 90°，不动系统方向）。 */
+    var forceLandscapeWallpaper: Boolean
+        get() = sp.getBoolean("force_landscape_wallpaper", false)
+        set(value) { sp.edit().putBoolean("force_landscape_wallpaper", value).commit() }
 
     var aiLyricMatchEnabled: Boolean
         get() = sp.getBoolean("ai_lyric_match_enabled", false)

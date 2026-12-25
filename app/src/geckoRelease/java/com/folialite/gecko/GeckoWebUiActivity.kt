@@ -422,8 +422,6 @@ class GeckoWebUiActivity : AppCompatActivity() {
         hasResumed = true
         // 从系统壁纸预览 / 授权页回来：下次 state() 立刻看到新的壁纸归属与权限。
         com.folialite.StateJson.invalidatePermissionCache()
-        // 重新打开 App：把可能停在「一帧静态背景」的壁纸恢复成实时舞台。
-        com.folialite.wallpaper.FoliaWallpaperService.wake(applicationContext)
         OverlayService.setAppForeground(true)
         // 回到前台：补拉多端同步被控端前台服务（上次若受 Android 12+ 后台限制只起了进程内服务）。
         runCatching { SyncHostService.sync(this) }
@@ -456,9 +454,6 @@ class GeckoWebUiActivity : AppCompatActivity() {
         server = null
         session?.close()
         session = null
-        if (!isChangingConfigurations) {
-            com.folialite.wallpaper.FoliaWallpaperService.enterDormant(applicationContext)
-        }
         super.onDestroy()
     }
 }

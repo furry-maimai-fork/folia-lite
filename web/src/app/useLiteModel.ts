@@ -200,6 +200,7 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.forceLandscapeOverlay === b.forceLandscapeOverlay
         && a.forceLandscapeLock === b.forceLandscapeLock
         && a.forceLandscapeRemote === b.forceLandscapeRemote
+        && a.forceLandscapeWallpaper === b.forceLandscapeWallpaper
         && a.statusBarLyricsEnabled === b.statusBarLyricsEnabled
         && a.statusBarLyricsBackgroundOpacity === b.statusBarLyricsBackgroundOpacity
         && a.statusBarLyricsWidth === b.statusBarLyricsWidth

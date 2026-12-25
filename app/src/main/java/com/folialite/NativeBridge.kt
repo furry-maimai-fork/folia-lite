@@ -509,15 +509,17 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.media.FoliaClient.beatsJson(activity, title, artist, album, durationMs)
 
     @JavascriptInterface
-    fun setForceLandscape(enabled: Boolean, main: Boolean, overlay: Boolean, lock: Boolean, remote: Boolean) {
+    fun setForceLandscape(enabled: Boolean, main: Boolean, overlay: Boolean, lock: Boolean, remote: Boolean, wallpaper: Boolean) {
         Prefs.forceLandscape = enabled
         Prefs.forceLandscapeMain = main
         Prefs.forceLandscapeOverlay = overlay
         Prefs.forceLandscapeLock = lock
         Prefs.forceLandscapeRemote = remote
+        Prefs.forceLandscapeWallpaper = wallpaper
         activity.applyForceLandscape()
         OverlayService.refreshOrientation(activity)
         com.folialite.remote.RemoteWindowService.refreshOrientation(activity)
+        com.folialite.wallpaper.FoliaWallpaperService.refreshOrientation(activity)
     }
 
     @JavascriptInterface
@@ -727,7 +729,7 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun storageSet(key: String, value: String) {
         val previous = SettingsStore.get(key)
-        SettingsStore.set(key, value)
+        SettingsStore.set(key, value, "main")
         if (key == "scene_id") OverlayService.refreshVisibility()
         // 场景 / 场景参数是壁纸舞台要画的一部分：改了必须让壁纸页重读 SettingsStore。
         if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
@@ -746,7 +748,7 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun storageRemove(key: String) {
-        SettingsStore.remove(key)
+        SettingsStore.remove(key, "main")
         if (key == "scene_id") OverlayService.refreshVisibility()
         if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
@@ -757,10 +759,17 @@ class NativeBridge(private val activity: MainActivity) {
     fun storageKeys(): String = SettingsStore.keys()
 
     @JavascriptInterface
-    fun storageClear() = SettingsStore.clear()
+    fun storageClear() = SettingsStore.clear("main")
 
     @JavascriptInterface
-    fun storageImport(raw: String) = SettingsStore.importAll(raw)
+    fun storageImport(raw: String) = SettingsStore.importAll(raw, "main")
+
+    /** 设置时间轴版本号 / 内容：主界面回到前台时和页面自己看到的 rev 比较，时间轴更新就重载读回。 */
+    @JavascriptInterface
+    fun settingsRevision(): Long = SettingsStore.revision()
+
+    @JavascriptInterface
+    fun settingsTimeline(): String = SettingsStore.timelineJson()
 
     @JavascriptInterface
     fun uiStorage(): String = SettingsStore.all()

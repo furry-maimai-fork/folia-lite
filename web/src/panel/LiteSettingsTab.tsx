@@ -543,6 +543,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const [forceLandscapeOverlay, setForceLandscapeOverlay] = useState(Boolean(model.state.forceLandscapeOverlay));
     const [forceLandscapeLock, setForceLandscapeLock] = useState(Boolean(model.state.forceLandscapeLock));
     const [forceLandscapeRemote, setForceLandscapeRemote] = useState(Boolean(model.state.forceLandscapeRemote));
+    const [forceLandscapeWallpaper, setForceLandscapeWallpaper] = useState(Boolean(model.state.forceLandscapeWallpaper));
 
     const applyForceLandscape = (
         enabled: boolean,
@@ -550,13 +551,15 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         overlay: boolean,
         lock: boolean,
         remote: boolean,
+        wallpaper: boolean,
     ) => {
         setForceLandscapeState(enabled);
         setForceLandscapeMain(main);
         setForceLandscapeOverlay(overlay);
         setForceLandscapeLock(lock);
         setForceLandscapeRemote(remote);
-        setForceLandscape(enabled, main, overlay, lock, remote);
+        setForceLandscapeWallpaper(wallpaper);
+        setForceLandscape(enabled, main, overlay, lock, remote, wallpaper);
     };
     const knownApps = model.state.knownMusicApps ?? [];
     const [fixedWake, setFixedWake] = useState(Boolean(model.state.fixedWakeEnabled));
@@ -717,12 +720,14 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setForceLandscapeOverlay(Boolean(model.state.forceLandscapeOverlay));
         setForceLandscapeLock(Boolean(model.state.forceLandscapeLock));
         setForceLandscapeRemote(Boolean(model.state.forceLandscapeRemote));
+        setForceLandscapeWallpaper(Boolean(model.state.forceLandscapeWallpaper));
     }, [
         model.state.forceLandscape,
         model.state.forceLandscapeMain,
         model.state.forceLandscapeOverlay,
         model.state.forceLandscapeLock,
         model.state.forceLandscapeRemote,
+        model.state.forceLandscapeWallpaper,
     ]);
 
     const beginUiScaleChange = (preview: number, persist: number) => {
@@ -834,7 +839,8 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         setWallpaperTouch(enabled);
     };
     const applyWallpaperBarHeight = (height: number) => {
-        const next = Math.max(0, Math.min(300, Math.round(height)));
+        // 和主界面底部胶囊的偏移量同一个取值范围（基线 32px，最高 300px）。
+        const next = Math.max(32, Math.min(300, Math.round(height)));
         setWallpaperBarHeightState(next);
         setWallpaperBarHeight(next);
     };
@@ -2472,11 +2478,12 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                             value,
                             value
                                 ? (forceLandscapeMain
-                                    || (!forceLandscapeOverlay && !forceLandscapeLock && !forceLandscapeRemote))
+                                    || (!forceLandscapeOverlay && !forceLandscapeLock && !forceLandscapeRemote && !forceLandscapeWallpaper))
                                 : forceLandscapeMain,
                             forceLandscapeOverlay,
                             forceLandscapeLock,
                             forceLandscapeRemote,
+                            forceLandscapeWallpaper,
                         )}
                     />
                 </PanelRow>
@@ -2489,6 +2496,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 { key: 'overlay', label: lt("auto.1727a144e2", "悬浮窗"), selected: forceLandscapeOverlay },
                                 { key: 'remote', label: lt("auto.4acf1a0a47", "妙控窗"), selected: forceLandscapeRemote },
                                 { key: 'lock', label: lt("auto.9778b093c2", "锁屏"), selected: forceLandscapeLock },
+                                { key: 'wallpaper', label: lt("auto.88173e68bf", "壁纸"), selected: forceLandscapeWallpaper },
                             ].map(item => (
                                 <button
                                     key={item.key}
@@ -2499,6 +2507,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                         item.key === 'overlay' ? !item.selected : forceLandscapeOverlay,
                                         item.key === 'lock' ? !item.selected : forceLandscapeLock,
                                         item.key === 'remote' ? !item.selected : forceLandscapeRemote,
+                                        item.key === 'wallpaper' ? !item.selected : forceLandscapeWallpaper,
                                     )}
                                     className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
                                         item.selected
@@ -2713,7 +2722,7 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 <div className="w-[150px]">
                                     <Slider
                                         value={wallpaperBarHeight}
-                                        min={0}
+                                        min={32}
                                         max={300}
                                         step={1}
                                         onChange={value => applyWallpaperBarHeight(value)}

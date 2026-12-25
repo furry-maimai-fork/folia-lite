@@ -231,8 +231,25 @@ export default function LiteApp() {
     useLiteLyricFilterSync();
 
     // 原生 onResume 会调它：从系统授权页回来时立刻重读状态，不等下一次 700ms 轮询。
+    // 本页在后台时如果别的页面（壁纸层等）改过设置，原生设置时间轴的 rev 会比本页看到的新：
+    // 这时整页重载，让所有 zustand store 都从同一个 SettingsStore 重新读（新的那份时间轴说了算）。
     useEffect(() => {
-        const refresh = () => model.refresh();
+        const refresh = () => {
+            try {
+                const native = (window as unknown as { FoliaNative?: { settingsRevision?: () => unknown } }).FoliaNative;
+                const current = Number(native?.settingsRevision?.() ?? 0);
+                const host = window as unknown as { __foliaSeenSettingsRev?: number };
+                const seen = Number(host.__foliaSeenSettingsRev ?? 0);
+                if (current > seen) {
+                    window.location.reload();
+                    return;
+                }
+                host.__foliaSeenSettingsRev = current;
+            } catch (_) {
+                // 旧原生没有 settingsRevision 也照常刷新。
+            }
+            model.refresh();
+        };
         (window as unknown as { __foliaResume?: () => void }).__foliaResume = refresh;
         return () => {
             delete (window as unknown as { __foliaResume?: () => void }).__foliaResume;
