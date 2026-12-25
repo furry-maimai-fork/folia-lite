@@ -238,7 +238,27 @@ export default function LiteOverlayApp() {
      */
     useEffect(() => {
         if (!WALLPAPER_MODE) return undefined;
-        const host = window as unknown as { __foliaWallpaperTap?: (x: number, y: number) => boolean };
+        const host = window as unknown as {
+            __foliaWallpaperTap?: (x: number, y: number) => boolean;
+            __foliaWallpaperDragStart?: (x: number, y: number) => void;
+            __foliaWallpaperDragMove?: (x: number, y: number) => void;
+            __foliaWallpaperDragEnd?: (x: number, y: number) => void;
+            __foliaWallpaperDragCancel?: () => void;
+        };
+        // <input type=range>：合成 click 不会改值，按横向位置直接算一个值写回（点击 / 拖动共用）。
+        const writeRangeValue = (range: HTMLInputElement, x: number) => {
+            const rect = range.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (x - rect.left) / Math.max(1, rect.width)));
+            const min = Number(range.min || 0);
+            const max = Number(range.max || 100);
+            const step = Number(range.step || 1);
+            const raw = min + ratio * (max - min);
+            const value = Math.max(min, Math.min(max, Math.round(raw / step) * step));
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+            setter?.call(range, String(value));
+            range.dispatchEvent(new Event('input', { bubbles: true }));
+            range.dispatchEvent(new Event('change', { bubbles: true }));
+        };
         host.__foliaWallpaperTap = (x, y) => {
             try {
                 const target = document.elementFromPoint(x, y) as HTMLElement | null;
@@ -248,17 +268,7 @@ export default function LiteOverlayApp() {
                     ? target
                     : (target.closest('input[type=range]') as HTMLInputElement | null);
                 if (range) {
-                    const rect = range.getBoundingClientRect();
-                    const ratio = Math.max(0, Math.min(1, (x - rect.left) / Math.max(1, rect.width)));
-                    const min = Number(range.min || 0);
-                    const max = Number(range.max || 100);
-                    const step = Number(range.step || 1);
-                    const raw = min + ratio * (max - min);
-                    const value = Math.max(min, Math.min(max, Math.round(raw / step) * step));
-                    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-                    setter?.call(range, String(value));
-                    range.dispatchEvent(new Event('input', { bubbles: true }));
-                    range.dispatchEvent(new Event('change', { bubbles: true }));
+                    writeRangeValue(range, x);
                     return true;
                 }
                 const init = {
@@ -288,8 +298,91 @@ export default function LiteOverlayApp() {
                 return false;
             }
         };
+
+        /*
+         * 面板里要能滚、滑杆要能拖：手指移过 24dp 后原生调 DragStart/Move/End（不再当点击）。
+         * 浏览器的原生滚动 / range 拖动只认真实触摸，合成的 PointerEvent 推不动，所以这里自己来：
+         * - 按在 <input type=range> 上 → 按当前横坐标写值，移动时连续写；
+         * - 按在可滚动容器（overflow-y:auto/scroll 且 scrollHeight>clientHeight，或横向）上 → 改 scrollTop/Left；
+         * - 其它地方（壁纸空白处、按钮等）→ 什么都不做，只有原地抬手的那一下才是点击。
+         */
+        type WallpaperDrag = {
+            range: HTMLInputElement | null;
+            scroller: HTMLElement | null;
+            lastX: number;
+            lastY: number;
+        };
+        let drag: WallpaperDrag | null = null;
+        const findScroller = (start: Element): HTMLElement | null => {
+            let node: Element | null = start;
+            while (node && node !== document.documentElement) {
+                if (node instanceof HTMLElement) {
+                    const style = window.getComputedStyle(node);
+                    const canY = /(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1;
+                    const canX = /(auto|scroll)/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
+                    if (canY || canX) return node;
+                }
+                node = node.parentElement;
+            }
+            return null;
+        };
+        host.__foliaWallpaperDragStart = (x, y) => {
+            drag = null;
+            try {
+                const target = document.elementFromPoint(x, y) as Element | null;
+                if (!target) return;
+                const range = target instanceof HTMLInputElement && target.type === 'range'
+                    ? target
+                    : (target.closest('input[type=range]') as HTMLInputElement | null);
+                if (range) {
+                    drag = { range, scroller: null, lastX: x, lastY: y };
+                    writeRangeValue(range, x);
+                    return;
+                }
+                const scroller = findScroller(target);
+                if (!scroller) return;
+                drag = { range: null, scroller, lastX: x, lastY: y };
+            } catch (_) {
+                drag = null;
+            }
+        };
+        host.__foliaWallpaperDragMove = (x, y) => {
+            if (!drag) return;
+            const current = drag;
+            try {
+                if (current.range) {
+                    writeRangeValue(current.range, x);
+                } else if (current.scroller) {
+                    // 内容跟着手指走：手指上移（y 变小）→ scrollTop 变大。
+                    const dy = y - current.lastY;
+                    const dx = x - current.lastX;
+                    if (dy) current.scroller.scrollTop -= dy;
+                    if (dx) current.scroller.scrollLeft -= dx;
+                }
+            } catch (_) {
+                // ignore
+            }
+            current.lastX = x;
+            current.lastY = y;
+        };
+        host.__foliaWallpaperDragEnd = (x, y) => {
+            if (!drag) return;
+            try {
+                if (drag.range) writeRangeValue(drag.range, x);
+            } catch (_) {
+                // ignore
+            }
+            drag = null;
+        };
+        host.__foliaWallpaperDragCancel = () => {
+            drag = null;
+        };
         return () => {
             delete host.__foliaWallpaperTap;
+            delete host.__foliaWallpaperDragStart;
+            delete host.__foliaWallpaperDragMove;
+            delete host.__foliaWallpaperDragEnd;
+            delete host.__foliaWallpaperDragCancel;
         };
     }, []);
 

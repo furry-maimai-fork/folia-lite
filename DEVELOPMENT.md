@@ -203,7 +203,15 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
   用 `WindowManager.addView(TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE, 透明)` 挂 `TouchProxyView`，
   条件不满足立刻 removeView；代理窗收到触摸后缩放坐标走同一个 `handleTapTracking` 过滤器。启用代理窗时
   必须 `setTouchEventsEnabled(false)` 避免同一笔点击收两次。
-- 点击过滤器：位移超过 24dp、按住超过 600ms、第二根手指都作废；只有原地抬手才 dispatchTap。
+- 触摸过滤器（`handleTapTracking`，Engine 和代理窗共用）：DOWN 记 down 点；MOVE 累计位移超过
+  24dp（`touchSlop`）后进入 `touchDragging`，首次调 JS `__foliaWallpaperDragStart(downX,downY)`（用按下点
+  找目标），之后每次 MOVE 调 `__foliaWallpaperDragMove(x,y)`，UP 调 `__foliaWallpaperDragEnd(x,y)`；多指 /
+  CANCEL 调 `__foliaWallpaperDragCancel()`。没进入拖动、原地且抬手 ≤600ms 才 dispatchTap；按住超过 600ms
+  或第二根手指的点按丢弃。拖动**不是**给壁纸/桌面做手势的：JS 侧 DragStart 用 `elementFromPoint` 找
+  <input type=range>（有就按横坐标写值，Move 继续写）或可滚动祖先（computed overflowY/X 为 auto/scroll 且
+  scrollHeight/Width 超出 client → Move 时 `scrollTop -= dy` / `scrollLeft -= dx`），找不到就什么也不做。
+  因为虚拟屏里的 WebView 不认合成触摸驱动原生滚动 / range，必须手动改；合成 PointerEvent 只用于点击链。
+  没有任何拖动后 click，拖完不触发按钮。`touchDragging` 在 stopRendering 里复位。
   点击不要 `webView.dispatchTouchEvent`（虚拟屏里的 WebView 对合成 MotionEvent 命中不稳定），而是把表面
   坐标换算成 CSS 坐标，evaluateJs 调页面 `window.__foliaWallpaperTap(x, y)`：`elementFromPoint` 命中后派
   pointerdown/up + mousedown/up + click；range 输入按点击横坐标算值写回。强制横屏时 WebView 顺时针转了

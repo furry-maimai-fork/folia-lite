@@ -75,6 +75,8 @@ class FoliaWallpaperService : WallpaperService() {
         private var lastMediaSig = ""
         private var rootView: FrameLayout? = null
         private var touchCancelled = false
+        // 手指移过 touchSlop 后进入「拖动」：转发给页面，用来滚面板 / 拖滑杆。原地不动抬起仍是点击。
+        private var touchDragging = false
         private var touchDownX = 0f
         private var touchDownY = 0f
         private val touchSlop by lazy { 24f * resources.displayMetrics.density }
@@ -226,31 +228,50 @@ class FoliaWallpaperService : WallpaperService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchCancelled = false
+                    touchDragging = false
                     touchDownX = x
                     touchDownY = y
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (touchCancelled) return
+                    if (event.pointerCount > 1) {
+                        // 第二根手指：放弃本次点击 / 拖动，避免多指误触面板。
+                        if (touchDragging) dispatchDragCancel()
+                        touchDragging = false
+                        touchCancelled = true
+                        return
+                    }
                     val moved = kotlin.math.abs(x - touchDownX) > touchSlop ||
                         kotlin.math.abs(y - touchDownY) > touchSlop
-                    if (moved || event.pointerCount > 1 ||
-                        SystemClock.uptimeMillis() - event.downTime > 600L
-                    ) {
-                        touchCancelled = true
+                    if (!moved) return
+                    if (!touchDragging) {
+                        touchDragging = true
+                        Log.d(TAG, "drag start at down=$touchDownX,$touchDownY")
+                        dispatchDragStart(touchDownX, touchDownY)
                     }
+                    dispatchDragMove(x, y)
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (touchDragging) dispatchDragCancel()
+                    touchDragging = false
                     touchCancelled = true
                 }
                 MotionEvent.ACTION_UP -> {
                     val moved = kotlin.math.abs(x - touchDownX) > touchSlop ||
                         kotlin.math.abs(y - touchDownY) > touchSlop
                     val tooLong = event.eventTime - event.downTime > 600L
-                    Log.d(TAG, "tap check moved=$moved tooLong=$tooLong cancelled=$touchCancelled")
-                    if (!touchCancelled && !moved && !tooLong) dispatchTap(x, y)
+                    Log.d(TAG, "tap check moved=$moved tooLong=$tooLong cancelled=$touchCancelled dragging=$touchDragging")
+                    if (touchDragging) {
+                        dispatchDragEnd(x, y)
+                        touchDragging = false
+                    } else if (!touchCancelled && !moved && !tooLong) {
+                        dispatchTap(x, y)
+                    }
                     touchCancelled = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    if (touchDragging) dispatchDragCancel()
+                    touchDragging = false
                     touchCancelled = false
                 }
             }
@@ -366,9 +387,9 @@ class FoliaWallpaperService : WallpaperService() {
          *   localX = surfaceY, localY = surfaceW - surfaceX
          * 普通模式 view 尺寸就是表面尺寸，直接按 density 换成 CSS px。
          */
-        private fun dispatchTap(surfaceX: Float, surfaceY: Float) {
-            val view = web ?: return
-            if (!running) return
+        private fun cssPoint(surfaceX: Float, surfaceY: Float): Pair<Float, Float>? {
+            val view = web ?: return null
+            if (!running) return null
             val density = resources.displayMetrics.density.coerceAtLeast(0.5f)
             val forced = Prefs.forceLandscape && Prefs.forceLandscapeWallpaper && surfaceH > surfaceW
             val localX: Float
@@ -380,10 +401,43 @@ class FoliaWallpaperService : WallpaperService() {
                 localX = surfaceX * (if (view.width > 0) view.width.toFloat() / surfaceW else 1f)
                 localY = surfaceY * (if (view.height > 0) view.height.toFloat() / surfaceH else 1f)
             }
-            val cssX = localX / density
-            val cssY = localY / density
-            Log.d(TAG, "dispatchTap surface=$surfaceX,$surfaceY css=$cssX,$cssY density=$density forced=$forced view=${view.width}x${view.height}")
+            return (localX / density) to (localY / density)
+        }
+
+        private fun dispatchTap(surfaceX: Float, surfaceY: Float) {
+            val point = cssPoint(surfaceX, surfaceY) ?: return
+            val (cssX, cssY) = point
+            val view = web
+            Log.d(TAG, "dispatchTap surface=$surfaceX,$surfaceY css=$cssX,$cssY view=${view?.width}x${view?.height}")
             evaluate("window.__foliaWallpaperTap&&window.__foliaWallpaperTap($cssX,$cssY)")
+        }
+
+        // 拖动只给「可滚动面板 / 滑杆」用：JS 会在按下位置找可滚动祖先或 input[type=range]，
+        // 找不到就不做任何事（桌面上的滑动手势仍然只是别处的事，这里不会改变页面）。
+        private fun dispatchDragStart(surfaceX: Float, surfaceY: Float) {
+            val point = cssPoint(surfaceX, surfaceY) ?: return
+            Log.d(TAG, "dispatchDragStart css=${point.first},${point.second}")
+            evaluate("window.__foliaWallpaperDragStart&&window.__foliaWallpaperDragStart(${point.first},${point.second})")
+        }
+
+        private fun dispatchDragMove(surfaceX: Float, surfaceY: Float) {
+            val point = cssPoint(surfaceX, surfaceY) ?: return
+            evaluate("window.__foliaWallpaperDragMove&&window.__foliaWallpaperDragMove(${point.first},${point.second})")
+        }
+
+        private fun dispatchDragEnd(surfaceX: Float, surfaceY: Float) {
+            val point = cssPoint(surfaceX, surfaceY)
+            Log.d(TAG, "dispatchDragEnd css=${point?.first},${point?.second}")
+            if (point == null) {
+                evaluate("window.__foliaWallpaperDragCancel&&window.__foliaWallpaperDragCancel()")
+            } else {
+                evaluate("window.__foliaWallpaperDragEnd&&window.__foliaWallpaperDragEnd(${point.first},${point.second})")
+            }
+        }
+
+        private fun dispatchDragCancel() {
+            Log.d(TAG, "dispatchDragCancel")
+            evaluate("window.__foliaWallpaperDragCancel&&window.__foliaWallpaperDragCancel()")
         }
 
         /**
@@ -538,6 +592,7 @@ class FoliaWallpaperService : WallpaperService() {
             }
             if (vd != null) runCatching { vd.release() }
             touchCancelled = false
+            touchDragging = false
             running = false
         }
 
