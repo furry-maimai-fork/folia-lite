@@ -590,7 +590,9 @@ class FoliaWidgetStageService : Service() {
         private const val REFRESH_JS =
             "window.__foliaOverlayRefresh && window.__foliaOverlayRefresh()"
         private const val MAX_FPS = 30.0
-        private const val MAX_BITMAP_PIXELS = 200_000L
+        // 中文 / 小字号歌词在 200k 像素（约 500×400）时会被放大发糊；
+        // 提到 600k 后常见 3×2 小部件基本按设备原生像素渲染，不再先缩小再被 ImageView 拉伸。
+        private const val MAX_BITMAP_PIXELS = 600_000L
         private const val DEFAULT_WIDTH_DP = 240
         private const val DEFAULT_HEIGHT_DP = 120
         private const val FOLLOW_KEY = "follow"
