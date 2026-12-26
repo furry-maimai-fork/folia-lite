@@ -322,6 +322,9 @@ export type StateData = {
     wallpaperBackgroundKind?: 'image' | 'video' | string;
     /** 已上传的壁纸背景文件名（空 = 还没上传）；路径是 /wallpaper-bg/<name>。 */
     wallpaperBackgroundFile?: string;
+    /** 「独立背景」用到：壁纸 / 小部件。 */
+    wallpaperOwnBackgroundOnWallpaper?: boolean;
+    wallpaperOwnBackgroundOnWidget?: boolean;
     /** 壁纸 / 小部件选用的背景模式（和锁屏一样来自背景注册表）；空 = 跟随全局。 */
     wallpaperBackgroundMode?: string;
     widgetBackgroundMode?: string;
@@ -507,6 +510,7 @@ type NativeBridge = {
     setWidgetSlotStyle?: (slot: number, mode: string) => void;
     setSurfaceBackground?: (mode: string, wallpaper: boolean, widget: boolean) => void;
     setSurfaceHideSubtitle?: (wallpaper: boolean, widget: boolean) => void;
+    setOwnBackgroundTargets?: (wallpaper: boolean, widget: boolean) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1799,6 +1803,15 @@ export function setSurfaceBackground(mode: string, wallpaper: boolean, widget: b
 export function setSurfaceHideSubtitle(wallpaper: boolean, widget: boolean) {
     try {
         bridge?.setSurfaceHideSubtitle?.(wallpaper, widget);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 「独立背景」的用到复选框：壁纸 / 小部件。 */
+export function setOwnBackgroundTargets(wallpaper: boolean, widget: boolean) {
+    try {
+        bridge?.setOwnBackgroundTargets?.(wallpaper, widget);
     } catch (_) {
         // ignore
     }

@@ -185,6 +185,8 @@ object StateJson {
             put("wallpaperBackgroundEnabled", Prefs.wallpaperBackgroundEnabled)
             put("wallpaperBackgroundKind", Prefs.wallpaperBackgroundKind)
             put("wallpaperBackgroundFile", WallpaperBackgroundStore.stateName(context))
+            put("wallpaperOwnBackgroundOnWallpaper", Prefs.wallpaperOwnBackgroundOnWallpaper)
+            put("wallpaperOwnBackgroundOnWidget", Prefs.wallpaperOwnBackgroundOnWidget)
             put("wallpaperBackgroundMode", Prefs.wallpaperBackgroundMode)
             put("widgetBackgroundMode", Prefs.widgetBackgroundMode)
             put("wallpaperHideSubtitle", Prefs.wallpaperHideSubtitle)

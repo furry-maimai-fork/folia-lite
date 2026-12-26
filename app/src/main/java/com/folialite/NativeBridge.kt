@@ -988,6 +988,14 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
     }
 
+    /** 「独立背景」的两个用到复选框；一次写完只同步一次。 */
+    @JavascriptInterface
+    fun setOwnBackgroundTargets(wallpaper: Boolean, widget: Boolean) {
+        Prefs.wallpaperOwnBackgroundOnWallpaper = wallpaper
+        Prefs.wallpaperOwnBackgroundOnWidget = widget
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
     /** 壁纸独立背景开 / 关：打开后壁纸只用自己上传的图片或视频，不再跟全局背景设置。 */
     @JavascriptInterface
     fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {

@@ -39,6 +39,13 @@ const WIDGET_PINNED_STYLE = WIDGET_MODE
     : '';
 if (WIDGET_PINNED_STYLE) {
     useVisualizerSettingsStore.setState({ visualizerMode: WIDGET_PINNED_STYLE as VisualizerMode });
+    // 兜底：换歌时原生还会写共享的 visualizer_mode、广播随机结果，或 LAN / 设置变化改 store；
+    // 固定样式小部件这一页的 store 只要被改成别的值就立刻拉回锁定样式。
+    useVisualizerSettingsStore.subscribe(state => {
+        if (state.visualizerMode !== WIDGET_PINNED_STYLE) {
+            useVisualizerSettingsStore.setState({ visualizerMode: WIDGET_PINNED_STYLE as VisualizerMode });
+        }
+    });
 }
 /** 锁屏和壁纸都是完整舞台（有背景、可吃场景）；悬浮窗才是只要一层透明歌词。 */
 const FULL_STAGE_MODE = LOCK_SCREEN_MODE || WALLPAPER_MODE;
@@ -87,18 +94,7 @@ export default function LiteOverlayApp() {
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);
     const cappellaCustomEmojiImages = useVisualizerAssetStore(state => state.cappellaCustomEmojiImages);
     const visualizerTunings = useVisualizerTunings();
-    const globalBackground = useVisualizerBackgroundConfig();
-    // 壁纸 / 小部件可以各自选一个和锁屏相同的普通背景模式；空 = 跟随全局背景。
-    const surfaceBackgroundMode = WIDGET_MODE
-        ? String(model.state.widgetBackgroundMode ?? '')
-        : WALLPAPER_MODE
-            ? String(model.state.wallpaperBackgroundMode ?? '')
-            : '';
-    const background = useMemo(() => (
-        surfaceBackgroundMode
-            ? { ...globalBackground, mode: surfaceBackgroundMode as typeof globalBackground.mode }
-            : globalBackground
-    ), [globalBackground, surfaceBackgroundMode]);
+    const background = useVisualizerBackgroundConfig();
     const mods = useLiteModRegistrations();
     useLiteModRegistry(mods);
     const modVisualizer = mods.find(item => item.kind === 'visualizer' && item.mode === mode);
@@ -108,8 +104,12 @@ export default function LiteOverlayApp() {
      * mod:wallpaper:own，并通过 config 上的 wallpaperOwnAsset 传文件 URL（图片 / 视频）。
      * 它不走也不写全局的 visualizerBackgroundMode / 全局视频背景 store，主界面和其它窗口不受影响。
      */
-    // 旧的「壁纸独立背景（本地上传图片 / 视频）」已由通用独立背景取代，不再参与渲染。
-    const ownBackgroundEnabled = false;
+    // 独立背景：开关 + 上传的图片 / 视频 + 「用到」里的壁纸 / 小部件。没有上传文件时回退全局背景。
+    const ownBackgroundEnabled = WALLPAPER_MODE
+        && Boolean(model.state.wallpaperBackgroundEnabled)
+        && (WIDGET_MODE
+            ? Boolean(model.state.wallpaperOwnBackgroundOnWidget ?? true)
+            : Boolean(model.state.wallpaperOwnBackgroundOnWallpaper ?? true));
     const ownBackgroundFile = WALLPAPER_MODE ? String(model.state.wallpaperBackgroundFile ?? '') : '';
     const ownBackgroundKind: 'image' | 'video' = model.state.wallpaperBackgroundKind === 'video' ? 'video' : 'image';
     const ownBackgroundAsset = useMemo<WallpaperOwnBackgroundAsset | undefined>(() => {

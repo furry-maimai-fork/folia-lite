@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setSurfaceBackground, setSurfaceHideSubtitle, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setSurfaceBackground, setSurfaceHideSubtitle, setOwnBackgroundTargets, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -858,7 +858,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
 
     // 壁纸独立背景：只写壁纸层用的原生 Prefs / 私有文件，不动全局的 background store。
     const applyWallpaperOwnBackground = (enabled: boolean) => {
-        if (enabled) setWallpaperBackgroundMode('');
         setWallpaperOwnBackgroundEnabledState(enabled);
         setWallpaperOwnBackgroundError('');
         setWallpaperBackgroundEnabled(enabled);
@@ -1043,38 +1042,18 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         useVisualizerSettingsStore.getState().handleSetVisualizerBackgroundMode(next);
     };
 
-    // 独立背景：一个总开关 + 同一个背景选择 + 「用到」复选框（壁纸 / 小部件可多选）。
-    const wallpaperSurfaceBgMode = String(model.state.wallpaperBackgroundMode ?? '');
-    const widgetSurfaceBgMode = String(model.state.widgetBackgroundMode ?? '');
-    const surfaceBgChoice = wallpaperSurfaceBgMode || widgetSurfaceBgMode || resolvedBackgroundMode;
-    const surfaceBgCustomActive = Boolean(wallpaperSurfaceBgMode || widgetSurfaceBgMode);
-    const wallpaperUsesSurfaceBg = Boolean(wallpaperSurfaceBgMode);
-    const widgetUsesSurfaceBg = Boolean(widgetSurfaceBgMode);
+    // 独立背景：总开关打开后只选「独立图片」或「独立视频」，再上传；下面用复选按钮选用到哪里。
+    const ownBgOnWallpaper = Boolean(model.state.wallpaperOwnBackgroundOnWallpaper ?? true);
+    const ownBgOnWidget = Boolean(model.state.wallpaperOwnBackgroundOnWidget ?? true);
     const wallpaperHideSubtitle = Boolean(model.state.wallpaperHideSubtitle);
     const widgetHideSubtitle = Boolean(model.state.widgetHideSubtitle);
-
-    // 一次原生调用同时写 mode + 两个复选框，避免两个 setter 各触发一次同步造成闪回。
-    const commitSurfaceBg = (mode: string, wallpaper: boolean, widget: boolean) => {
-        setSurfaceBackground(mode, wallpaper, widget);
-        model.refresh();
-    };
-    const applySurfaceBgEnabled = (enabled: boolean) => {
-        if (!enabled) {
-            commitSurfaceBg('', false, false);
-            return;
-        }
-        // 打开时先两边都勾上，并从当前全局背景开始；用户可以再取消某一个、或点别的背景。
-        commitSurfaceBg(surfaceBgChoice, true, true);
-    };
-    const toggleSurfaceBgTarget = (target: 'wallpaper' | 'widget') => {
+    const toggleOwnBgTarget = (target: 'wallpaper' | 'widget') => {
         if (target === 'wallpaper') {
-            commitSurfaceBg(surfaceBgChoice, !wallpaperUsesSurfaceBg, widgetUsesSurfaceBg);
+            setOwnBackgroundTargets(!ownBgOnWallpaper, ownBgOnWidget);
         } else {
-            commitSurfaceBg(surfaceBgChoice, wallpaperUsesSurfaceBg, !widgetUsesSurfaceBg);
+            setOwnBackgroundTargets(ownBgOnWallpaper, !ownBgOnWidget);
         }
-    };
-    const applySurfaceBgMode = (mode: string) => {
-        commitSurfaceBg(mode, wallpaperUsesSurfaceBg, widgetUsesSurfaceBg);
+        model.refresh();
     };
     const toggleHideSubtitle = (target: 'wallpaper' | 'widget') => {
         if (target === 'wallpaper') {
@@ -2862,61 +2841,82 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     </div>
                 </PanelRow>
                 <PanelRow
-                    label={lt('settings.surfaceBackground', '独立背景')}
-                    hint={surfaceBgCustomActive
-                        ? lt('settings.surfaceBackgroundHintOn', '壁纸 / 小部件用下面选的背景，不影响全局和锁屏的背景')
-                        : lt('settings.surfaceBackgroundHintOff', '关闭：跟随全局背景（锁屏用的也是同一套）')}
+                    label={lt('settings.wallpaperOwnBackground', '独立背景')}
+                    hint={wallpaperOwnBackgroundEnabled
+                        ? lt('settings.wallpaperOwnBackgroundHintOn', '打开后只使用下面上传的独立照片 / 视频作背景，不影响全局背景，没有歌词时也保留')
+                        : lt('settings.wallpaperOwnBackgroundHintOff', '关闭：壁纸 / 小部件跟随全局的背景设置')}
                 >
                     <Toggle
-                        checked={surfaceBgCustomActive}
-                        onChange={value => applySurfaceBgEnabled(value)}
+                        checked={wallpaperOwnBackgroundEnabled}
+                        onChange={value => applyWallpaperOwnBackground(value)}
                     />
                 </PanelRow>
-                <LiteCollapse open={surfaceBgCustomActive}>
-                    <div className="mb-2 px-2">
-                        <div className="mb-1.5 text-[10px] text-[color:var(--st-t2)]">
-                            {lt('settings.surfaceBackgroundChoose', '背景（和锁屏同一套）')}
+                <LiteCollapse open={wallpaperOwnBackgroundEnabled}>
+                    <div className="mb-2 rounded-xl bg-[var(--st-fill)] px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                            <span className="text-[11px] text-[color:var(--st-t2)]">{lt('settings.wallpaperOwnBackgroundKind', '背景类型')}</span>
+                            <Segmented
+                                value={wallpaperOwnBackgroundKind}
+                                options={[
+                                    { value: 'image', label: lt('settings.ownBgPhoto', '照片背景') },
+                                    { value: 'video', label: lt('settings.ownBgVideo', '视频背景') },
+                                ]}
+                                onChange={value => applyWallpaperOwnBackgroundKind(value === 'video' ? 'video' : 'image')}
+                            />
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                            {backgroundOptions.map(option => {
-                                const selected = option.value === surfaceBgChoice;
-                                return (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={wallpaperOwnBackgroundBusy}
+                                onClick={() => void uploadWallpaperOwnBackground()}
+                                className="rounded-lg bg-[var(--st-accent)] px-3 py-1.5 text-[11px] text-[color:var(--st-on-accent)] disabled:opacity-50"
+                            >
+                                {wallpaperOwnBackgroundBusy
+                                    ? lt('settings.wallpaperOwnBackgroundImporting', '正在导入…')
+                                    : wallpaperOwnBackgroundKind === 'video'
+                                        ? lt('settings.wallpaperOwnBackgroundUploadVideo', '上传视频')
+                                        : lt('settings.wallpaperOwnBackgroundUploadImage', '上传照片')}
+                            </button>
+                            {wallpaperOwnBackgroundFile ? (
+                                <>
+                                    <span className="min-w-0 flex-1 truncate text-[10px] text-[color:var(--st-t2)]" title={wallpaperOwnBackgroundFile}>{wallpaperOwnBackgroundFile}</span>
                                     <button
-                                        key={option.value}
                                         type="button"
-                                        onClick={() => applySurfaceBgMode(option.value)}
-                                        className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
-                                            selected
-                                                ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
-                                                : 'bg-[var(--st-fill2)] text-[color:var(--st-t2)]'
-                                        }`}
-                                    >
-                                        {option.label}
-                                    </button>
-                                );
-                            })}
+                                        onClick={() => clearWallpaperOwnBackgroundAsset()}
+                                        className="rounded-lg px-2 py-1.5 text-[11px] text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)]"
+                                    >{lt('auto.7b15e5e8e7', '清除')}</button>
+                                </>
+                            ) : (
+                                <span className="text-[10px] text-[color:var(--st-t3)]">{lt('settings.ownBgEmpty', '还没上传：选一张照片或一段视频')}</span>
+                            )}
                         </div>
+                        {wallpaperOwnBackgroundError && (
+                            <div className="mt-1.5 text-[10px] text-[color:var(--st-t2)]">{wallpaperOwnBackgroundError}</div>
+                        )}
                         <div className="mb-1.5 mt-3 text-[10px] text-[color:var(--st-t2)]">
                             {lt('settings.surfaceBackgroundApplyTo', '用到')}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                             {[
-                                { key: 'wallpaper' as const, label: lt('settings.surfaceBackgroundWallpaper', '壁纸'), selected: wallpaperUsesSurfaceBg },
-                                { key: 'widget' as const, label: lt('settings.surfaceBackgroundWidget', '小部件'), selected: widgetUsesSurfaceBg },
+                                { key: 'wallpaper' as const, label: lt('settings.surfaceBackgroundWallpaper', '壁纸'), selected: ownBgOnWallpaper },
+                                { key: 'widget' as const, label: lt('settings.surfaceBackgroundWidget', '小部件'), selected: ownBgOnWidget },
                             ].map(item => (
                                 <button
                                     key={item.key}
                                     type="button"
-                                    onClick={() => toggleSurfaceBgTarget(item.key)}
+                                    onClick={() => toggleOwnBgTarget(item.key)}
                                     className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
                                         item.selected
                                             ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
-                                            : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'
+                                            : 'bg-[var(--st-fill2)] text-[color:var(--st-t2)]'
                                     }`}
                                 >
                                     {item.label}
                                 </button>
                             ))}
+                        </div>
+                        <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">
+                            {lt('settings.wallpaperOwnBackgroundOnlyWallpaper', '只作用于勾选的壁纸 / 小部件。照片按铺满裁切；视频静音循环播放。')}
                         </div>
                     </div>
                 </LiteCollapse>

@@ -197,6 +197,15 @@ object Prefs {
         get() = sp.getString("wallpaper_bg_file", "") ?: ""
         set(value) = sp.edit().putString("wallpaper_bg_file", value).apply()
 
+    /** 「独立背景」这个按钮的两个「用到」复选框：同一张独立图片 / 视频可以给壁纸 / 小部件用。 */
+    var wallpaperOwnBackgroundOnWallpaper: Boolean
+        get() = sp.getBoolean("wallpaper_own_bg_on_wallpaper", true)
+        set(value) = sp.edit().putBoolean("wallpaper_own_bg_on_wallpaper", value).apply()
+
+    var wallpaperOwnBackgroundOnWidget: Boolean
+        get() = sp.getBoolean("wallpaper_own_bg_on_widget", true)
+        set(value) = sp.edit().putBoolean("wallpaper_own_bg_on_widget", value).apply()
+
     /** 壁纸层选用的普通背景模式 id（和锁屏同一套背景选择）；空 = 跟随全局背景。 */
     var wallpaperBackgroundMode: String
         get() = sp.getString("wallpaper_bg_mode", "") ?: ""
