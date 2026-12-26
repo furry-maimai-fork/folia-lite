@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RotateCcw, Search } from 'lucide-react';
+import { FileText, RotateCcw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LyricTimelineOffsetControl from '@/components/panelTab/LyricTimelineOffsetControl';
+import { EditLyricsButton } from '@/components/fiaEditor/EditLyricsButton';
+import { FiaEditorContext } from '@/components/fiaEditor/FiaEditorHost';
 import { GroupLine } from '@/components/panelTab/shell/GroupLine';
 import { PanelButton } from '@/components/panelTab/shell/PanelButton';
 import { PanelIconButton } from '@/components/panelTab/shell/PanelIconButton';
 import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { clearMatch, setPref } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
+import { applyFiaLyric } from '../app/liteFia';
 import LiteLyricMatch from './LiteLyricMatch';
 
 import { lt } from '../i18n/liteT';
@@ -23,6 +26,7 @@ type Props = {
 export default function LiteLyricsTab({ model }: Props) {
     const { t } = useTranslation();
     const [matchOpen, setMatchOpen] = useState(false);
+    const openFiaEditor = useContext(FiaEditorContext);
 
     const rawSource = model.nativeLyric.source;
     // 原生有时把「来源 · 逐字」拼成一条 status；拆掉后缀后再按语言映射来源名。
@@ -78,6 +82,11 @@ export default function LiteLyricsTab({ model }: Props) {
                         : `${sourceLabel}${formatBadges ? ` · ${formatBadges}` : ''}${manual ? lt("auto.7733eb541b", "· 手动") : ''}`}
             >
                 {!receiving && (
+                    <EditLyricsButton
+                        apply={async (content, _name) => applyFiaLyric(model.state.track?.key ?? '', content)}
+                    />
+                )}
+                {!receiving && (
                     <PanelIconButton
                         size="s"
                         label={lt("auto.c28214a1b6", "恢复自动匹配")}
@@ -103,11 +112,14 @@ export default function LiteLyricsTab({ model }: Props) {
                 <>
                     <div className="flex flex-wrap gap-2 px-1 py-2">
                         <PanelButton grow icon={Search} onClick={() => setMatchOpen(true)}>{lt("auto.c764ec09d8", "手动匹配歌词")}</PanelButton>
+                        {openFiaEditor && (
+                            <PanelButton icon={FileText} onClick={() => openFiaEditor('file')}>{t('fia.external')}</PanelButton>
+                        )}
                     </div>
 
                     <GroupLine />
 
-                    <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.8b49167beb", "在线搜歌：网易云音乐 · QQ 音乐 · 酷狗音乐")}<br />{lt("auto.68702daae7", "优先匹配逐字歌词，没有就用逐行")}</div>
+                    <div className="px-1 py-2 text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.8b49167beb", "在线搜歌：网易云音乐 · QQ 音乐 · 酷狗音乐 · 酷我音乐 · 汽水音乐")}<br />{lt("auto.68702daae7", "优先匹配逐字歌词，没有就用逐行")}</div>
                 </>
             )}
 

@@ -552,6 +552,7 @@ type NativeBridge = {
     startPreview?: (candidateId: string) => number;
     pollPreview?: (token: number) => string;
     applyLyric?: (id: string) => void;
+    applyEditedLyric?: (trackKey: string, payload: string) => boolean;
     clearMatch?: () => void;
     modMarketCatalog?: () => string;
     /** 后台拉模组市场目录；结果经 consumeCallback(callbackId) 轮询取走，不阻塞页面。 */
@@ -2472,6 +2473,15 @@ export function pollSearch(token: number): { done: boolean; coversPending?: bool
 
 export function applyLyric(id: string) {
     bridge?.applyLyric?.(id);
+}
+
+/** 把 FIA 编辑器保存的当前曲目歌词写回原生，渲染、悬浮窗和重启恢复都走同一份。 */
+export function applyEditedLyric(trackKey: string, payload: string): boolean {
+    try {
+        return Boolean(bridge?.applyEditedLyric?.(trackKey, payload));
+    } catch (_) {
+        return false;
+    }
 }
 
 export function clearMatch() {

@@ -688,6 +688,7 @@ object MediaRepo {
                 packageName = chosen.packageName,
                 // displayTitle 可能已经被换成专辑名（TITLE 里带 " - " 时），跨应用匹配必须用原始值。
                 lookupTitle = title,
+                mediaId = mediaId,
             )
             PlaybackQueue.onTrackChanged(current, old?.key)
             durationMs = duration

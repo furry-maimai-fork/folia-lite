@@ -37,6 +37,7 @@ import LiteRemotePage from '../pages/LiteRemotePage';
 import LiteThemeEditorHost from '../panel/LiteThemeEditorHost';
 import LitePlayerPage from '../pages/LitePlayerPage';
 import LiteLyricMatch from '../panel/LiteLyricMatch';
+import LiteFiaEditorHost from './LiteFiaEditorHost';
 
 // src/app/LiteApp.tsx
 // 精简版的整页外壳：只有原版的两页——电台墙（lattice）和播放页（player）。
@@ -299,28 +300,30 @@ export default function LiteApp() {
             onPointerDownCapture={blockSlotLongPress}
             onContextMenuCapture={blockSlotContextMenu}
         >
-            {permissionBlocked ? (
-                <LitePermissionGate
-                    theme={model.theme}
-                    onRecheck={model.refresh}
-                    packageName={model.state.packageName}
-                    notificationAccess={Boolean(model.state.notificationAccess)}
-                />
-            ) : (
-                // 电台墙 ↔ 播放页也走淡入淡出：以前两个页面直接互换，点开播放页像闪一下。
-                <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                        key="player"
-                        className="absolute inset-0"
-                        initial={{ opacity: 0, scale: 0.995 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.995 }}
-                        transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-                    >
-                        <LitePlayerPage model={model} lockMode={LOCK_MODE} />
-                    </motion.div>
-                </AnimatePresence>
-            )}
+            <LiteFiaEditorHost playable={!permissionBlocked && Boolean(model.state.track)}>
+                {permissionBlocked ? (
+                    <LitePermissionGate
+                        theme={model.theme}
+                        onRecheck={model.refresh}
+                        packageName={model.state.packageName}
+                        notificationAccess={Boolean(model.state.notificationAccess)}
+                    />
+                ) : (
+                    // 电台墙 ↔ 播放页也走淡入淡出：以前两个页面直接互换，点开播放页像闪一下。
+                    <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                            key="player"
+                            className="absolute inset-0"
+                            initial={{ opacity: 0, scale: 0.995 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.995 }}
+                            transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                        >
+                            <LitePlayerPage model={model} lockMode={LOCK_MODE} />
+                        </motion.div>
+                    </AnimatePresence>
+                )}
+            </LiteFiaEditorHost>
             <LiteAiLyricStartupWarning
                 enabled={Boolean(model.state.aiLyricMatchEnabled)}
                 hidden={permissionBlocked || LOCK_MODE}

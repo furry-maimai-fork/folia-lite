@@ -37,4 +37,6 @@ data class LyricCandidate(
     val extra: String = "",
     /** 搜索接口自带的专辑封面；没有就空着，由 CoverRepo 按歌名/歌手兜底。 */
     val cover: String = "",
+    /** 由当前会话的曲库 id 直接查出的结果，不参与关键词候选的重复排序。 */
+    val exact: Boolean = false,
 )

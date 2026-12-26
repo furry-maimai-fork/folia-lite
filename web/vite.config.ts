@@ -28,6 +28,13 @@ if (!existsSync(folia)) {
     );
 }
 
+// CONTRIBUTORS.md 是贡献者名单的唯一来源；旧基座没有这份文件时它为空，不阻断精简版构建。
+const contributorsScript = path.join(folia, 'dev/build/contributors.mjs');
+const contributorsFile = path.join(folia, 'CONTRIBUTORS.md');
+const projectContributors = existsSync(contributorsScript) && existsSync(contributorsFile)
+    ? (await import(pathToFileURL(contributorsScript).href)).readContributors(contributorsFile)
+    : [];
+
 const { icuFoliaDataPlugin } = await import(
     pathToFileURL(path.join(folia, 'dev/icuFolia/icuFoliaDataPlugin.mjs')).href
 );
@@ -437,6 +444,7 @@ export default defineConfig({
         __GIT_BRANCH__: JSON.stringify('lite'),
         __APP_VERSION_LABEL__: JSON.stringify('2.1.0'),
         __BUILD_HOST__: JSON.stringify(''),
+        __CONTRIBUTORS__: JSON.stringify(projectContributors),
     },
     build: {
         outDir: path.resolve(__dirname, '../app/src/main/assets/webui'),

@@ -168,6 +168,9 @@ object LyricRepo {
     /** 被控端：控制端显式「把本机歌词同步到被控端」推来的歌词用这个 source 标记。 */
     private const val HOST_OVERRIDE_SOURCE = "同步覆盖"
 
+    /** FIA 编辑器保存的本地版本；参与显示和手动锁，不参与平台匹配评分。 */
+    private const val EDITED_SOURCE = "歌词编辑"
+
     /** 电脑版下等电脑发歌词最多等这么久，超时就自己匹配（否则切歌太快会一直空着）。 */
     private const val REMOTE_LYRICS_WAIT_MS = 6_000L
 
@@ -572,6 +575,10 @@ object LyricRepo {
         lastMatchAt = SystemClock.elapsedRealtime()
         pendingTrack = track
         matchedKey = track.key
+        // 用户在 FIA 里保存过的版本优先于在线匹配和旧的手动候选；它是本地编辑，离线也能用。
+        readEdited(track.key)?.let { edited ->
+            if (setDoc(ctx, edited, track.key, true)) return
+        }
         val saved = manualFor(track.key)
         if (saved != null) {
             manual = true
@@ -622,7 +629,17 @@ object LyricRepo {
             }
         }, SEARCH_WATCHDOG_MS)
         pool.execute {
-            // 1. 本地缓存：逐字的直接用；逐行的先留着，继续找有没有逐字的在线歌词。
+            // 1. 会话报了能核对平台的曲库 id：先按 id 直接取，标题/歌手被直播歌词改掉也不影响。
+            //    精确路径失败（无歌词、接口失败）才继续走缓存和关键词。
+            val exact = exactCandidateFor(track)
+            if (exact != null) {
+                val exactDoc = fetchCandidate(ctx, exact)
+                if (exactDoc != null && exactDoc.lines.size >= 2) {
+                    setDoc(ctx, exactDoc, track.key, false)
+                    return@execute
+                }
+            }
+            // 2. 本地缓存：逐字的直接用；逐行的先留着，继续找有没有逐字的在线歌词。
             // AI 平台不能在这里直接“匹配成功”，否则会先闪成功再等 AI。
             var fallback: LyricDoc? = null
             // 缓存命中就直接用，不再联网；在线只负责没有缓存的新歌。
@@ -683,7 +700,7 @@ object LyricRepo {
              * 不可信（标题没对上、或歌手/专辑都没对上）或者低于 75 分，这个来源整个跳过；
              * 然后所有来源的候选按分数排，同分时逐字优先。
              */
-            val sourceOrder = listOf("网易云音乐", "QQ 音乐", "酷狗音乐", "汽水音乐", "LRCLIB")
+            val sourceOrder = listOf("网易云音乐", "QQ 音乐", "酷狗音乐", "酷我音乐", "汽水音乐", "LRCLIB")
             val grouped = results.filter { it.title.isNotBlank() }.groupBy { it.source }
             val orderedSources = sourceOrder.filter { grouped.containsKey(it) } +
                 grouped.keys.filter { it !in sourceOrder }
@@ -770,7 +787,14 @@ object LyricRepo {
             .joinToString(" - ")
 
     private fun searchAll(track: Track, query: String): List<LyricCandidate> {
-        val sources = listOf<OnlineLyricSource>(NeteaseSource(), QqSource(), KugouSource(), QishuiSource(), LrclibSource())
+        val sources = listOf<OnlineLyricSource>(
+            NeteaseSource(),
+            QqSource(),
+            KugouSource(),
+            KuwoSource(),
+            QishuiSource(),
+            LrclibSource(),
+        )
         val perSource = ConcurrentHashMap<String, List<LyricCandidate>>()
         val tasks = sources.map { source ->
             Thread {
@@ -1035,6 +1059,7 @@ object LyricRepo {
                 candidate.id.startsWith("netease:") -> NeteaseSource().fetch(candidate)
                 candidate.id.startsWith("qq:") -> QqSource().fetch(candidate)
                 candidate.id.startsWith("kugou:") -> KugouSource().fetch(candidate)
+                candidate.id.startsWith("kuwo:") -> KuwoSource().fetch(candidate)
                 candidate.id.startsWith("qishui:") -> QishuiSource().fetch(candidate)
                 candidate.id.startsWith("lrclib:") -> LrclibSource().fetch(candidate)
                 else -> null
@@ -1140,6 +1165,79 @@ object LyricRepo {
 
     // ---------- 手动匹配 ----------
 
+    /**
+     * 把当前会话的原始 mediaId 变成对应平台的一条候选。包名或格式不符时返回 null，
+     * 绝不把别家的数字当成本平台 id；取词失败时调用方会退回普通关键词搜索。
+     */
+    private fun exactCandidateFor(track: Track): LyricCandidate? {
+        val catalogId = LyricCatalogIds.resolve(track.packageName, track.mediaId) ?: return null
+        val title = track.lookupTitle.ifBlank { track.title }
+        return when (catalogId.catalog) {
+            LyricCatalog.NETEASE -> LyricCandidate(
+                id = "netease:${catalogId.id}",
+                source = "网易云音乐",
+                title = title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = catalogId.id,
+                exact = true,
+            )
+            LyricCatalog.QQ -> LyricCandidate(
+                id = "qq:${catalogId.id}",
+                source = "QQ 音乐",
+                title = title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = catalogId.id,
+                exact = true,
+            )
+            LyricCatalog.KUGOU -> LyricCandidate(
+                id = "kugou:album_audio_id:${catalogId.id}",
+                source = "酷狗音乐",
+                title = title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = "album_audio_id:${catalogId.id}",
+                exact = true,
+            )
+            LyricCatalog.KUWO -> LyricCandidate(
+                id = "kuwo:${catalogId.id}",
+                source = "酷我音乐",
+                title = title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = catalogId.id,
+                exact = true,
+            )
+            LyricCatalog.QISHUI -> LyricCandidate(
+                id = "qishui:${catalogId.id}",
+                source = "汽水音乐",
+                title = title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = catalogId.id,
+                exact = true,
+            )
+        }
+    }
+
+    /** 精确候选只属于当前这首歌；用户改成别的搜索词时不把它硬塞进结果。 */
+    private fun queryIsForCurrentTrack(track: Track, query: String): Boolean {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return true
+        val initial = listOf(track.title, track.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        val structured = buildLyricSearchQuery(track.title, track.artist, track.album).trim()
+        return trimmed.equals(initial, ignoreCase = true) || trimmed.equals(structured, ignoreCase = true)
+    }
+
     fun search(context: Context, query: String): List<LyricCandidate> {
         // 接收模式只等 API 送歌词；有通知使用权且 API 缺席时退回正常匹配。
         if (LyricApi.isReceiving() && !isApiFallbackActive()) return emptyList()
@@ -1151,7 +1249,14 @@ object LyricRepo {
         val effectiveQuery = query.ifBlank {
             if (track == null) "" else buildLyricSearchQuery(track.title, track.artist, track.album)
         }
-        val tasks = listOf<OnlineLyricSource>(NeteaseSource(), QqSource(), KugouSource(), QishuiSource(), LrclibSource()).map { source ->
+        val tasks = listOf<OnlineLyricSource>(
+            NeteaseSource(),
+            QqSource(),
+            KugouSource(),
+            KuwoSource(),
+            QishuiSource(),
+            LrclibSource(),
+        ).map { source ->
             Thread {
                 runCatching {
                     val found = source.search(effectiveQuery, duration)
@@ -1160,14 +1265,38 @@ object LyricRepo {
             }.also { it.start() }
         }
         tasks.forEach { it.join(15000) }
+        if (track == null) {
+            synchronized(candidateCache) {
+                results.forEach { candidateCache[it.id] = it }
+            }
+            return results
+        }
+        val exact = if (queryIsForCurrentTrack(track, query)) exactCandidateFor(track) else null
+        val ordered = ArrayList<LyricCandidate>(results.size + 1)
+        if (exact != null) ordered.add(exact)
+        for (candidate in results) {
+            if (exact != null) {
+                if (candidate.id == exact.id) continue
+                // 酷狗的关键词结果用 hash 作 id，和精确候选的 album_audio_id 不同；
+                // 同源、同名、同歌手时保留精确候选，免得列表里重复出现同一首。
+                if (candidate.source == exact.source &&
+                    candidate.title.trim().equals(exact.title.trim(), ignoreCase = true) &&
+                    candidate.artist.trim().equals(exact.artist.trim(), ignoreCase = true)
+                ) continue
+            }
+            ordered.add(candidate)
+        }
         synchronized(candidateCache) {
-            results.forEach { candidateCache[it.id] = it }
+            ordered.forEach { candidateCache[it.id] = it }
         }
         // 匹配窗口按分数从高到低排：以前按各来源自己的粗糙排序拼在一起，
         // 打开窗口第一屏常常是一首匹配率很低的版本。
         // 封面的补全由 LyricSearchJobs 统一负责（初叶 Meting API，查到一张更新一张）。
-        if (track == null) return results
-        return results.sortedByDescending { matchScore(it, track).score }
+        // 精确候选永远在最前；它后面才是关键词候选的分数排序。
+        return ordered.sortedWith(
+            compareByDescending<LyricCandidate> { it.exact }
+                .thenByDescending { matchScore(it, track).score },
+        )
     }
 
     /**
@@ -1218,6 +1347,7 @@ object LyricRepo {
             candidateId.startsWith("netease:") -> LyricCandidate(candidateId, "网易云音乐", "", "")
             candidateId.startsWith("qq:") -> LyricCandidate(candidateId, "QQ 音乐", "", "")
             candidateId.startsWith("kugou:") -> LyricCandidate(candidateId, "酷狗音乐", "", "")
+            candidateId.startsWith("kuwo:") -> LyricCandidate(candidateId, "酷我音乐", "", "")
             candidateId.startsWith("qishui:") -> LyricCandidate(candidateId, "汽水音乐", "", "")
             candidateId.startsWith("lrclib:") -> LyricCandidate(candidateId, "LRCLIB", "", "")
             else -> return false
@@ -1245,11 +1375,34 @@ object LyricRepo {
         return true
     }
 
+    /** 用户明确保存的歌词编辑覆盖自动/在线结果；文件按曲目 key 单独存，重启后仍能恢复。 */
+    fun applyEdited(context: Context, trackKey: String, payload: String): Boolean {
+        if (LyricApi.isReceiving() && !isApiFallbackActive()) return false
+        val current = MediaRepo.current ?: return false
+        if (current.key != trackKey) return false
+        val json = runCatching { JSONObject(payload) }.getOrNull() ?: return false
+        val edited = parseWireDoc(json, EDITED_SOURCE) ?: return false
+        if (edited.lines.size < 2) return false
+        if (!saveEdited(trackKey, edited)) return false
+        hostOverrideKey = ""
+        remoteKey = ""
+        val applied = setDoc(context.applicationContext, edited, trackKey, true)
+        if (!applied) {
+            removeEdited(trackKey)
+            return false
+        }
+        pendingTrack = current
+        matchedKey = trackKey
+        removeManual(trackKey)
+        return true
+    }
+
     fun clearManual(context: Context) {
         val ctx = context.applicationContext
         val track = MediaRepo.current
         if (track != null) {
             removeManual(track.key)
+            removeEdited(track.key)
             // 手动匹配的歌词已经写进磁盘缓存；清掉手动选择时也把那份缓存删掉，
             // 否则 autoSearch 读缓存又把刚清掉的手动结果装回来。
             runCatching { cacheFile(track).delete() }
@@ -1319,6 +1472,39 @@ object LyricRepo {
             durationMs = entry.optLong("durationMs"),
             extra = entry.optString("extra"),
         )
+    }
+
+    private fun editFile(trackKey: String): File? {
+        val ctx = appContext ?: return null
+        val dir = File(ctx.filesDir, "lyric-edits").apply { mkdirs() }
+        val digest = MessageDigest.getInstance("MD5").digest(trackKey.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(dir, "$digest.json")
+    }
+
+    private fun saveEdited(trackKey: String, edited: LyricDoc): Boolean = runCatching {
+        val json = JSONObject().apply {
+            put("version", 1)
+            put("trackKey", trackKey)
+            put("source", edited.source)
+            put("title", edited.title)
+            put("artist", edited.artist)
+            put("lines", toWireLines(edited.lines))
+        }
+        editFile(trackKey)?.writeText(json.toString()) ?: return false
+        true
+    }.getOrDefault(false)
+
+    private fun readEdited(trackKey: String): LyricDoc? = runCatching {
+        val file = editFile(trackKey) ?: return null
+        if (!file.isFile) return null
+        val json = JSONObject(file.readText())
+        if (json.optInt("version") != 1 || json.optString("trackKey") != trackKey) return null
+        parseWireDoc(json, json.optString("source").ifBlank { EDITED_SOURCE })
+    }.getOrNull()
+
+    private fun removeEdited(trackKey: String) {
+        runCatching { editFile(trackKey)?.delete() }
     }
 
     // ---------- 缓存 ----------

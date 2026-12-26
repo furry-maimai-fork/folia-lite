@@ -1,9 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Disc3, Download, GitBranch, Loader2, RefreshCw, Users, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Check, Copy, Disc3, Download, GitBranch, Loader2, RefreshCw, Sparkles, Users, X } from 'lucide-react';
 import { PanelIconButton } from '@/components/panelTab/shell/PanelIconButton';
 import { PanelRow } from '@/components/panelTab/shell/PanelRow';
 import { GroupLine } from '@/components/panelTab/shell/GroupLine';
+import ContributorsWindow from '@/components/contributors/ContributorsWindow';
+import { getProjectContributors } from '@/utils/projectContributors';
 import { checkForUpdate, copyText, openDownloadPage, openUrl } from '../bridge';
 import type { LiteModel } from '../app/useLiteModel';
 import { useAndroidBack } from '../app/androidBack';
@@ -194,7 +197,11 @@ type Props = {
 };
 
 export default function LiteAboutTab({ model }: Props) {
+    const { t } = useTranslation();
     const [groupOpen, setGroupOpen] = useState(false);
+    const [contributorsOpen, setContributorsOpen] = useState(false);
+    const contributors = getProjectContributors();
+    useAndroidBack(contributorsOpen, () => setContributorsOpen(false));
     const version = model.state.version;
     const geckoBuild = Boolean((model.state as { geckoBuild?: boolean }).geckoBuild);
     const checking = Boolean(model.state.updateChecking);
@@ -265,6 +272,14 @@ export default function LiteAboutTab({ model }: Props) {
                 </PanelIconButton>
             </PanelRow>
 
+            {contributors.length > 0 && (
+                <PanelRow label={t('help.contributorList')}>
+                    <PanelIconButton label={t('help.contributorList')} onClick={() => setContributorsOpen(true)} filled>
+                        <Sparkles size={15} />
+                    </PanelIconButton>
+                </PanelRow>
+            )}
+
             <PanelRow
                 label={lt("about.joinGroup", "加 QQ 群")}
                 hint={lt("auto.fe26dc9aa3", "自动查群人数，优先选没满的群")}
@@ -275,6 +290,7 @@ export default function LiteAboutTab({ model }: Props) {
             </PanelRow>
 
             <GroupJoinModal open={groupOpen} onClose={() => setGroupOpen(false)} />
+            {contributorsOpen && <ContributorsWindow onClose={() => setContributorsOpen(false)} />}
 
             <div className="px-1 pb-2 pt-3 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.c7bd17666c", "界面组件来自 Folia 原版")}<br />{lt("auto.9456c01268", "by maimai · AGPL-3.0 开源协议")}</div>
         </div>

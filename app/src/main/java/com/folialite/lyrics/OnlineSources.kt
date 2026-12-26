@@ -105,6 +105,11 @@ class QqSource : OnlineLyricSource {
     override val id = "qq"
     override val label = "QQ 音乐"
 
+    private companion object {
+        val SONG_MID = Regex("^[0-9A-Za-z]{10,32}$")
+        val numericSongMids = java.util.concurrent.ConcurrentHashMap<String, String>()
+    }
+
     override fun search(query: String, durationMs: Long): List<LyricCandidate> {
         // QQ 的 web 搜索接口现在对匿名请求经常回空；smartbox 仍会给歌曲 id/mid/歌名/歌手，
         // 歌词只需 mid，先用它；拿不到再退回原来的完整搜索。
@@ -175,7 +180,8 @@ class QqSource : OnlineLyricSource {
     }
 
     override fun fetch(candidate: LyricCandidate): LyricDoc? {
-        val mid = candidate.extra.substringBefore('|').ifBlank { candidate.id.substringAfter(':') }
+        val rawId = candidate.extra.substringBefore('|').ifBlank { candidate.id.substringAfter(':') }
+        val mid = forSongMid(rawId) ?: return null
         val url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$mid&format=json&nobase64=1&g_tk=5381"
         val text = Http.get(
             url,
@@ -199,11 +205,40 @@ class QqSource : OnlineLyricSource {
         }
         return LyricDoc(label, candidate.title, candidate.artist, lines)
     }
+
+    /**
+     * QQ 普通版报的是 songmid，可以直接取词；QQ 音乐简洁版若经外部模块补进的是
+     * 数字 songId，先经 QQ 自己的单曲接口换成 songmid。其它字符串不猜。
+     */
+    private fun forSongMid(rawId: String): String? {
+        if (rawId.isEmpty()) return null
+        if (rawId.any { it !in '0'..'9' }) {
+            return rawId.takeIf { SONG_MID.matches(it) }
+        }
+        numericSongMids[rawId]?.let { return it }
+        val text = Http.get(
+            "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=$rawId&format=json",
+            mapOf("Referer" to "https://y.qq.com/"),
+        ) ?: return null
+        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (json.optInt("code", -1) != 0) return null
+        val song = json.optJSONArray("data")?.optJSONObject(0) ?: return null
+        // 接口没按请求的 songId 返回时不采用，避免把另一首歌的 mid 当成答案。
+        if (song.optString("id") != rawId) return null
+        val mid = song.optString("mid").ifBlank { song.optString("songmid") }
+        if (!SONG_MID.matches(mid)) return null
+        numericSongMids[rawId] = mid
+        return mid
+    }
 }
 
 class KugouSource : OnlineLyricSource {
     override val id = "kugou"
     override val label = "酷狗音乐"
+
+    private companion object {
+        const val ALBUM_AUDIO_ID = "album_audio_id:"
+    }
 
     override fun search(query: String, durationMs: Long): List<LyricCandidate> {
         // 上游 buildKugouLyricSearchQuery：酷狗只吃「标题」，把「 - 歌手 - 专辑」那段去掉。
@@ -239,11 +274,21 @@ class KugouSource : OnlineLyricSource {
     }
 
     override fun fetch(candidate: LyricCandidate): LyricDoc? {
-        val hash = candidate.extra.ifBlank { candidate.id.substringAfter(':') }
+        val extra = candidate.extra.ifBlank { candidate.id.substringAfter(':') }
+        val albumAudioId = extra.removePrefix(ALBUM_AUDIO_ID)
+            .takeIf { extra.startsWith(ALBUM_AUDIO_ID) && it.all { ch -> ch in '0'..'9' } }
+        val hash = extra.takeUnless { it.startsWith(ALBUM_AUDIO_ID) }.orEmpty()
         val keyword = enc("${candidate.title} ${candidate.artist}".trim())
         val durationSec = if (candidate.durationMs > 0) candidate.durationMs / 1000 else 0
-        val searchUrl = "http://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
-            "&keyword=$keyword&duration=$durationSec&hash=$hash"
+        val searchUrl = if (albumAudioId != null) {
+            // 精确路径：album_audio_id 是酷狗自己的曲库音频 id，接口会用它定位歌词，
+            // keyword/duration 只作必填校验；缺了它们接口会回 400。
+            "https://krcs.kugou.com/search?ver=1&man=no&client=mobi" +
+                "&keyword=$keyword&duration=$durationSec&album_audio_id=$albumAudioId"
+        } else {
+            "http://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
+                "&keyword=$keyword&duration=$durationSec&hash=$hash"
+        }
         val searchText = Http.get(searchUrl) ?: return null
         val searchJson = runCatching { JSONObject(searchText) }.getOrNull() ?: return null
         val candidates = searchJson.optJSONArray("candidates") ?: return null
@@ -286,6 +331,8 @@ object AmllSource {
             candidate.id.startsWith("netease:") -> "ncmMusicId=${enc(candidate.id.substringAfter(':'))}"
             candidate.id.startsWith("qq:") -> {
                 val qqId = numericPart.ifBlank { idPart }
+                // AMLL 的 qqMusicId 只认数字 songId；只有 songmid 时别把 mid 当数字 id 发过去。
+                if (qqId.length < 5 || qqId.any { it !in '0'..'9' }) return null
                 "qqMusicId=${enc(qqId)}"
             }
             else -> return null
@@ -350,4 +397,3 @@ class LrclibSource : OnlineLyricSource {
 }
 
 internal fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
-

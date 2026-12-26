@@ -158,5 +158,5 @@ dependencies {
     // SuperLyric API：读取 SuperLyric 歌词，或把 Folia-Lite 歌词发布给它。
     implementation("com.github.HChenX:SuperLyricApi:4.0")
 
+    testImplementation("junit:junit:4.13.2")
 }
-

@@ -18,6 +18,12 @@ data class Track(
      * 「队列能读，但智能动感一直说没有拍点」。匹配一律用这个字段。
      */
     val lookupTitle: String = title,
+    /**
+     * 播放器在 MediaMetadata.METADATA_KEY_MEDIA_ID 里原样上报的曲库 id。
+     *
+     * 为空就是没有上报；不能拿 key 的后半段代替，因为它可能是时长桶，也可能是合成值。
+     */
+    val mediaId: String = "",
 ) {
     val displayArtist: String
         get() = artist.ifBlank { album.ifBlank { com.folialite.lyrics.LyricTexts.unknownArtist() } }

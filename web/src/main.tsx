@@ -25,6 +25,18 @@ import { restoreNativeFont } from './app/nativeFont';
 import { installLiteRangeGuard } from './app/liteRangeGuard';
 import './app/spectrum';
 
+// 原版贡献者页面用 window.open 打开外部主页；Android WebView 不会自己开新窗，交给系统浏览器。
+const browserOpen = window.open.bind(window);
+window.open = ((url?: string | URL, target?: string, features?: string) => {
+    const href = typeof url === 'string' ? url : url?.toString() ?? '';
+    const native = (window as unknown as { FoliaNative?: { openUrl?: (address: string) => void } }).FoliaNative;
+    if (/^https?:\/\//i.test(href) && native?.openUrl) {
+        native.openUrl(href);
+        return null;
+    }
+    return browserOpen(url, target, features);
+}) as typeof window.open;
+
 // src/main.tsx
 // Folia-Lite 的 WebView 前端入口。页面里的组件全部来自 folia-major（电台墙、播放页、面板、播放胶囊），
 // 这里只装语言、全局样式和外壳；数据由 app/useLiteModel 从原生桥读。
@@ -33,12 +45,12 @@ import './app/spectrum';
 // 语言集合在宿主五种语言之外加了 Lite 自己的 miao（简体喵文）；
 // 上游组件的文案直接用宿主自己的 locale 文件，喵文下以简体中文兜底。
 const sourceLabels: Record<LiteLanguage, Record<string, string>> = {
-    'zh-CN': { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
-    miao: { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
-    'zh-TW': { all: '全部', netease: '網易雲音樂', qq: 'QQ 音樂', kugou: '酷狗音樂', qishui: '汽水音樂', lrclib: 'LRCLIB' },
-    en: { all: 'All', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
-    in: { all: 'Semua', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
-    vi: { all: 'Tất cả', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
+    'zh-CN': { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', kuwo: '酷我音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
+    miao: { all: '全部', netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', kuwo: '酷我音乐', qishui: '汽水音乐', lrclib: 'LRCLIB' },
+    'zh-TW': { all: '全部', netease: '網易雲音樂', qq: 'QQ 音樂', kugou: '酷狗音樂', kuwo: '酷我音樂', qishui: '汽水音樂', lrclib: 'LRCLIB' },
+    en: { all: 'All', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', kuwo: 'Kuwo Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
+    in: { all: 'Semua', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', kuwo: 'Kuwo Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
+    vi: { all: 'Tất cả', netease: 'NetEase Cloud Music', qq: 'QQ Music', kugou: 'Kugou Music', kuwo: 'Kuwo Music', qishui: 'Soda Music', lrclib: 'LRCLIB' },
 };
 
 const withLite = (base: Record<string, unknown>, language: LiteLanguage) => ({
@@ -119,5 +131,3 @@ root.render(
         {overlayMode ? <LiteOverlayApp /> : <LiteApp />}
     </LiteFatalBoundary>,
 );
-
-

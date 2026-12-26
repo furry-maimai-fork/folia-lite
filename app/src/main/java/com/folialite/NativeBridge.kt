@@ -1216,6 +1216,10 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun applyEditedLyric(trackKey: String, payload: String): Boolean =
+        LyricRepo.applyEdited(activity, trackKey, payload)
+
+    @JavascriptInterface
     fun clearMatch() {
         LyricRepo.clearManual(activity)
     }
