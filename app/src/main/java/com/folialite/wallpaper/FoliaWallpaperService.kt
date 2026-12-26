@@ -73,6 +73,9 @@ class FoliaWallpaperService : WallpaperService() {
         private var destroyed = false
         private var engineVisible = false
         private var interactive = true
+        private var pausedForHidden = false
+        private var pageLoaded = false
+        private var reloadWhenVisible = false
         private var lastLyricRev = -1
         private var lastMediaSig = ""
         private var rootView: FrameLayout? = null
@@ -218,10 +221,10 @@ class FoliaWallpaperService : WallpaperService() {
                 drawFallback(holder)
                 return
             }
-            // 壁纸只应在桌面 / 锁屏可见且亮屏时渲染；隐藏时连虚拟屏和 WebView 都不保留。
-            if (!engineVisible || !interactive) return
             val vd = display
             if (vd == null || web == null) {
+                // 首次启动必须等壁纸可见且亮屏；已有页面在后台只是暂停，尺寸变化仍然同步。
+                if (!engineVisible || !interactive) return
                 startRendering(holder)
                 return
             }
@@ -519,8 +522,7 @@ class FoliaWallpaperService : WallpaperService() {
             Log.i(TAG, "visibility=$visible interactive=$interactive hasWeb=${web != null}")
             engineVisible = visible
             if (!visible) {
-                // 不在桌面 / 锁屏：彻底销毁这块私有 VirtualDisplay 的 WebView，停掉 rAF、WebGL、
-                // 视频和定时器。只隐藏 View 不够，VirtualDisplay 不参与系统合成后仍会继续出帧。
+                // 不在桌面 / 锁屏：暂停现有 WebView 的渲染和 JS 定时器，但保留页面与舞台实例。
                 pauseForHidden("visibility-hidden")
                 return
             }
@@ -529,18 +531,8 @@ class FoliaWallpaperService : WallpaperService() {
                 return
             }
             if (!interactive) return
-            val view = web
-            if (view == null) {
-                // 重新可见：按当前原生状态新建页面，不补播离开期间错过的逐帧动画。
-                resumeIfVisible("visibility-visible")
-            } else {
-                runCatching {
-                    view.onResume()
-                    view.resumeTimers()
-                    view.postInvalidate()
-                }
-                handler.post { evaluate(REFRESH_JS) }
-            }
+            // 恢复已有页面：不 reload、不重建 WebView，只 onResume + 推送当前状态和时间轴。
+            resumeIfVisible("visibility-visible")
             runCatching { com.folialite.lan.StyleSync.broadcastPull() }
         }
 
@@ -613,7 +605,9 @@ class FoliaWallpaperService : WallpaperService() {
             presentation = p
             rootView = container
             web = view
+            pageLoaded = false
             running = true
+            pausedForHidden = false
             Log.i(TAG, "rendering started ${w}x${h} dpi=$dpi")
             applyOrientation()
             lastLyricRev = LyricRepo.revision
@@ -622,23 +616,53 @@ class FoliaWallpaperService : WallpaperService() {
             handler.postDelayed({ evaluate(REFRESH_JS) }, 1200L)
         }
 
-        /** 隐藏 / 灭屏：停止渲染并释放 WebView、Presentation、VirtualDisplay。 */
+        /**
+         * 隐藏 / 灭屏：只按 WebView 级别 onPause，保留已经加载的页面、图片和舞台实例。
+         * 不销毁 Presentation / VirtualDisplay / WebView，返回前台时原页面直接 onResume，
+         * 再由原生推送当前状态和时间轴，避免重新加载出现黑屏 / 闪一下。
+         */
         private fun pauseForHidden(reason: String) {
             if (destroyed) return
-            val wasRendering = display != null || web != null || running
             hideTouchProxy()
-            if (!wasRendering) return
-            stopRendering()
-            Log.i(TAG, "rendering paused: $reason visible=$engineVisible interactive=$interactive")
+            val view = web ?: return
+            // 页面还没 load 完时 onPause 会把 Chromium 的 canvas 留在 0×0，onResume 也回不来。
+            // 首屏加载中的短暂不可见先不暂停；onPageFinished 时若仍隐藏再补暂停。
+            if (!pageLoaded) return
+            if (pausedForHidden) return
+            pausedForHidden = true
+            runCatching { view.onPause() }.onFailure { Log.w(TAG, "pause webview failed", it) }
+            Log.i(TAG, "rendering paused in place: $reason visible=$engineVisible interactive=$interactive")
         }
 
         /** 回到桌面 / 锁屏 / 亮屏：只有壁纸真的可见且功能开着才恢复。 */
         private fun resumeIfVisible(reason: String) {
             Log.i(TAG, "resume check: $reason destroyed=$destroyed surfaceReady=$surfaceReady visible=$engineVisible interactive=$interactive enabled=${Prefs.wallpaperDisplayEnabled}")
             if (destroyed || !surfaceReady || !engineVisible || !interactive || !Prefs.wallpaperDisplayEnabled) return
-            if (display != null && web != null) return
-            Log.i(TAG, "rendering resume requested: $reason")
-            startRendering(surfaceHolder)
+            val view = web
+            if (view == null || display == null) {
+                Log.i(TAG, "rendering resume requested: $reason")
+                startRendering(surfaceHolder)
+                return
+            }
+            if (!pausedForHidden) return
+            pausedForHidden = false
+            applyOrientation()
+            runCatching {
+                view.onResume()
+                view.resumeTimers()
+                view.postInvalidate()
+            }.onFailure { Log.w(TAG, "resume webview failed", it) }
+            if (reloadWhenVisible) {
+                reloadWhenVisible = false
+                lastLyricRev = LyricRepo.revision
+                lastMediaSig = mediaSignature()
+                pageLoaded = false
+                runCatching { view.reload() }
+            } else {
+                // 不重新渲染页面：只把暂停期间的最新状态 / 时间轴推给还活着的页面。
+                handler.post { evaluate(REFRESH_JS) }
+            }
+            Log.i(TAG, "rendering resumed in place: $reason")
         }
 
         private fun stopRendering() {
@@ -659,6 +683,9 @@ class FoliaWallpaperService : WallpaperService() {
             if (vd != null) runCatching { vd.release() }
             touchCancelled = false
             touchDragging = false
+            pausedForHidden = false
+            pageLoaded = false
+            reloadWhenVisible = false
             running = false
         }
 
@@ -702,6 +729,10 @@ class FoliaWallpaperService : WallpaperService() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     Log.i(TAG, "wallpaper page finished: $url")
+                    if (view != null && this@FoliaEngine.web === view) {
+                        pageLoaded = true
+                        if (!engineVisible || !interactive) pauseForHidden("page-loaded-hidden")
+                    }
                     handler.post { evaluate(REFRESH_JS) }
                 }
 
@@ -775,8 +806,14 @@ class FoliaWallpaperService : WallpaperService() {
                     syncWithPrefs()
                     return@post
                 }
+                // 后台暂停时不要偷偷 reload 消耗资源；记下来，等真正回到可见时再刷新页面。
+                if (pausedForHidden || !engineVisible || !interactive) {
+                    reloadWhenVisible = true
+                    return@post
+                }
                 lastLyricRev = LyricRepo.revision
                 lastMediaSig = mediaSignature()
+                pageLoaded = false
                 runCatching { view.reload() }
             }
         }

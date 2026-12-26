@@ -1,4 +1,4 @@
-﻿package com.folialite.overlay
+package com.folialite.overlay
 
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
@@ -98,10 +98,7 @@ object ForegroundApps {
 
     fun isLauncher(context: Context, packageName: String): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val resolved = context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
-        if (resolved == packageName) return true
         return context.packageManager.queryIntentActivities(home, 0)
-            .any { it.activityInfo.packageName == packageName }
+            .any { it.activityInfo.packageName == packageName && !it.activityInfo.name.endsWith("FallbackHome") }
     }
 }
-

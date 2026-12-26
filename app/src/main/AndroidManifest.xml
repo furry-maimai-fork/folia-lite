@@ -40,6 +40,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- 小部件只在桌面更新：Android 11+ 要声明 HOME intent，才能查询到当前桌面包。 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- 联动探测：不声明的话 getPackageInfo("dev.folia.player") 在 Android 11+ 永远查不到，
              即使它就装在旁边。 -->
         <package android:name="dev.folia.player" />
