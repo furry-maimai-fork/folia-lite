@@ -754,16 +754,19 @@ class FoliaWallpaperService : WallpaperService() {
         /** 所有其它 WebView 收到的原生推送（主题 / 样式 / 频谱 / 分词…）也往壁纸页面送一份。 */
         fun evaluateJs(script: String) {
             instance?.evaluate(script)
+            com.folialite.widget.FoliaWidgetStageService.evaluateJs(script)
         }
 
         /** 主界面改了舞台参数：重载壁纸页，重新读同一份 SettingsStore。 */
         fun reload(@Suppress("UNUSED_PARAMETER") context: Context) {
             instance?.reloadPage()
+            com.folialite.widget.FoliaWidgetStageService.reloadAll()
         }
 
         /** 壁纸显示开关切换后调用：开 → 开始渲染；关 → 停掉 WebView 并画深色底。 */
         fun syncConfig(@Suppress("UNUSED_PARAMETER") context: Context) {
             instance?.syncWithPrefs()
+            com.folialite.widget.FoliaWidgetStageService.reloadAll()
         }
 
         /** 「强制横屏 → 壁纸」设置变化后调用：重排壁纸 WebView 的横竖方向。 */

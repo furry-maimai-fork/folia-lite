@@ -128,7 +128,9 @@ class OverlayBridge(
             runCatching { com.folialite.LockScreenActivity.evaluateJs(script) }
             runCatching { com.folialite.wallpaper.FoliaWallpaperService.evaluateJs(script) }
         }
-        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+        if ((key == "scene_id" || key == "scene_options") &&
+            (Prefs.wallpaperDisplayEnabled || com.folialite.widget.FoliaWidgetStageService.isRunning)
+        ) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(context)
         }
     }
@@ -137,7 +139,9 @@ class OverlayBridge(
     fun storageRemove(key: String) {
         com.folialite.SettingsStore.remove(key, "stage")
         if (key == "scene_id") OverlayService.refreshVisibility()
-        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+        if ((key == "scene_id" || key == "scene_options") &&
+            (Prefs.wallpaperDisplayEnabled || com.folialite.widget.FoliaWidgetStageService.isRunning)
+        ) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(context)
         }
     }

@@ -613,7 +613,9 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun reloadOverlay() {
         if (Prefs.overlayEnabled) OverlayService.reload(activity)
-        if (Prefs.wallpaperDisplayEnabled) com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
+        if (Prefs.wallpaperDisplayEnabled || com.folialite.widget.FoliaWidgetStageService.isRunning) {
+            com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
+        }
     }
 
     /** 全局帧率上限：把新值广播给其它 WebView（悬浮窗、妙控窗、锁屏）。 */
@@ -732,7 +734,9 @@ class NativeBridge(private val activity: MainActivity) {
         SettingsStore.set(key, value, "main")
         if (key == "scene_id") OverlayService.refreshVisibility()
         // 场景 / 场景参数是壁纸舞台要画的一部分：改了必须让壁纸页重读 SettingsStore。
-        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+        if ((key == "scene_id" || key == "scene_options") &&
+            (Prefs.wallpaperDisplayEnabled || com.folialite.widget.FoliaWidgetStageService.isRunning)
+        ) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
         }
         // 手动换歌词样式：直接通知其它 WebView 就地切换，避免整页 reload。
@@ -750,7 +754,9 @@ class NativeBridge(private val activity: MainActivity) {
     fun storageRemove(key: String) {
         SettingsStore.remove(key, "main")
         if (key == "scene_id") OverlayService.refreshVisibility()
-        if ((key == "scene_id" || key == "scene_options") && Prefs.wallpaperDisplayEnabled) {
+        if ((key == "scene_id" || key == "scene_options") &&
+            (Prefs.wallpaperDisplayEnabled || com.folialite.widget.FoliaWidgetStageService.isRunning)
+        ) {
             com.folialite.wallpaper.FoliaWallpaperService.reload(activity)
         }
     }

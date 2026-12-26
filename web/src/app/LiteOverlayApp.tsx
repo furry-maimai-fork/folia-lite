@@ -31,6 +31,8 @@ import { wallpaperBackgroundAssetUrl } from '../bridge';
 const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock') === '1';
 /** 壁纸显示：同一块舞台直接画到动态壁纸上——界面壳全都没有，但背景 / 视频 / 场景都保留。 */
 const WALLPAPER_MODE = new URLSearchParams(window.location.search).get('wallpaper') === '1';
+/** 桌面小部件复用壁纸舞台，但小部件本身没有触摸，始终只显示完整舞台而不是壁纸触摸页。 */
+const WIDGET_MODE = new URLSearchParams(window.location.search).get('widget') === '1';
 /** 锁屏和壁纸都是完整舞台（有背景、可吃场景）；悬浮窗才是只要一层透明歌词。 */
 const FULL_STAGE_MODE = LOCK_SCREEN_MODE || WALLPAPER_MODE;
 import type { Line } from '@/types';
@@ -533,7 +535,7 @@ export default function LiteOverlayApp() {
      * 右下角面板把手，以及可以调所有设置的完整面板。它只是画在壁纸的虚拟屏窗口里；
      * 触摸由原生过滤成「点击」后经 __foliaWallpaperTap 回传。
      */
-    if (WALLPAPER_MODE && model.state.wallpaperTouchEnabled) {
+    if (WALLPAPER_MODE && !WIDGET_MODE && model.state.wallpaperTouchEnabled) {
         // 主题 CSS 变量（--text-primary 等）必须在这一层给到：底部胶囊的进度条高亮 / 滑块圆点用的是
         // var(--text-primary)，少了这层会只剩时间文字和一个空轨道。
         return (
