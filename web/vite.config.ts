@@ -332,7 +332,7 @@ export default defineConfig({
             },
         },
         {
-            // 低帧率挡位只给 Lite：10/30 FPS 方便验证全局限流真的生效，也方便省电。
+            // 低帧率挡位只给 Lite：在 60/90/120 下补最低 30 FPS，方便省电。
             name: 'folia-lite-low-frame-rates',
             transform(code: string, id: string) {
                 if (!id.replace(/\\/g, '/').endsWith('utils/frameRateLimiter.ts')) return null;
@@ -340,17 +340,17 @@ export default defineConfig({
                     // 上游（folia-sonnet）已经有 30 档；旧基座没有。两条都试，命中哪条算哪条。
                     [
                         /VISUALIZER_FRAME_RATE_OPTIONS = \[\s*30,\s*60,\s*90,\s*120\s*\]/,
-                        'VISUALIZER_FRAME_RATE_OPTIONS = [10, 30, 60, 90, 120]',
+                        'VISUALIZER_FRAME_RATE_OPTIONS = [30, 60, 90, 120]',
                         'frame rate options (with 30)',
                     ],
                     [
                         /VISUALIZER_FRAME_RATE_OPTIONS = \[\s*60,\s*90,\s*120\s*\]/,
-                        'VISUALIZER_FRAME_RATE_OPTIONS = [10, 60, 90, 120]',
+                        'VISUALIZER_FRAME_RATE_OPTIONS = [30, 60, 90, 120]',
                         'frame rate options (without 30)',
                     ],
                     [
                         /isVisualizerFrameRate = \(value\) => value ===/,
-                        'isVisualizerFrameRate = (value) => value === 10 || value === 30 || value ===',
+                        'isVisualizerFrameRate = (value) => value === 30 || value ===',
                         'frame rate validation',
                     ],
                     // 「关」也保留 rAF 包装器：pixi/framer-motion 在模块加载时就缓存了当时的
