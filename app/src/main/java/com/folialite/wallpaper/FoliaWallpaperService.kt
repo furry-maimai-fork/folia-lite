@@ -71,6 +71,8 @@ class FoliaWallpaperService : WallpaperService() {
         private var surfaceH = 0
         private var surfaceReady = false
         private var destroyed = false
+        private var engineVisible = false
+        private var interactive = true
         private var lastLyricRev = -1
         private var lastMediaSig = ""
         private var rootView: FrameLayout? = null
@@ -135,6 +137,22 @@ class FoliaWallpaperService : WallpaperService() {
             }
         }
 
+        // 系统亮灭屏兜底：灭屏后即使 onVisibilityChanged(false) 迟到，也马上停止渲染。
+        private val screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        interactive = false
+                        pauseForHidden("screen-off")
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        interactive = true
+                        resumeIfVisible("screen-on")
+                    }
+                }
+            }
+        }
+
         private val lyricListener: () -> Unit = {
             handler.post {
                 val rev = LyricRepo.revision
@@ -159,6 +177,7 @@ class FoliaWallpaperService : WallpaperService() {
             // 触摸走 WallpaperService 自带的 API（setTouchEventsEnabled + Engine.onTouchEvent）：
             // 透明代理窗暂时关闭（TOUCH_PROXY_ENABLED=false），方便用 adb 确认引擎到底收不收得到桌面转发。
             instance = this
+            interactive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
             applyTouchStrategy()
             if (TOUCH_PROXY_ENABLED) handler.postDelayed(touchProxyTick, 600L)
             LyricRepo.addListener(lyricListener)
@@ -175,6 +194,16 @@ class FoliaWallpaperService : WallpaperService() {
                 IntentFilter(AssetPush.ACTION),
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
+            val screenFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            ContextCompat.registerReceiver(
+                this@FoliaWallpaperService,
+                screenReceiver,
+                screenFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -183,11 +212,14 @@ class FoliaWallpaperService : WallpaperService() {
             surfaceReady = true
             surfaceW = width
             surfaceH = height
+            Log.i(TAG, "surface changed ${width}x${height} visible=$engineVisible interactive=$interactive enabled=${Prefs.wallpaperDisplayEnabled}")
             if (!Prefs.wallpaperDisplayEnabled) {
                 stopRendering()
                 drawFallback(holder)
                 return
             }
+            // 壁纸只应在桌面 / 锁屏可见且亮屏时渲染；隐藏时连虚拟屏和 WebView 都不保留。
+            if (!engineVisible || !interactive) return
             val vd = display
             if (vd == null || web == null) {
                 startRendering(holder)
@@ -484,18 +516,31 @@ class FoliaWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
-            Log.d(TAG, "visibility=$visible hasWeb=${web != null}")
-            if (!visible) return
-            // 回到桌面：从原生重新拉一次状态（离开期间可能换了歌 / 主题 / 样式）。
-            // 不在这里 onPause/onResume 整块 WebView：Presentation 挂在虚拟屏上时 onPause 会让
-            // 页面变成 hidden、rAF 停摆（canvas 尺寸变成 0），而壁纸必须始终由原生数据驱动。
-            val view = web ?: return
-            runCatching {
-                view.onResume()
-                view.resumeTimers()
-                view.postInvalidate()
+            Log.i(TAG, "visibility=$visible interactive=$interactive hasWeb=${web != null}")
+            engineVisible = visible
+            if (!visible) {
+                // 不在桌面 / 锁屏：彻底销毁这块私有 VirtualDisplay 的 WebView，停掉 rAF、WebGL、
+                // 视频和定时器。只隐藏 View 不够，VirtualDisplay 不参与系统合成后仍会继续出帧。
+                pauseForHidden("visibility-hidden")
+                return
             }
-            handler.post { evaluate(REFRESH_JS) }
+            if (!Prefs.wallpaperDisplayEnabled) {
+                if (surfaceReady) drawFallback(surfaceHolder)
+                return
+            }
+            if (!interactive) return
+            val view = web
+            if (view == null) {
+                // 重新可见：按当前原生状态新建页面，不补播离开期间错过的逐帧动画。
+                resumeIfVisible("visibility-visible")
+            } else {
+                runCatching {
+                    view.onResume()
+                    view.resumeTimers()
+                    view.postInvalidate()
+                }
+                handler.post { evaluate(REFRESH_JS) }
+            }
             runCatching { com.folialite.lan.StyleSync.broadcastPull() }
         }
 
@@ -505,6 +550,7 @@ class FoliaWallpaperService : WallpaperService() {
             MediaRepo.removeListener(mediaListener)
             runCatching { this@FoliaWallpaperService.unregisterReceiver(themeReceiver) }
             runCatching { this@FoliaWallpaperService.unregisterReceiver(assetReceiver) }
+            runCatching { this@FoliaWallpaperService.unregisterReceiver(screenReceiver) }
             if (instance === this) instance = null
             handler.removeCallbacks(touchProxyTick)
             hideTouchProxy()
@@ -514,6 +560,7 @@ class FoliaWallpaperService : WallpaperService() {
 
         /** 建私有虚拟屏 + Presentation，把壁纸页面放进这块硬件加速窗口。 */
         private fun startRendering(holder: SurfaceHolder) {
+            if (destroyed || !engineVisible || !interactive || !Prefs.wallpaperDisplayEnabled) return
             stopRendering()
             val w = surfaceW
             val h = surfaceH
@@ -573,6 +620,25 @@ class FoliaWallpaperService : WallpaperService() {
             lastMediaSig = mediaSignature()
             // 页面首帧 / 状态初始化完成后再催一次，免得错过启动瞬间的原生事件。
             handler.postDelayed({ evaluate(REFRESH_JS) }, 1200L)
+        }
+
+        /** 隐藏 / 灭屏：停止渲染并释放 WebView、Presentation、VirtualDisplay。 */
+        private fun pauseForHidden(reason: String) {
+            if (destroyed) return
+            val wasRendering = display != null || web != null || running
+            hideTouchProxy()
+            if (!wasRendering) return
+            stopRendering()
+            Log.i(TAG, "rendering paused: $reason visible=$engineVisible interactive=$interactive")
+        }
+
+        /** 回到桌面 / 锁屏 / 亮屏：只有壁纸真的可见且功能开着才恢复。 */
+        private fun resumeIfVisible(reason: String) {
+            Log.i(TAG, "resume check: $reason destroyed=$destroyed surfaceReady=$surfaceReady visible=$engineVisible interactive=$interactive enabled=${Prefs.wallpaperDisplayEnabled}")
+            if (destroyed || !surfaceReady || !engineVisible || !interactive || !Prefs.wallpaperDisplayEnabled) return
+            if (display != null && web != null) return
+            Log.i(TAG, "rendering resume requested: $reason")
+            startRendering(surfaceHolder)
         }
 
         private fun stopRendering() {
@@ -687,6 +753,7 @@ class FoliaWallpaperService : WallpaperService() {
                     }
                     return@post
                 }
+                if (!engineVisible || !interactive) return@post
                 if (display == null) {
                     startRendering(surfaceHolder)
                 } else {
