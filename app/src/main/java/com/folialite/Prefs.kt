@@ -197,6 +197,26 @@ object Prefs {
         get() = sp.getString("wallpaper_bg_file", "") ?: ""
         set(value) = sp.edit().putString("wallpaper_bg_file", value).apply()
 
+    /** 壁纸层选用的普通背景模式 id（和锁屏同一套背景选择）；空 = 跟随全局背景。 */
+    var wallpaperBackgroundMode: String
+        get() = sp.getString("wallpaper_bg_mode", "") ?: ""
+        set(value) = sp.edit().putString("wallpaper_bg_mode", value.trim()).apply()
+
+    /** 小部件选用的普通背景模式 id；空 = 跟随全局背景。 */
+    var widgetBackgroundMode: String
+        get() = sp.getString("widget_bg_mode", "") ?: ""
+        set(value) = sp.edit().putString("widget_bg_mode", value.trim()).apply()
+
+    /** 壁纸层是否隐藏底部字幕 / 翻译层。 */
+    var wallpaperHideSubtitle: Boolean
+        get() = sp.getBoolean("wallpaper_hide_subtitle", false)
+        set(value) = sp.edit().putBoolean("wallpaper_hide_subtitle", value).apply()
+
+    /** 小部件是否隐藏底部字幕 / 翻译层。 */
+    var widgetHideSubtitle: Boolean
+        get() = sp.getBoolean("widget_hide_subtitle", false)
+        set(value) = sp.edit().putBoolean("widget_hide_subtitle", value).apply()
+
 
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean

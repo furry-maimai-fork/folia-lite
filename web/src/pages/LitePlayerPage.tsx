@@ -47,11 +47,19 @@ type Props = {
      * 不写全局 store；场景 / 歌词照常画在这张图片或视频上面。
      */
     backgroundOverride?: VisualizerBackgroundConfig;
+    /** 壁纸 / 小部件自己的「隐藏字幕层」开关：不改全局排版设置。 */
+    hideTranslationSubtitle?: boolean;
 };
 
 const NO_LINES: Line[] = [];
 
-export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch = false, backgroundOverride }: Props) {
+export default function LitePlayerPage({
+    model,
+    lockMode = false,
+    wallpaperTouch = false,
+    backgroundOverride,
+    hideTranslationSubtitle = false,
+}: Props) {
     const [panelOpen, setPanelOpen] = useState(false);
     const [subtitleOpen, setSubtitleOpen] = useState(false);
     const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
@@ -88,7 +96,7 @@ export default function LitePlayerPage({ model, lockMode = false, wallpaperTouch
         subtitleOverlayOpacity: state.subtitleOverlayOpacity,
         subtitleOverlayBackground: state.subtitleOverlayBackground,
         subtitleContentMode: state.subtitleContentMode,
-        hideTranslationSubtitle: state.hidePlayerTranslationSubtitle,
+        hideTranslationSubtitle: state.hidePlayerTranslationSubtitle || hideTranslationSubtitle,
         subtitleUpcomingLyricsBlur: state.subtitleUpcomingLyricsBlur,
     })));
 

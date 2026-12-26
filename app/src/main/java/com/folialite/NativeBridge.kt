@@ -932,6 +932,34 @@ class NativeBridge(private val activity: MainActivity) {
         Prefs.wallpaperBarHeightDp = heightDp
     }
 
+    /** 壁纸层用普通背景模式覆盖全局背景；传空字符串恢复跟随全局。 */
+    @JavascriptInterface
+    fun setWallpaperBackgroundMode(mode: String) {
+        Prefs.wallpaperBackgroundMode = mode
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    /** 小部件用普通背景模式覆盖全局背景；传空字符串恢复跟随全局。 */
+    @JavascriptInterface
+    fun setWidgetBackgroundMode(mode: String) {
+        Prefs.widgetBackgroundMode = mode
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    /** 只对壁纸层隐藏底部字幕 / 翻译层。 */
+    @JavascriptInterface
+    fun setWallpaperHideSubtitle(enabled: Boolean) {
+        Prefs.wallpaperHideSubtitle = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    /** 只对小部件隐藏底部字幕 / 翻译层。 */
+    @JavascriptInterface
+    fun setWidgetHideSubtitle(enabled: Boolean) {
+        Prefs.widgetHideSubtitle = enabled
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
     /** 壁纸独立背景开 / 关：打开后壁纸只用自己上传的图片或视频，不再跟全局背景设置。 */
     @JavascriptInterface
     fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {

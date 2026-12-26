@@ -322,6 +322,12 @@ export type StateData = {
     wallpaperBackgroundKind?: 'image' | 'video' | string;
     /** 已上传的壁纸背景文件名（空 = 还没上传）；路径是 /wallpaper-bg/<name>。 */
     wallpaperBackgroundFile?: string;
+    /** 壁纸 / 小部件选用的背景模式（和锁屏一样来自背景注册表）；空 = 跟随全局。 */
+    wallpaperBackgroundMode?: string;
+    widgetBackgroundMode?: string;
+    /** 是否在壁纸 / 小部件层隐藏底部字幕（翻译）层。 */
+    wallpaperHideSubtitle?: boolean;
+    widgetHideSubtitle?: boolean;
     statusBarLyricsEnabled?: boolean;
     statusBarLyricsBackgroundOpacity?: number;
     statusBarLyricsWidth?: number;
@@ -490,6 +496,10 @@ type NativeBridge = {
     setWallpaperBackgroundKind?: (kind: string) => void;
     clearWallpaperBackground?: () => void;
     pickWallpaperBackground?: (kind: string, callbackId: string) => void;
+    setWallpaperBackgroundMode?: (mode: string) => void;
+    setWidgetBackgroundMode?: (mode: string) => void;
+    setWallpaperHideSubtitle?: (enabled: boolean) => void;
+    setWidgetHideSubtitle?: (enabled: boolean) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1721,6 +1731,40 @@ export function setWallpaperTouch(enabled: boolean): boolean {
 export function setWallpaperBarHeight(heightDp: number) {
     try {
         bridge?.setWallpaperBarHeight?.(Math.round(heightDp));
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 壁纸 / 小部件独立选背景（和锁屏同一套背景模式）；空字符串 = 跟随全局背景。 */
+export function setWallpaperBackgroundMode(mode: string) {
+    try {
+        bridge?.setWallpaperBackgroundMode?.(mode);
+    } catch (_) {
+        // ignore
+    }
+}
+
+export function setWidgetBackgroundMode(mode: string) {
+    try {
+        bridge?.setWidgetBackgroundMode?.(mode);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 只在对应表面隐藏底部字幕（翻译）层。 */
+export function setWallpaperHideSubtitle(enabled: boolean) {
+    try {
+        bridge?.setWallpaperHideSubtitle?.(enabled);
+    } catch (_) {
+        // ignore
+    }
+}
+
+export function setWidgetHideSubtitle(enabled: boolean) {
+    try {
+        bridge?.setWidgetHideSubtitle?.(enabled);
     } catch (_) {
         // ignore
     }

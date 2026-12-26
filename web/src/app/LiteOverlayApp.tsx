@@ -79,7 +79,18 @@ export default function LiteOverlayApp() {
     const cappellaCustomAvatarImages = useVisualizerAssetStore(state => state.cappellaCustomAvatarImages);
     const cappellaCustomEmojiImages = useVisualizerAssetStore(state => state.cappellaCustomEmojiImages);
     const visualizerTunings = useVisualizerTunings();
-    const background = useVisualizerBackgroundConfig();
+    const globalBackground = useVisualizerBackgroundConfig();
+    // 壁纸 / 小部件可以各自选一个和锁屏相同的普通背景模式；空 = 跟随全局背景。
+    const surfaceBackgroundMode = WIDGET_MODE
+        ? String(model.state.widgetBackgroundMode ?? '')
+        : WALLPAPER_MODE
+            ? String(model.state.wallpaperBackgroundMode ?? '')
+            : '';
+    const background = useMemo(() => (
+        surfaceBackgroundMode
+            ? { ...globalBackground, mode: surfaceBackgroundMode as typeof globalBackground.mode }
+            : globalBackground
+    ), [globalBackground, surfaceBackgroundMode]);
     const mods = useLiteModRegistrations();
     useLiteModRegistry(mods);
     const modVisualizer = mods.find(item => item.kind === 'visualizer' && item.mode === mode);
@@ -89,7 +100,7 @@ export default function LiteOverlayApp() {
      * mod:wallpaper:own，并通过 config 上的 wallpaperOwnAsset 传文件 URL（图片 / 视频）。
      * 它不走也不写全局的 visualizerBackgroundMode / 全局视频背景 store，主界面和其它窗口不受影响。
      */
-    const ownBackgroundEnabled = WALLPAPER_MODE && Boolean(model.state.wallpaperBackgroundEnabled);
+    const ownBackgroundEnabled = WALLPAPER_MODE && !surfaceBackgroundMode && Boolean(model.state.wallpaperBackgroundEnabled);
     const ownBackgroundFile = WALLPAPER_MODE ? String(model.state.wallpaperBackgroundFile ?? '') : '';
     const ownBackgroundKind: 'image' | 'video' = model.state.wallpaperBackgroundKind === 'video' ? 'video' : 'image';
     const ownBackgroundAsset = useMemo<WallpaperOwnBackgroundAsset | undefined>(() => {
@@ -148,6 +159,10 @@ export default function LiteOverlayApp() {
         hideTranslationSubtitle: state.hidePlayerTranslationSubtitle,
         subtitleUpcomingLyricsBlur: state.subtitleUpcomingLyricsBlur,
     })));
+    const hideSurfaceSubtitle = WALLPAPER_MODE && (WIDGET_MODE
+        ? Boolean(model.state.widgetHideSubtitle)
+        : Boolean(model.state.wallpaperHideSubtitle));
+    const hideTranslationSubtitle = typography.hideTranslationSubtitle || hideSurfaceSubtitle;
 
     const currentTime = model.lyricTime;
     // 主题切换时保留旧舞台，在新主题（含 AI 高亮颜色）画好后再交叉淡入。
@@ -467,8 +482,8 @@ export default function LiteOverlayApp() {
             subtitleOverlayLayout: typography.subtitleOverlayLayout,
             subtitleOverlayOpacity: typography.subtitleOverlayOpacity,
             subtitleOverlayBackground: typography.subtitleOverlayBackground,
-            hideTranslationSubtitle: typography.hideTranslationSubtitle,
-            showSubtitleTranslation: !typography.hideTranslationSubtitle,
+            hideTranslationSubtitle,
+            showSubtitleTranslation: !hideTranslationSubtitle,
             subtitleContentMode: typography.subtitleContentMode,
             subtitleUpcomingLyricsBlur: typography.subtitleUpcomingLyricsBlur,
             isPlayerChromeHidden: true,
@@ -543,7 +558,12 @@ export default function LiteOverlayApp() {
                 className="lite-wallpaper-stage fixed inset-0 overflow-hidden"
                 style={{ ...themeStyle, backgroundColor: 'transparent', color: 'var(--text-primary)' }}
             >
-                <LitePlayerPage model={model} wallpaperTouch backgroundOverride={ownBackgroundConfig ?? undefined} />
+                <LitePlayerPage
+                    model={model}
+                    wallpaperTouch
+                    backgroundOverride={ownBackgroundConfig ?? undefined}
+                    hideTranslationSubtitle={hideSurfaceSubtitle}
+                />
             </div>
         );
     }
