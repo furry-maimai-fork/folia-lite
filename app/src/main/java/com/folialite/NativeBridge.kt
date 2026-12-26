@@ -972,6 +972,22 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.widget.FoliaWidgetStageService.requestRefresh(activity)
     }
 
+    /** 一次写完独立背景的模式 + 两个应用复选框，只触发一次同步，避免先写一半时页面闪回全局。 */
+    @JavascriptInterface
+    fun setSurfaceBackground(mode: String, wallpaper: Boolean, widget: Boolean) {
+        Prefs.wallpaperBackgroundMode = if (wallpaper) mode else ""
+        Prefs.widgetBackgroundMode = if (widget) mode else ""
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
+    /** 一次写完壁纸 / 小部件的隐藏字幕层复选框。 */
+    @JavascriptInterface
+    fun setSurfaceHideSubtitle(wallpaper: Boolean, widget: Boolean) {
+        Prefs.wallpaperHideSubtitle = wallpaper
+        Prefs.widgetHideSubtitle = widget
+        com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
+    }
+
     /** 壁纸独立背景开 / 关：打开后壁纸只用自己上传的图片或视频，不再跟全局背景设置。 */
     @JavascriptInterface
     fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {

@@ -108,7 +108,8 @@ export default function LiteOverlayApp() {
      * mod:wallpaper:own，并通过 config 上的 wallpaperOwnAsset 传文件 URL（图片 / 视频）。
      * 它不走也不写全局的 visualizerBackgroundMode / 全局视频背景 store，主界面和其它窗口不受影响。
      */
-    const ownBackgroundEnabled = WALLPAPER_MODE && !surfaceBackgroundMode && Boolean(model.state.wallpaperBackgroundEnabled);
+    // 旧的「壁纸独立背景（本地上传图片 / 视频）」已由通用独立背景取代，不再参与渲染。
+    const ownBackgroundEnabled = false;
     const ownBackgroundFile = WALLPAPER_MODE ? String(model.state.wallpaperBackgroundFile ?? '') : '';
     const ownBackgroundKind: 'image' | 'video' = model.state.wallpaperBackgroundKind === 'video' ? 'video' : 'image';
     const ownBackgroundAsset = useMemo<WallpaperOwnBackgroundAsset | undefined>(() => {

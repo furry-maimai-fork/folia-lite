@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setSurfaceBackground, setSurfaceHideSubtitle, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -1043,44 +1043,45 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
         useVisualizerSettingsStore.getState().handleSetVisualizerBackgroundMode(next);
     };
 
-    // 壁纸 / 小部件：可以共用一套和锁屏相同的背景选择，并各自 / 同时隐藏底部字幕层。
+    // 独立背景：一个总开关 + 同一个背景选择 + 「用到」复选框（壁纸 / 小部件可多选）。
     const wallpaperSurfaceBgMode = String(model.state.wallpaperBackgroundMode ?? '');
     const widgetSurfaceBgMode = String(model.state.widgetBackgroundMode ?? '');
-    const surfaceBgChoice = wallpaperSurfaceBgMode || widgetSurfaceBgMode;
-    const surfaceBgScope = wallpaperSurfaceBgMode && widgetSurfaceBgMode
-        ? 'both'
-        : wallpaperSurfaceBgMode ? 'wallpaper' : widgetSurfaceBgMode ? 'widget' : 'off';
+    const surfaceBgChoice = wallpaperSurfaceBgMode || widgetSurfaceBgMode || resolvedBackgroundMode;
+    const surfaceBgCustomActive = Boolean(wallpaperSurfaceBgMode || widgetSurfaceBgMode);
+    const wallpaperUsesSurfaceBg = Boolean(wallpaperSurfaceBgMode);
+    const widgetUsesSurfaceBg = Boolean(widgetSurfaceBgMode);
     const wallpaperHideSubtitle = Boolean(model.state.wallpaperHideSubtitle);
     const widgetHideSubtitle = Boolean(model.state.widgetHideSubtitle);
-    const hideSubtitleScope = wallpaperHideSubtitle && widgetHideSubtitle
-        ? 'both'
-        : wallpaperHideSubtitle ? 'wallpaper' : widgetHideSubtitle ? 'widget' : 'off';
 
-    const applySurfaceBgScope = (scope: string) => {
-        const useWallpaper = scope === 'wallpaper' || scope === 'both';
-        const useWidget = scope === 'widget' || scope === 'both';
-        // 第一次打开时默认选当前锁屏 / 主界面正在用的背景，之后可以再点别的。
-        const chosen = surfaceBgChoice || resolvedBackgroundMode;
-        setWallpaperBackgroundMode(useWallpaper ? chosen : '');
-        setWidgetBackgroundMode(useWidget ? chosen : '');
-        if (useWallpaper && wallpaperOwnBackgroundEnabled) {
-            setWallpaperBackgroundEnabled(false);
-            setWallpaperOwnBackgroundEnabledState(false);
-        }
+    // 一次原生调用同时写 mode + 两个复选框，避免两个 setter 各触发一次同步造成闪回。
+    const commitSurfaceBg = (mode: string, wallpaper: boolean, widget: boolean) => {
+        setSurfaceBackground(mode, wallpaper, widget);
         model.refresh();
+    };
+    const applySurfaceBgEnabled = (enabled: boolean) => {
+        if (!enabled) {
+            commitSurfaceBg('', false, false);
+            return;
+        }
+        // 打开时先两边都勾上，并从当前全局背景开始；用户可以再取消某一个、或点别的背景。
+        commitSurfaceBg(surfaceBgChoice, true, true);
+    };
+    const toggleSurfaceBgTarget = (target: 'wallpaper' | 'widget') => {
+        if (target === 'wallpaper') {
+            commitSurfaceBg(surfaceBgChoice, !wallpaperUsesSurfaceBg, widgetUsesSurfaceBg);
+        } else {
+            commitSurfaceBg(surfaceBgChoice, wallpaperUsesSurfaceBg, !widgetUsesSurfaceBg);
+        }
     };
     const applySurfaceBgMode = (mode: string) => {
-        if (surfaceBgScope === 'wallpaper' || surfaceBgScope === 'both') setWallpaperBackgroundMode(mode);
-        if (surfaceBgScope === 'widget' || surfaceBgScope === 'both') setWidgetBackgroundMode(mode);
-        if ((surfaceBgScope === 'wallpaper' || surfaceBgScope === 'both') && wallpaperOwnBackgroundEnabled) {
-            setWallpaperBackgroundEnabled(false);
-            setWallpaperOwnBackgroundEnabledState(false);
-        }
-        model.refresh();
+        commitSurfaceBg(mode, wallpaperUsesSurfaceBg, widgetUsesSurfaceBg);
     };
-    const applyHideSubtitleScope = (scope: string) => {
-        setWallpaperHideSubtitle(scope === 'wallpaper' || scope === 'both');
-        setWidgetHideSubtitle(scope === 'widget' || scope === 'both');
+    const toggleHideSubtitle = (target: 'wallpaper' | 'widget') => {
+        if (target === 'wallpaper') {
+            setSurfaceHideSubtitle(!wallpaperHideSubtitle, widgetHideSubtitle);
+        } else {
+            setSurfaceHideSubtitle(wallpaperHideSubtitle, !widgetHideSubtitle);
+        }
         model.refresh();
     };
     const widgetSlotStyleOptions = useMemo(
@@ -2831,66 +2832,6 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                         </LiteCollapse>
                     </>
                 )}
-                {wallpaperEnabled && (
-                    <>
-                        <PanelRow
-                            label={lt('settings.wallpaperOwnBackground', '独立壁纸背景')}
-                            hint={wallpaperOwnBackgroundEnabled
-                                ? lt('settings.wallpaperOwnBackgroundHintOn', '壁纸单独用下面的图片 / 视频作背景，不改全局背景；没有歌词时也保留')
-                                : lt('settings.wallpaperOwnBackgroundHintOff', '关闭：壁纸跟随全局的背景设置')}
-                        >
-                            <Toggle
-                                checked={wallpaperOwnBackgroundEnabled}
-                                onChange={value => applyWallpaperOwnBackground(value)}
-                            />
-                        </PanelRow>
-                        <LiteCollapse open={wallpaperOwnBackgroundEnabled}>
-                            <div className="mb-2 rounded-xl bg-[var(--st-fill)] px-3 py-2.5">
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-[11px] text-[color:var(--st-t2)]">{lt('settings.wallpaperOwnBackgroundKind', '背景类型')}</span>
-                                    <Segmented
-                                        value={wallpaperOwnBackgroundKind}
-                                        options={[
-                                            { value: 'image', label: lt('settings.wallpaperOwnBackgroundImage', '图片') },
-                                            { value: 'video', label: lt('settings.wallpaperOwnBackgroundVideo', '视频') },
-                                        ]}
-                                        onChange={value => applyWallpaperOwnBackgroundKind(value === 'video' ? 'video' : 'image')}
-                                    />
-                                </div>
-                                <div className="mt-2 flex flex-wrap items-center gap-2">
-                                    <button
-                                        type="button"
-                                        disabled={wallpaperOwnBackgroundBusy}
-                                        onClick={() => void uploadWallpaperOwnBackground()}
-                                        className="rounded-lg bg-[var(--st-accent)] px-3 py-1.5 text-[11px] text-[color:var(--st-on-accent)] disabled:opacity-50"
-                                    >
-                                        {wallpaperOwnBackgroundBusy
-                                            ? lt('settings.wallpaperOwnBackgroundImporting', '正在导入…')
-                                            : wallpaperOwnBackgroundKind === 'video'
-                                                ? lt('settings.wallpaperOwnBackgroundUploadVideo', '上传视频')
-                                                : lt('settings.wallpaperOwnBackgroundUploadImage', '上传图片')}
-                                    </button>
-                                    {wallpaperOwnBackgroundFile ? (
-                                        <>
-                                            <span className="min-w-0 flex-1 truncate text-[10px] text-[color:var(--st-t2)]" title={wallpaperOwnBackgroundFile}>{wallpaperOwnBackgroundFile}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => clearWallpaperOwnBackgroundAsset()}
-                                                className="rounded-lg px-2 py-1.5 text-[11px] text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)]"
-                                            >{lt('auto.7b15e5e8e7', '清除')}</button>
-                                        </>
-                                    ) : (
-                                        <span className="text-[10px] text-[color:var(--st-t3)]">{lt('settings.wallpaperOwnBackgroundEmpty', '还没上传：选一张图片 / 一段视频')}</span>
-                                    )}
-                                </div>
-                                {wallpaperOwnBackgroundError && (
-                                    <div className="mt-1.5 text-[10px] text-[color:var(--st-t2)]">{wallpaperOwnBackgroundError}</div>
-                                )}
-                                <div className="mt-2 text-[10px] leading-4 text-[color:var(--st-t3)]">{lt('settings.wallpaperOwnBackgroundOnlyWallpaper', '只作用于壁纸层。图片按铺满裁切；视频静音循环播放。')}</div>
-                            </div>
-                        </LiteCollapse>
-                    </>
-                )}
                 </div>
                 <PanelRow
                     label={lt('settings.widgetFixedSlots', '固定样式小部件（1 / 2 / 3 号）')}
@@ -2921,26 +2862,20 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     </div>
                 </PanelRow>
                 <PanelRow
-                    label={lt('settings.surfaceBackground', '壁纸 / 小部件背景')}
-                    hint={surfaceBgScope === 'off'
-                        ? lt('settings.surfaceBackgroundHintOff', '跟随全局背景（锁屏用的也是这一套）。可单独给壁纸、小部件或两者选一个背景')
-                        : lt('settings.surfaceBackgroundHintOn', '单独应用于所选表面，不改全局和锁屏的背景')}
+                    label={lt('settings.surfaceBackground', '独立背景')}
+                    hint={surfaceBgCustomActive
+                        ? lt('settings.surfaceBackgroundHintOn', '壁纸 / 小部件用下面选的背景，不影响全局和锁屏的背景')
+                        : lt('settings.surfaceBackgroundHintOff', '关闭：跟随全局背景（锁屏用的也是同一套）')}
                 >
-                    <Segmented
-                        value={surfaceBgScope}
-                        options={[
-                            { value: 'off', label: lt('settings.surfaceBackgroundFollow', '跟随全局') },
-                            { value: 'wallpaper', label: lt('settings.surfaceBackgroundWallpaper', '壁纸') },
-                            { value: 'widget', label: lt('settings.surfaceBackgroundWidget', '小部件') },
-                            { value: 'both', label: lt('settings.surfaceBackgroundBoth', '两者') },
-                        ]}
-                        onChange={value => applySurfaceBgScope(value)}
+                    <Toggle
+                        checked={surfaceBgCustomActive}
+                        onChange={value => applySurfaceBgEnabled(value)}
                     />
                 </PanelRow>
-                {surfaceBgScope !== 'off' && (
-                    <div className="mb-2 rounded-xl bg-[var(--st-fill)] px-3 py-2.5">
-                        <div className="mb-2 text-[11px] text-[color:var(--st-t2)]">
-                            {lt('settings.surfaceBackgroundChoose', '选择背景（和锁屏同一套）')}
+                <LiteCollapse open={surfaceBgCustomActive}>
+                    <div className="mb-2 px-2">
+                        <div className="mb-1.5 text-[10px] text-[color:var(--st-t2)]">
+                            {lt('settings.surfaceBackgroundChoose', '背景（和锁屏同一套）')}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                             {backgroundOptions.map(option => {
@@ -2961,22 +2896,53 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                                 );
                             })}
                         </div>
+                        <div className="mb-1.5 mt-3 text-[10px] text-[color:var(--st-t2)]">
+                            {lt('settings.surfaceBackgroundApplyTo', '用到')}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {[
+                                { key: 'wallpaper' as const, label: lt('settings.surfaceBackgroundWallpaper', '壁纸'), selected: wallpaperUsesSurfaceBg },
+                                { key: 'widget' as const, label: lt('settings.surfaceBackgroundWidget', '小部件'), selected: widgetUsesSurfaceBg },
+                            ].map(item => (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => toggleSurfaceBgTarget(item.key)}
+                                    className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
+                                        item.selected
+                                            ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                                            : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'
+                                    }`}
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
+                        </div>
                     </div>
-                )}
+                </LiteCollapse>
                 <PanelRow
                     label={lt('settings.surfaceHideSubtitle', '隐藏字幕层')}
-                    hint={lt('settings.surfaceHideSubtitleHint', '选择在壁纸 / 小部件上隐藏底部字幕（翻译）层；两者可都选')}
+                    hint={lt('settings.surfaceHideSubtitleHint', '选在哪里隐藏底部字幕（翻译）层；可选壁纸、小部件，两个都可以')}
                 >
-                    <Segmented
-                        value={hideSubtitleScope}
-                        options={[
-                            { value: 'off', label: lt('settings.surfaceHideSubtitleOff', '不隐藏') },
-                            { value: 'wallpaper', label: lt('settings.surfaceBackgroundWallpaper2', '壁纸') },
-                            { value: 'widget', label: lt('settings.surfaceBackgroundWidget2', '小部件') },
-                            { value: 'both', label: lt('settings.surfaceBackgroundBoth2', '两者') },
-                        ]}
-                        onChange={value => applyHideSubtitleScope(value)}
-                    />
+                    <div className="flex flex-wrap gap-1.5">
+                        {[
+                            { key: 'wallpaper' as const, label: lt('settings.surfaceBackgroundWallpaper', '壁纸'), selected: wallpaperHideSubtitle },
+                            { key: 'widget' as const, label: lt('settings.surfaceBackgroundWidget', '小部件'), selected: widgetHideSubtitle },
+                        ].map(item => (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => toggleHideSubtitle(item.key)}
+                                className={`rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
+                                    item.selected
+                                        ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                                        : 'bg-[var(--st-fill)] text-[color:var(--st-t2)]'
+                                }`}
+                            >
+                                {item.label}
+                            </button>
+                        ))}
+                    </div>
                 </PanelRow>
                 <PanelRow
                     label={lt('settings.statusBarLyrics', '状态栏歌词')}

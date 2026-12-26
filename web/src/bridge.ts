@@ -505,6 +505,8 @@ type NativeBridge = {
     setWallpaperHideSubtitle?: (enabled: boolean) => void;
     setWidgetHideSubtitle?: (enabled: boolean) => void;
     setWidgetSlotStyle?: (slot: number, mode: string) => void;
+    setSurfaceBackground?: (mode: string, wallpaper: boolean, widget: boolean) => void;
+    setSurfaceHideSubtitle?: (wallpaper: boolean, widget: boolean) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1779,6 +1781,24 @@ export function setWidgetHideSubtitle(enabled: boolean) {
 export function setWidgetSlotStyle(slot: 1 | 2 | 3, mode: string) {
     try {
         bridge?.setWidgetSlotStyle?.(slot, mode);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 一次原子更新「独立背景」的选择和两个应用复选框，避免中间状态让壁纸/小部件闪回全局背景。 */
+export function setSurfaceBackground(mode: string, wallpaper: boolean, widget: boolean) {
+    try {
+        bridge?.setSurfaceBackground?.(mode, wallpaper, widget);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 一次原子更新「隐藏字幕层」在壁纸 / 小部件上的复选框。 */
+export function setSurfaceHideSubtitle(wallpaper: boolean, widget: boolean) {
+    try {
+        bridge?.setSurfaceHideSubtitle?.(wallpaper, widget);
     } catch (_) {
         // ignore
     }
