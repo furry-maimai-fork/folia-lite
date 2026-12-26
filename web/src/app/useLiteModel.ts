@@ -255,6 +255,9 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.widgetBackgroundMode === b.widgetBackgroundMode
         && a.wallpaperHideSubtitle === b.wallpaperHideSubtitle
         && a.widgetHideSubtitle === b.widgetHideSubtitle
+        && a.widgetSlot1Style === b.widgetSlot1Style
+        && a.widgetSlot2Style === b.widgetSlot2Style
+        && a.widgetSlot3Style === b.widgetSlot3Style
         && a.overlayRunning === b.overlayRunning
         && a.overlayPermission === b.overlayPermission
         && a.overlayUsageAccess === b.overlayUsageAccess

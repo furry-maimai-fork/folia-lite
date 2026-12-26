@@ -217,6 +217,26 @@ object Prefs {
         get() = sp.getBoolean("widget_hide_subtitle", false)
         set(value) = sp.edit().putBoolean("widget_hide_subtitle", value).apply()
 
+    /** 1/2/3 号固定样式小部件各自锁定的歌词样式 id（内建或 mod: 开头）。 */
+    var widgetSlot1Style: String
+        get() = sp.getString("widget_slot1_style", "classic") ?: "classic"
+        set(value) = sp.edit().putString("widget_slot1_style", value.trim()).apply()
+
+    var widgetSlot2Style: String
+        get() = sp.getString("widget_slot2_style", "cappella") ?: "cappella"
+        set(value) = sp.edit().putString("widget_slot2_style", value.trim()).apply()
+
+    var widgetSlot3Style: String
+        get() = sp.getString("widget_slot3_style", "monet") ?: "monet"
+        set(value) = sp.edit().putString("widget_slot3_style", value.trim()).apply()
+
+    fun widgetSlotStyle(slot: Int): String = when (slot) {
+        1 -> widgetSlot1Style
+        2 -> widgetSlot2Style
+        3 -> widgetSlot3Style
+        else -> ""
+    }
+
 
     /** 状态栏歌词：只在状态栏那一条上画当前歌词，完整模式参考 Sonnet 的精简悬浮歌词。 */
     var statusBarLyricsEnabled: Boolean

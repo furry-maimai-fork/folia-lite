@@ -960,6 +960,18 @@ class NativeBridge(private val activity: MainActivity) {
         com.folialite.wallpaper.FoliaWallpaperService.syncConfig(activity)
     }
 
+    /** 1/2/3 号固定样式小部件锁定到哪个歌词样式（内建或已注册模组）；服务按新样式重建对应窗口。 */
+    @JavascriptInterface
+    fun setWidgetSlotStyle(slot: Int, mode: String) {
+        when (slot) {
+            1 -> Prefs.widgetSlot1Style = mode
+            2 -> Prefs.widgetSlot2Style = mode
+            3 -> Prefs.widgetSlot3Style = mode
+            else -> return
+        }
+        com.folialite.widget.FoliaWidgetStageService.requestRefresh(activity)
+    }
+
     /** 壁纸独立背景开 / 关：打开后壁纸只用自己上传的图片或视频，不再跟全局背景设置。 */
     @JavascriptInterface
     fun setWallpaperBackgroundEnabled(enabled: Boolean): Boolean {

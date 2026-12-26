@@ -43,7 +43,7 @@ import { Toggle } from '@/components/modal/settings/kit/Toggle';
 import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
-import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
+import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
 import { resolveLiteUiScale, previewLiteUiScale, clearLiteUiScalePreview } from '../app/useLiteUiScale';
 import { requestLiteUiScalePreview } from '../app/LiteUiScalePreview';
 import LiteFontSettings from './LiteFontSettings';
@@ -1081,6 +1081,14 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
     const applyHideSubtitleScope = (scope: string) => {
         setWallpaperHideSubtitle(scope === 'wallpaper' || scope === 'both');
         setWidgetHideSubtitle(scope === 'widget' || scope === 'both');
+        model.refresh();
+    };
+    const widgetSlotStyleOptions = useMemo(
+        () => styleOptions.filter(option => option.value !== RANDOM_VISUALIZER_CHOICE),
+        [styleOptions],
+    );
+    const applyWidgetSlotStyle = (slot: 1 | 2 | 3, mode: string) => {
+        setWidgetSlotStyle(slot, mode);
         model.refresh();
     };
 
@@ -2884,6 +2892,34 @@ export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStart
                     </>
                 )}
                 </div>
+                <PanelRow
+                    label={lt('settings.widgetFixedSlots', '固定样式小部件（1 / 2 / 3 号）')}
+                    hint={lt('settings.widgetFixedSlotsHint', '先在这里给 1、2、3 号小部件选好各自锁定的歌词样式，再到桌面添加对应编号的小部件；「跟随」小部件保持跟随当前样式')}
+                >
+                    <div className="flex flex-col gap-2">
+                        {([1, 2, 3] as const).map(slot => {
+                            const current = String((
+                                slot === 1
+                                    ? model.state.widgetSlot1Style
+                                    : slot === 2
+                                        ? model.state.widgetSlot2Style
+                                        : model.state.widgetSlot3Style
+                            ) || 'classic');
+                            return (
+                                <div key={slot} className="flex items-center gap-2">
+                                    <span className="w-8 shrink-0 text-[11px] text-[color:var(--st-t2)]">{slot} 号</span>
+                                    <div className="w-[170px]">
+                                        <Select
+                                            value={current}
+                                            options={widgetSlotStyleOptions}
+                                            onChange={value => applyWidgetSlotStyle(slot, value)}
+                                        />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </PanelRow>
                 <PanelRow
                     label={lt('settings.surfaceBackground', '壁纸 / 小部件背景')}
                     hint={surfaceBgScope === 'off'

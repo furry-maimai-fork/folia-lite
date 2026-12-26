@@ -33,9 +33,16 @@ const LOCK_SCREEN_MODE = new URLSearchParams(window.location.search).get('lock')
 const WALLPAPER_MODE = new URLSearchParams(window.location.search).get('wallpaper') === '1';
 /** 桌面小部件复用壁纸舞台，但小部件本身没有触摸，始终只显示完整舞台而不是壁纸触摸页。 */
 const WIDGET_MODE = new URLSearchParams(window.location.search).get('widget') === '1';
+/** 1/2/3 号小部件在设置里选好的固定样式；跟随小部件没有这个参数。 */
+const WIDGET_PINNED_STYLE = WIDGET_MODE
+    ? (new URLSearchParams(window.location.search).get('style') ?? '').trim()
+    : '';
+if (WIDGET_PINNED_STYLE) {
+    useVisualizerSettingsStore.setState({ visualizerMode: WIDGET_PINNED_STYLE as VisualizerMode });
+}
 /** 锁屏和壁纸都是完整舞台（有背景、可吃场景）；悬浮窗才是只要一层透明歌词。 */
 const FULL_STAGE_MODE = LOCK_SCREEN_MODE || WALLPAPER_MODE;
-import type { Line } from '@/types';
+import type { Line, VisualizerMode } from '@/types';
 
 import { lt } from '../i18n/liteT';
 const NO_LINES: Line[] = [];
@@ -69,6 +76,7 @@ export default function LiteOverlayApp() {
         visualizerMode: randomVisualizerMode,
         modes: randomModes,
         setVisualizerMode: setRandomVisualizerMode,
+        lockedMode: WIDGET_PINNED_STYLE || null,
     });
     useFoliaSync(model, 'player');
     // 悬浮窗同样要跑智能动感搬运、频谱联动与预览时钟——以前只有主界面 LiteApp 接了，

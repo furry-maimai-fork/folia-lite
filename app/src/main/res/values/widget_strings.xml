@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="folia_widget_label">Folia 歌词小部件</string>
+    <string name="folia_widget_label">Folia 歌词小部件 · 跟随</string>
+    <string name="folia_widget_slot1_label">Folia 歌词小部件 1</string>
+    <string name="folia_widget_slot2_label">Folia 歌词小部件 2</string>
+    <string name="folia_widget_slot3_label">Folia 歌词小部件 3</string>
     <string name="folia_widget_desc">把 Folia 的实时歌词舞台放到桌面，可自由调整大小</string>
     <string name="folia_widget_channel">桌面小部件</string>
     <string name="folia_widget_channel_desc">保持 Folia 桌面小部件实时渲染</string>

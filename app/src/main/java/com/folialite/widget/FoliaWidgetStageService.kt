@@ -228,10 +228,19 @@ class FoliaWidgetStageService : Service() {
         super.onDestroy()
     }
 
-    private fun hasWidgets(): Boolean =
-        AppWidgetManager.getInstance(this)
-            .getAppWidgetIds(ComponentName(this, FoliaWidgetProvider::class.java))
-            .isNotEmpty()
+    private fun widgetSlots(manager: AppWidgetManager): Map<Int, Int> {
+        val out = LinkedHashMap<Int, Int>()
+        for (id in manager.getAppWidgetIds(ComponentName(this, FoliaWidgetProvider::class.java))) out[id] = 0
+        for (id in manager.getAppWidgetIds(ComponentName(this, FoliaWidgetSlot1Provider::class.java))) out[id] = 1
+        for (id in manager.getAppWidgetIds(ComponentName(this, FoliaWidgetSlot2Provider::class.java))) out[id] = 2
+        for (id in manager.getAppWidgetIds(ComponentName(this, FoliaWidgetSlot3Provider::class.java))) out[id] = 3
+        return out
+    }
+
+    private fun hasWidgets(): Boolean {
+        val manager = AppWidgetManager.getInstance(this)
+        return widgetSlots(manager).isNotEmpty()
+    }
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT < 26) return
@@ -280,22 +289,25 @@ class FoliaWidgetStageService : Service() {
     /** 根据每个实例的 AppWidget 选项重算所需的虚拟屏尺寸并创建 / 销毁对应 slot。 */
     private fun refreshWidgets() {
         val manager = AppWidgetManager.getInstance(this)
-        val ids = manager.getAppWidgetIds(ComponentName(this, FoliaWidgetProvider::class.java))
-        if (ids.isEmpty()) {
+        val idToSlot = widgetSlots(manager)
+        if (idToSlot.isEmpty()) {
             widgetToSlot = emptyMap()
             stopAllSlots()
             stopSelf()
             return
         }
         if (!screenOn) return
-        for (id in ids) {
+        val wanted = LinkedHashMap<Int, String>()
+        for ((id, slotIndex) in idToSlot) {
             val spec = specFor(manager, id)
-            val key = spec.key
+            // 0 号是「跟随」；1/2/3 号在设置里选了哪个样式，就通过 URL 把这页锁死在那个样式。
+            val pinnedStyle = if (slotIndex == 0) null else Prefs.widgetSlotStyle(slotIndex).ifBlank { "classic" }
+            val key = "${pinnedStyle ?: FOLLOW_KEY}|${spec.key}"
+            wanted[id] = key
             if (!slots.containsKey(key)) {
-                slots[key] = RenderSlot(key, spec.width, spec.height, spec.dpi).also { it.start() }
+                slots[key] = RenderSlot(key, spec.width, spec.height, spec.dpi, pinnedStyle).also { it.start() }
             }
         }
-        val wanted = ids.associateWith { specFor(manager, it).key }
         val used = wanted.values.toSet()
         slots.keys.filter { it !in used }.forEach { slots.remove(it)?.stop() }
         widgetToSlot = wanted
@@ -381,7 +393,8 @@ class FoliaWidgetStageService : Service() {
             ),
             "FoliaNative",
         )
-        loadUrl(WIDGET_URL)
+        val style = slot.pinnedStyle
+        loadUrl(if (style.isNullOrBlank()) WIDGET_URL else "$WIDGET_URL&style=${android.net.Uri.encode(style)}")
     }
 
     private fun updateWidget(bitmap: Bitmap, ids: Set<Int>) {
@@ -402,6 +415,7 @@ class FoliaWidgetStageService : Service() {
         private val width: Int,
         private val height: Int,
         private val dpi: Int,
+        val pinnedStyle: String?,
     ) {
         val widgetIds: CopyOnWriteArraySet<Int> = CopyOnWriteArraySet()
         private var reader: ImageReader? = null
@@ -579,6 +593,7 @@ class FoliaWidgetStageService : Service() {
         private const val MAX_BITMAP_PIXELS = 200_000L
         private const val DEFAULT_WIDTH_DP = 240
         private const val DEFAULT_HEIGHT_DP = 120
+        private const val FOLLOW_KEY = "follow"
 
         @Volatile
         private var instance: FoliaWidgetStageService? = null

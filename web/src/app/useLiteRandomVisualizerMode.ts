@@ -28,6 +28,7 @@ export function useLiteRandomVisualizerMode({
     visualizerMode,
     modes,
     setVisualizerMode,
+    lockedMode,
 }: {
     currentSong: SongResult | null;
     enabled: boolean;
@@ -36,9 +37,11 @@ export function useLiteRandomVisualizerMode({
     visualizerMode: VisualizerMode;
     modes: readonly VisualizerMode[];
     setVisualizerMode: (mode: VisualizerMode, options?: { notify?: boolean; preserveRandom?: boolean }) => void;
+    /** 固定样式小部件：这一页锁死到该样式，不响应全局随机 / 手动换样式广播。 */
+    lockedMode?: string | null;
 }) {
     const lastSongRef = useRef<string | null>(null);
-    const randomActive = enabled && !controlMode;
+    const randomActive = enabled && !controlMode && !lockedMode;
     // 控制端模式下不能每首随机：清掉旧的开关（含刷新前保留下来的），避免一直抽样式。
     useEffect(() => {
         if (!controlMode || !enabled) return;
@@ -74,7 +77,7 @@ export function useLiteRandomVisualizerMode({
         const previous = w.__foliaRandomVisualizerMode;
         const onNative = (payload: unknown) => {
             // 控制端不允许每首随机，迟到的原生随机广播也不能把它重新打开。
-            if (controlMode) return;
+            if (controlMode || lockedMode) return;
             let data: unknown = payload;
             if (typeof payload === 'string') {
                 try { data = JSON.parse(payload); } catch { return; }
@@ -105,7 +108,7 @@ export function useLiteRandomVisualizerMode({
         return () => {
             if (w.__foliaRandomVisualizerMode === onNative) w.__foliaRandomVisualizerMode = previous;
         };
-    }, [availableModes, controlMode, setVisualizerMode]);
+    }, [availableModes, controlMode, lockedMode, setVisualizerMode]);
 
     // 主界面手动换歌词样式时原生广播到这里：只改内存里的 store，不再写回 localStorage，
     // 避免多个 WebView 互相广播。
@@ -115,6 +118,7 @@ export function useLiteRandomVisualizerMode({
         };
         const previous = w.__foliaVisualizerModeChanged;
         const onMode = (raw: unknown) => {
+            if (lockedMode) return;
             const mode = typeof raw === 'string' ? raw : '';
             if (!mode || !hasVisualizerMode(mode)) return;
             if (useVisualizerSettingsStore.getState().visualizerMode === mode) return;
@@ -124,7 +128,7 @@ export function useLiteRandomVisualizerMode({
         return () => {
             if (w.__foliaVisualizerModeChanged === onMode) w.__foliaVisualizerModeChanged = previous;
         };
-    }, []);
+    }, [lockedMode]);
 
     useEffect(() => {
         if (!randomActive || !currentSong) {

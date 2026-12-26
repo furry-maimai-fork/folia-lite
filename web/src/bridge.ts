@@ -328,6 +328,10 @@ export type StateData = {
     /** 是否在壁纸 / 小部件层隐藏底部字幕（翻译）层。 */
     wallpaperHideSubtitle?: boolean;
     widgetHideSubtitle?: boolean;
+    /** 1/2/3 号固定样式小部件各自锁定的样式 id。 */
+    widgetSlot1Style?: string;
+    widgetSlot2Style?: string;
+    widgetSlot3Style?: string;
     statusBarLyricsEnabled?: boolean;
     statusBarLyricsBackgroundOpacity?: number;
     statusBarLyricsWidth?: number;
@@ -500,6 +504,7 @@ type NativeBridge = {
     setWidgetBackgroundMode?: (mode: string) => void;
     setWallpaperHideSubtitle?: (enabled: boolean) => void;
     setWidgetHideSubtitle?: (enabled: boolean) => void;
+    setWidgetSlotStyle?: (slot: number, mode: string) => void;
     aiSettings?: () => string;
     setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
     aiGenerate?: (prompt: string, callbackId: string) => void;
@@ -1765,6 +1770,15 @@ export function setWallpaperHideSubtitle(enabled: boolean) {
 export function setWidgetHideSubtitle(enabled: boolean) {
     try {
         bridge?.setWidgetHideSubtitle?.(enabled);
+    } catch (_) {
+        // ignore
+    }
+}
+
+/** 1/2/3 号固定样式小部件：先在设置里选好样式，再到系统桌面添加对应编号的小部件。 */
+export function setWidgetSlotStyle(slot: 1 | 2 | 3, mode: string) {
+    try {
+        bridge?.setWidgetSlotStyle?.(slot, mode);
     } catch (_) {
         // ignore
     }
