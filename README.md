@@ -57,6 +57,13 @@ Folia-Lite 通过系统通知使用权读取第三方音乐播放器（如网易
 - Android SDK（`compileSdk 36`）
 - Node.js 与 npm
 #### 构建 Android 安装包
+前端只读引用上游基座 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) 的 `main`：请先把上游克隆到与 Lite 同级的目录并安装依赖（不会使用任何 fork 分支）。Lite 需要的差异在构建时通过模块路径替换和补丁注入，不修改上游工作树。
+
+```bash
+git clone --depth 1 --branch main https://github.com/chthollyphile/folia-major.git ../folia-major
+(cd ../folia-major && npm ci)
+```
+
 如需发布签名，在项目根目录创建 local.properties（勿提交至版本库）并配置签名信息：
 
 ```bash Properties
@@ -78,7 +85,6 @@ folia.keyPassword=...
 <!-- markion-cols:49,51 -->
 | **GitHub Secret**     | **用途**                                            |
 | --------------------- | ------------------------------------------------- |
-| `FOLIA\_MAJOR\_TOKEN` | 拉取私有仓库 `furry-maimai-fork/folia-major` 的访问令牌（PAT） |
 | `KEYSTORE\_BASE64`    | 签名证书的 Base64 编码（`base64 -w0 file.jks`）            |
 |                       `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`|                                                   签名证书口令与别名|
 
@@ -92,7 +98,7 @@ folia.keyPassword=...
 app/                原生 Kotlin 壳（通知监听、MediaSession、歌词源、JS 桥接）
   src/main/java/com/folialite/
   src/main/res/     应用图标与原生主题
-web/                前端工程（Vite，直接引用 ../folia-major 组件）
+web/                前端工程（Vite，只读引用上游 ../folia-major main；差异在构建期替换模块路径）
   src/app/          桥接数据映射、主外壳与权限引导页
   src/pages/        播放页与妙控窗
   src/panel/        控制面板各页签、歌词匹配、字幕与设置

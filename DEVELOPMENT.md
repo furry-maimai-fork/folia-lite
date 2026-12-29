@@ -17,7 +17,7 @@ Folia-Lite/
   .github/workflows/android.yml CI
 ```
 
-前端组件直接来自同级的只读仓库 `../folia-major`。不要复制或修改 `folia-major` 的源码；Lite 的行为差异放在 `web/vite.config.ts` 的构建期补丁里。
+前端组件只读引用同级的**上游** [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) `main`（`../folia-major`，或 `FOLIA_MAJOR_PATH` 指定的上游工作树）。不要再 fork 或维护基座分支，也不要修改基座源码：Lite 与上游不同的行为全部留在本仓库，构建时由 `web/vite.config.ts` 用 `resolveId` 把需要的模块路径替换到 `web/src/lite/`（例如群唱气泡修复的 `web/src/lite/upstream/cappella/`），其余少量差异才用构建期补丁。
 
 ## 2. 环境与依赖
 
@@ -25,7 +25,12 @@ Folia-Lite/
 - JDK 17
 - Android SDK 36（compileSdk 36）
 - 可用的 `local.properties`：`sdk.dir`，以及可选的 `folia.*` 签名配置
-- `../folia-major` 必须和本仓库同级存在
+- 上游 `chthollyphile/folia-major` 的 `main` 必须和本仓库同级存在（只读），或在 `FOLIA_MAJOR_PATH` 中指定其路径
+
+```bash
+git clone --depth 1 --branch main https://github.com/chthollyphile/folia-major.git ../folia-major
+(cd ../folia-major && npm ci)
+```
 
 `local.properties` 不提交。签名文件、口令和构建产物都不进仓库。
 

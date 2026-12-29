@@ -1,4 +1,5 @@
 import { existsSync } from 'fs';
+import { execFileSync } from 'child_process';
 import path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
@@ -9,28 +10,61 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appVersion = process.env.FOLIA_VERSION_NAME || packageInfo.version;
 
 /**
- * 原版源码的位置。**优先 `folia-major`**（Lite 的正式基座，CI 从私有仓库检出），
- * 没有时退回 `folia-sonnet`（同一上游的公开版，用来在没有私有仓库的机器上构建/验证）。
+ * 原版基座只认上游 `chthollyphile/folia-major` 的 `main`：
+ * CI 直接检出上游；本地把上游克隆到 Lite 的同级目录 `../folia-major`，
+ * 或用 `FOLIA_MAJOR_PATH` 指向一份上游工作树。不再回退 folia-sonnet，也不读取任何 fork 分支。
  *
- * 两者差异只在 Lite 依赖的定制 API：私有基座的 `lyricSources.ts` 多了来源注册入口，
- * 公开版没有——所以下面有 `folia-lite-lyric-source-compat` 在公开版上补两个等价函数。
- * 智能动感（`services/beatFx/`）两边同源，表现代码一致。
+ * Lite 与上游不同的行为全部留在 Lite 仓库里，由本配置在构建期通过
+ * `resolveId` 替换模块路径，或对少量上游源码做补丁；上游工作树保持只读，不提交任何分支。
  */
 const folia = path.resolve(
-    process.env.FOLIA_MAJOR_PATH
-        || (existsSync(path.join(__dirname, '../../folia-major'))
-            ? path.join(__dirname, '../../folia-major')
-            : path.join(__dirname, '../../folia-sonnet')),
+    process.env.FOLIA_MAJOR_PATH || path.join(__dirname, '../../folia-major'),
 );
 
 if (!existsSync(folia)) {
     throw new Error(
-        `[lite] 找不到原版源码：${folia}\n` +
-        '请把 folia-sonnet（或 folia-major）克隆到 lite 的同级目录，或用 FOLIA_MAJOR_PATH 指定。',
+        `[lite] 找不到上游基座：${folia}\n` +
+        '请克隆上游 chthollyphile/folia-major（main）到 Lite 的同级目录，或用 FOLIA_MAJOR_PATH 指向它。',
     );
 }
 
-// CONTRIBUTORS.md 是贡献者名单的唯一来源；旧基座没有这份文件时它为空，不阻断精简版构建。
+// 「只拉上游、不再分支」不是口头约定：构建前确认基座是 chthollyphile/folia-major 的 main，
+// 且工作树没有改动。fork 的同步分支（带额外提交）、本地改过的基座都会在这里直接失败。
+{
+    const git = (args: string[]) => execFileSync('git', ['-C', folia, ...args], { encoding: 'utf8' }).trim();
+    let origin = '';
+    let head = '';
+    let upstreamMain = '';
+    try {
+        origin = git(['remote', 'get-url', 'origin']).replace(/\/$/, '').replace(/\.git$/, '');
+        head = git(['rev-parse', 'HEAD']);
+        upstreamMain = git(['rev-parse', 'refs/remotes/origin/main']);
+    } catch {
+        throw new Error(`[lite] 上游基座 ${folia} 不是可用的 git 工作树，或缺少 origin/main。`);
+    }
+    const upstreamOrigins = [
+        'https://github.com/chthollyphile/folia-major',
+        'git@github.com:chthollyphile/folia-major',
+        'ssh://git@github.com/chthollyphile/folia-major',
+    ];
+    if (!upstreamOrigins.includes(origin)) {
+        throw new Error(
+            `[lite] 基座 origin 必须指向上游 chthollyphile/folia-major，当前是 ${origin || '(空)'}。` +
+            '不要使用 fork 分支。',
+        );
+    }
+    if (head !== upstreamMain) {
+        throw new Error(
+            `[lite] 基座必须是上游 main（${upstreamMain.slice(0, 12)}），当前 HEAD 是 ${head.slice(0, 12)}。` +
+            '请切换到 main 并 git pull --ff-only，不要使用 fork 分支或本地提交。',
+        );
+    }
+    if (git(['status', '--porcelain', '--untracked-files=no'])) {
+        throw new Error(`[lite] 上游基座 ${folia} 有未提交的改动；基座必须保持只读，Lite 的差异请放进本仓库。`);
+    }
+}
+
+// CONTRIBUTORS.md 是贡献者名单的唯一来源；旧版上游没有这份文件时它为空，不阻断精简版构建。
 const contributorsScript = path.join(folia, 'dev/build/contributors.mjs');
 const contributorsFile = path.join(folia, 'CONTRIBUTORS.md');
 const projectContributors = existsSync(contributorsScript) && existsSync(contributorsFile)
@@ -59,8 +93,8 @@ const { traditionalLocalePlugin } = await import(
  * 原版仓库只读，Lite 需要的几处行为差异靠构建时改源码。Vite 8 的 normal transform 拿到的是
  * 已经过 TS/JSX 转换的代码（括号、缩进、引号都和源码不同），所以这里用容忍格式的正则。
  *
- * `optional`：这条补丁针对的是「上游还没有」的行为。folia-sonnet 上游已经把随机池的模组支持、
- * 播放页安全区做进去了，同一条补丁在那边匹配不到是正常的——跳过并留一行日志，不要阻断构建。
+ * `optional`：这条补丁针对的是旧版上游还没有的行为。上游后来把随机池的模组支持、
+ * 播放页安全区做进去后，同一条补丁匹配不到是正常的——跳过并留一行日志，不要阻断构建。
  * 非 optional 的补丁仍然匹配不到就失败：以前裸字符串 replace 在 Vite 8 下全部静默失效，
  * 随机池/持久化的模组支持因此一直没真正生效。
  */
@@ -142,11 +176,30 @@ export default defineConfig({
                 return null;
             },
         },
+        {
+            /**
+             * 群唱（Cappella）气泡修复的模块路径替换。
+             *
+             * 上游 PR chthollyphile/folia-major#1553 还没合并，但修复中文逐字显现时气泡高度被裁的
+             * 两个文件不能继续留在 fork 分支里。这里只把上游对 `CappellaMessageRow` /
+             * `CappellaBubbleParts` 的引用指到 `src/lite/upstream/cappella/` 的 Lite 覆盖版本，
+             * 其余群唱模块仍直接使用上游。上游合并该 PR 后删掉覆盖目录和这个插件即可。
+             */
+            name: 'folia-lite-cappella-overrides',
+            enforce: 'pre',
+            resolveId(source) {
+                if (source.includes('?upstream')) return null;
+                const clean = source.split('?')[0].replace(/\\/g, '/');
+                const match = clean.match(/(?:^|\/)(CappellaMessageRow|CappellaBubbleParts)(?:\.tsx?)?$/);
+                if (!match) return null;
+                return path.join(__dirname, 'src/lite/upstream/cappella', `${match[1]}.tsx`);
+            },
+        },
         /**
          * 样式入口 `src/tw.css` 里用相对路径 `@import` 原版的 index.css，Tailwind 的
-         * `@source` 也指向同一个目录。换基座（folia-major ↔ folia-sonnet）时这两行路径
-         * 会指向一个不存在的目录，构建直接报 ENOENT。这里在 CSS 管线之前把前缀改成
-         * 实际基座的相对路径，两边都能直接构建。
+         * `@source` 也指向同一个目录。这两行按同级 `folia-major` 写死，但 CI 把上游检出在
+         * 仓库内，`FOLIA_MAJOR_PATH` 也可能指向别的位置，路径不存在时构建直接报 ENOENT。
+         * 这里在 CSS 管线之前把前缀改成实际上游基座的相对路径。
          */
         {
             name: 'folia-lite-css-base',
@@ -161,13 +214,12 @@ export default defineConfig({
         /**
          * 歌词来源注册 API 的兼容层。
          *
-         * Lite 的私有基座（furry-maimai-fork/folia-major）在 `lyricSources.ts` /
-         * `lyricMatchSources.ts` 上多了两个导出，Lite 自己的 `LiteLyricMatch.tsx` 依赖它们：
+         * Lite 自己的 `LiteLyricMatch.tsx` 依赖上游 `lyricSources.ts` / `lyricMatchSources.ts` 的：
          *  - `registerLyricSource`：把 Lite 支持的来源（lrclib / all 等）补进页签表；
          *  - `registerLyricSourceAccess`：把「预览取词」接到原生桥（在线取歌词）。
          *
-         * 公开的上游（folia-sonnet）只有内部表 `ENTRIES` / `accessBySource`，没有写入口。
-         * 这里补两个等价的最小函数：用私有基座时不会命中（它已自带），用公开基座时
+         * 当前上游已经自带这两个导出，下面会直接跳过；旧版上游只有内部表
+         * `ENTRIES` / `accessBySource`、没有写入口时，这里补两个等价的最小函数，
          * 保证 Lite 能构建、手动匹配的预览也能走原生。
          */
         {
@@ -178,7 +230,7 @@ export default defineConfig({
                     if (code.includes('__liteLyricSourceCompat') || code.includes('export const registerLyricSource')) return null;
                     return {
                         code: code
-                            + '\n\n// __liteLyricSourceCompat：公开基座缺的注册入口。'
+                            + '\n\n// __liteLyricSourceCompat：旧版上游缺的注册入口。'
                             + '\nexport const registerLyricSource = (entry) => {'
                             + '\n    if (!entry || sourcesById.has(entry.id)) return;'
                             + '\n    ENTRIES.push(entry);'
@@ -207,7 +259,7 @@ export default defineConfig({
                     if (code.includes('__liteThemeCacheCompat') || /export\s+(async\s+)?(?:function|const)\s+getCachedThemeStateForSong/.test(code)) return null;
                     return {
                         code: code
-                            // 公开基座把生成结果的缓存搬到了云端，没有「按歌曲读本地缓存」这一层。
+                            // 旧版上游把生成结果的缓存搬到了云端，没有「按歌曲读本地缓存」这一层。
                             // Lite 的原生 AiThemeStore 仍优先（cachedAiTheme），这里只补齐兜底接口。
                             + '\n\n// __liteThemeCacheCompat'
                             + '\nexport const getCachedThemeStateForSong = async () => ({ kind: \'none\' });\n',
@@ -273,7 +325,7 @@ export default defineConfig({
                 if (code.includes('export const musicBody')) return null;
                 return {
                     code: code
-                        + '\n\n// __liteMotionCompat: private base without smart-beat signals.'
+                        + '\n\n// __liteMotionCompat: upstream without smart-beat signals.'
                         + '\nexport const musicVocals = motionValue(0);'
                         + '\nexport const musicBody = motionValue(0);'
                         + '\nexport const musicSway = motionValue(0);'
@@ -364,7 +416,7 @@ export default defineConfig({
             transform(code: string, id: string) {
                 if (!id.replace(/\\/g, '/').endsWith('utils/frameRateLimiter.ts')) return null;
                 const patched = patchCode(code, [
-                    // 上游（folia-sonnet）已经有 30 档；旧基座没有。两条都试，命中哪条算哪条。
+                    // 新版上游已经有 30 档；旧版没有。两条都试，命中哪条算哪条。
                     [
                         /VISUALIZER_FRAME_RATE_OPTIONS = \[\s*30,\s*60,\s*90,\s*120\s*\]/,
                         'VISUALIZER_FRAME_RATE_OPTIONS = [30, 60, 90, 120]',

@@ -1,8 +1,8 @@
 // src/lite/musicEnvelope.ts
 // Lite's local implementation of the upstream music-envelope store. The
-// private folia-major checkout used by some builds does not contain the
-// analysis module yet; the native bridge still supplies the curves, so keep
-// the same small API without pulling in separation/model dependencies.
+// upstream folia-major checkout does not contain the analysis module yet;
+// the native bridge still supplies the curves, so keep the same small API
+// without pulling in separation/model dependencies.
 
 export const MUSIC_ENVELOPE_KINDS = [
     'bass', 'vocals', 'other', 'energy',

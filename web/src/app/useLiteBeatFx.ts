@@ -342,8 +342,8 @@ export function useLiteBeatFx(model: LiteModel): void {
             const raw = nativeBridge()?.beatPosition?.();
             const positionMs = typeof raw === 'number' ? raw : Number(raw);
             const seconds = Number.isFinite(positionMs) && positionMs >= 0 ? positionMs / 1000 : null;
-            // The private base used by some builds has no beatFxLive music
-            // signals; keep the same MotionValues fed from the native
+            // The upstream base has no beatFxLive music signals; keep the
+            // same MotionValues fed from the native
             // envelopes so smart-beat styles still animate.
             const envelope = getMusicEnvelope(currentKey);
             const sample = (values?: Float32Array) => {

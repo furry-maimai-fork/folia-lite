@@ -22,13 +22,13 @@ jobs:
       - name: Checkout Folia-Lite
         uses: actions/checkout@v4
 
-      - name: Checkout Folia (read-only source dependency)
+      - name: Checkout Folia upstream (read-only source dependency)
         uses: actions/checkout@v4
         with:
-          repository: furry-maimai-fork/folia-major
-          # folia-major 是私有仓库，GITHUB_TOKEN 不能跨仓库读；配置 PAT。
-          token: ${{ secrets.FOLIA_MAJOR_TOKEN || github.token }}
+          repository: chthollyphile/folia-major
+          ref: main
           path: folia-major
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,8 +64,8 @@ jobs:
       - name: Link node_modules for the Lite web build
         run: ln -s "$GITHUB_WORKSPACE/folia-major/node_modules" web/node_modules
 
-      # tw.css 里的 @import/@source 用的是相对仓库根的 ../../../folia-major
-      # （本地就是与仓库同级的目录），CI 把 checkout 到仓库内的 folia-major 再链到同级路径。
+      # tw.css 里的 @import/@source 按同级 folia-major 写；Vite 的 folia-lite-css-base
+      # 会按实际基座改写路径，这里保留同级链接兼容 Tailwind 在转换前扫描静态路径。
       - name: Link Folia at the sibling path
         run: ln -s "$GITHUB_WORKSPACE/folia-major" "$GITHUB_WORKSPACE/../folia-major"
 
