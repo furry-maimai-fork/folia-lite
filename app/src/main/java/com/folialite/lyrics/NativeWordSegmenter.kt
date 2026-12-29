@@ -92,7 +92,8 @@ object NativeWordSegmenter {
         private val budouxBaseScore: Double
 
         init {
-            val raw = assets.open("$ASSET_DIR/dict_words.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val encoded = assets.open("$ASSET_DIR/dict_words.b64").use { it.readBytes() }
+            val raw = String(java.util.Base64.getMimeDecoder().decode(encoded), Charsets.UTF_8)
             words = raw
             var wordCount = if (raw.isNotEmpty()) 1 else 0
             for (char in raw) if (char == '\n') wordCount += 1
