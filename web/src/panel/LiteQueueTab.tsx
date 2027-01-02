@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { ListMusic, Music2, Shuffle } from 'lucide-react';
+import { ListMusic, Shuffle } from 'lucide-react';
 import type { LiteModel } from '../app/useLiteModel';
 import { selectQueueItem, shuffleFoliaQueue } from '../bridge';
 import { isLanControlLinked } from '../app/lanSync';
-import { action, note, useNativeRows, type PlayerRow } from './nativeRows';
 
 import { lt } from '../i18n/liteT';
 // src/panel/LiteQueueTab.tsx
@@ -24,86 +22,60 @@ export default function LiteQueueTab({ model }: { model: LiteModel }) {
         return () => clearTimeout(timer);
     }, [shuffling]);
 
-    const { t } = useTranslation();
-    const cursor = model.state.queue?.cursor ?? -1;
-    // The remote cursor is authoritative, even with duplicate tracks.
-    const current = cursor >= 0 && cursor < entries.length
-        ? cursor : entries.findIndex(entry => entry.key === model.song?.id);
-
-    const rows: PlayerRow[] = [];
-    if (exclusive && entries.length > 1) rows.push(action('shuffle',
-        shuffling ? lt('auto.501e0fb072', '正在打乱…') : lt('auto.ccd6892021', '打乱'),
-        'shuffle', () => { setShuffling(true); shuffleFoliaQueue(); }, undefined, shuffling));
-    if (!entries.length) rows.push({ id: 'empty', kind: 'empty', icon: 'queue', label: lt('auto.1afb4f8666', '播放队列里还没有歌') });
-    entries.forEach((entry, index) => {
-        const active = current === index;
-        rows.push({
-            id: index + '/' + entry.key, kind: 'queue', image: entry.cover,
-            label: entry.title || lt('settings.unknownSong', '未知歌曲'), hint: entry.artist || '',
-            value: String(index + 1), tag: active ? lt('auto.99854c7cb9', '正在播放') : '',
-            run: () => { if (!active) selectQueueItem(entry.key); },
-        });
-    });
-    if (model.state.queue?.error) rows.push(note('error', model.state.queue.error));
-    const native = useNativeRows('queue', t('lite.menu.queue'), rows, {
-        counter: (current >= 0 ? (current + 1) + ' / ' : '') + entries.length,
-    });
-    if (native) return null;
     return (
-        <div className="lt-section lt-queue">
-            <div className="lt-heading">
-                <h2>{t('lite.menu.queue')}</h2>
-                <span className="lt-count">
-                    {current >= 0 && <><b>{current + 1}</b> / </>}
-                    {entries.length}
-                </span>
-                {exclusive && entries.length > 1 && (
+        <div className="flex min-h-0 flex-col gap-2 px-1 py-2">
+            <div className="flex items-center gap-2 px-2 text-[11px] text-[color:var(--st-t2)]">
+                <ListMusic size={14} />{lt("auto.494625a5c7", "系统队列 · 共")}{entries.length}{lt("auto.fe7df3634e", "首")}{exclusive && entries.length > 1 && (
                     <button
-                        type="button" disabled={shuffling} aria-busy={shuffling} className="lt-small"
-                        onClick={() => { setShuffling(true); shuffleFoliaQueue(); }}
+                        type="button"
+                        disabled={shuffling}
+                        onClick={() => {
+                            setShuffling(true);
+                            shuffleFoliaQueue();
+                        }}
+                        className="ml-auto flex items-center gap-1 rounded-lg bg-[var(--st-fill2)] px-2 py-1 text-[10px] text-[color:var(--st-t2)] active:opacity-70 disabled:opacity-40"
                     >
-                        <Shuffle aria-hidden size={16} />
+                        <Shuffle size={11} />
                         {shuffling ? lt("auto.501e0fb072", "正在打乱…") : lt("auto.ccd6892021", "打乱")}
                     </button>
                 )}
             </div>
-            {entries.length ? (
-                <ol className="lt-queue-list">
-                    {entries.map((entry, index) => {
-                        const active = current === index;
-                        return (
-                            <li key={`${entry.key}-${index}`}>
-                                <button
-                                    type="button" aria-current={active ? 'true' : undefined}
-                                    onClick={() => { if (!active) selectQueueItem(entry.key); }}
-                                >
-                                    <span className="lt-queue-art">
-                                        {entry.cover
-                                            ? <img src={entry.cover} alt="" loading="lazy" decoding="async" />
-                                            : <Music2 aria-hidden size={17} />}
-                                    </span>
-                                    <span className="lt-queue-info">
-                                        <strong>{entry.title || lt('settings.unknownSong', '未知歌曲')}</strong>
-                                        {(active || entry.artist) && (
-                                            <span className="lt-queue-meta">
-                                                {active && <span className="lt-playing">{lt("auto.99854c7cb9", "正在播放")}</span>}
-                                                {entry.artist && <span>{entry.artist}</span>}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="lt-queue-no">{index + 1}</span>
-                                </button>
-                            </li>
-                        );
-                    })}
-                </ol>
-            ) : (
-                <div className="lt-empty" role="status">
-                    <ListMusic size={28} aria-hidden />
-                    {lt("auto.1afb4f8666", "播放队列里还没有歌")}
-                </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+                {entries.map((entry, index) => {
+                    // 当前曲：控制端拿到的被控端队列按 cursor 认（key 是被控端队列里的绝对位置，
+                    // 和本地 Track 的 key 不是一回事）；本机 Folia 队列仍按 key 认。
+                    const active = entry.key === model.song?.id
+                        || index === (model.state.queue?.cursor ?? -1);
+                    return (
+                        <button
+                            key={`${entry.key}-${index}`}
+                            type="button"
+                            onClick={() => {
+                                if (!active) selectQueueItem(entry.key);
+                            }}
+                            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left ${active ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)]'}`}
+                        >
+                            <span className="w-5 shrink-0 text-center text-[11px] text-[color:var(--st-t3)]">{index + 1}</span>
+                            {entry.cover ? (
+                                <img src={entry.cover} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                            ) : (
+                                <span className="h-9 w-9 shrink-0 rounded-lg bg-[var(--st-fill2)]" />
+                            )}
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12px] text-[color:var(--st-t1)]">{entry.title || lt('settings.unknownSong', '未知歌曲')}</span>
+                                <span className="block truncate text-[10px] text-[color:var(--st-t3)]">{entry.artist}</span>
+                            </span>
+                            {active && <span className="shrink-0 text-[10px] text-[color:var(--st-t2)]">{lt("auto.99854c7cb9", "正在播放")}</span>}
+                        </button>
+                    );
+                })}
+                {entries.length === 0 && (
+                    <div className="px-3 py-8 text-center text-[12px] text-[color:var(--st-t3)]">{lt("auto.1afb4f8666", "播放队列里还没有歌")}</div>
+                )}
+            </div>
+            {model.state.queue?.error && (
+                <div className="px-2 text-[11px] text-amber-500/80">{model.state.queue.error}</div>
             )}
-            {model.state.queue?.error && <div role="status" className="lt-warning">{model.state.queue.error}</div>}
         </div>
     );
 }

@@ -1,8 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowUpRight, Check, ChevronRight, Copy, Download, GitBranch, Loader2, MessageCircle, RefreshCw, Users, X } from 'lucide-react';
-import liteIcon from '../assets/app-icons/lite.png';
+import { Check, Copy, Disc3, Download, GitBranch, Loader2, RefreshCw, Sparkles, Users, X } from 'lucide-react';
+import { PanelIconButton } from '@/components/panelTab/shell/PanelIconButton';
+import { PanelRow } from '@/components/panelTab/shell/PanelRow';
+import { GroupLine } from '@/components/panelTab/shell/GroupLine';
 import ContributorsWindow from '@/components/contributors/ContributorsWindow';
 import { getProjectContributors } from '@/utils/projectContributors';
 import { checkForUpdate, copyText, openDownloadPage, openUrl } from '../bridge';
@@ -11,12 +13,9 @@ import { useAndroidBack } from '../app/androidBack';
 import { useLiteOverlayClose } from './useLiteOverlayClose';
 
 import { lt, ltp } from '../i18n/liteT';
-import { action, note, useNativeRows, type PlayerRow } from './nativeRows';
 // src/panel/LiteAboutTab.tsx
 // 面板的「关于」页：版本、这个版本的仓库地址、QQ 群号。仓库点图标用系统浏览器打开，
 // 群号点一下复制（原生 ClipboardManager，WebView 里也能用）。
-
-declare const __APP_VERSION__: string;
 
 const REPO_URL = 'https://github.com/furry-maimai-fork/folia-lite';
 const REPO_LABEL = 'github.com/furry-maimai-fork/folia-lite';
@@ -204,7 +203,7 @@ export default function LiteAboutTab({ model }: Props) {
     const [contributorsOpen, setContributorsOpen] = useState(false);
     const contributors = getProjectContributors();
     useAndroidBack(contributorsOpen, () => setContributorsOpen(false));
-    const version = model.state.version || __APP_VERSION__;
+    const version = model.state.version;
     const geckoBuild = Boolean((model.state as { geckoBuild?: boolean }).geckoBuild);
     const checking = Boolean(model.state.updateChecking);
     const available = Boolean(model.state.updateAvailable);
@@ -221,81 +220,80 @@ export default function LiteAboutTab({ model }: Props) {
     const updateHint = checking
         ? lt("auto.36a3492d91", "正在查新版本…")
         : available
-            ? `${t('lite.menu.update')} v${latestVersion}`
+            ? `发现新版本 v${latestVersion}`
             : ignoredVersion && latestVersion && ignoredVersion === latestVersion
-                ? `${t('lite.menu.skipped')} v${latestVersion}`
+                ? `已忽略 v${latestVersion}`
                 : updateError
                     ? lt("auto.6f3b50e3a0", "检查失败（仓库得是公开的，或者带清单文件）")
                     : lt("auto.e0f88c2982", "已经是最新版了");
 
-    const canDownload = available && Boolean(updateUrl);
-    const rows: PlayerRow[] = [
-        { id: 'version', kind: 'version', label: 'Folia-Lite', value: version ? 'v' + version : '',
-            hint: geckoBuild ? lt('auto.d2e08c7e8e', 'Gecko 内核版') : lt('auto.72d3efd8c5', 'Android 精简版') },
-        action('update', canDownload ? lt('auto.1e90fec8d8', '下载新版本') : lt('auto.a6df38586d', '检查更新'),
-            canDownload ? 'download' : 'reload', () => canDownload ? openDownloadPage() : checkForUpdate(true), updateHint, checking),
-        action('downloads', lt('auto.d1bf0f4018', '下载页'), 'download', () => openDownloadPage(),
-            lt('auto.44d7254775', '在应用内下载，自动测线路并安装')),
-        action('repo', lt('auto.d59f6e2837', '本版本仓库'), 'branch', () => openUrl(REPO_URL), REPO_LABEL),
-    ];
-    if (contributors.length) rows.push(action('people', t('help.contributorList'), 'people', () => setContributorsOpen(true)));
-    rows.push(action('group', lt('about.joinGroup', '加 QQ 群'), 'chat', () => setGroupOpen(true)),
-        note('credits', 'by maimai     AGPL-3.0'));
-    const native = useNativeRows('about', t('lite.tab.about'), rows);
-    if (native) return <>
-        <GroupJoinModal open={groupOpen} onClose={() => setGroupOpen(false)} />
-        {contributorsOpen && <ContributorsWindow onClose={() => setContributorsOpen(false)} />}
-    </>;
     return (
-        <div className="lt-section lt-about">
-            <div className="lt-about-title">
-                <img src={liteIcon} alt="" width={52} height={52} draggable={false} />
+        <div>
+            <div className="flex flex-col items-center gap-2 px-2 pb-4 pt-3 text-center">
+                <div className="flex flex-col items-center gap-1">
+                    <div
+                        className="flex h-14 w-14 items-center justify-center rounded-2xl text-[color:var(--st-on-accent)]"
+                        style={{ background: 'var(--st-accent)' }}
+                    >
+                        <Disc3 size={28} />
+                    </div>
+                    <div className="text-[11px] leading-4 tracking-[0.08em] text-[color:var(--st-t2)]">by maimai</div>
+                </div>
                 <div>
-                    <h2>Folia-Lite</h2>
-                    <div className="lt-about-build">
-                        {version && <span>v{version}</span>}
-                        <span>{geckoBuild ? lt("auto.d2e08c7e8e", "Gecko 内核版") : lt("auto.72d3efd8c5", "Android 精简版")}</span>
+                    <div className="text-base font-semibold leading-6">Folia-Lite</div>
+                    <div className="mt-0.5 text-xs text-[color:var(--st-t3)]">
+                        {version ? `v${version}` : 'v1.0.7'} · {geckoBuild ? lt("auto.d2e08c7e8e", "Gecko 内核版") : lt("auto.72d3efd8c5", "Android 精简版")}
                     </div>
                 </div>
-                <button type="button" className="lt-small lt-about-update" disabled={checking}
-                    onClick={() => canDownload ? openDownloadPage() : checkForUpdate(true)}>
-                    {canDownload
-                        ? <Download size={16} aria-hidden />
-                        : <RefreshCw size={16} aria-hidden className={checking ? 'animate-spin' : ''} />}
-                    {canDownload ? lt("auto.1e90fec8d8", "下载新版本") : lt("auto.a6df38586d", "检查更新")}
-                </button>
-                <small role="status">{updateHint}</small>
             </div>
-            <div className="lt-block lt-links lt-entry-list">
-                <button type="button" onClick={() => openDownloadPage()}>
-                    <Download size={18} aria-hidden />
-                    <span>
-                        <strong>{lt("auto.d1bf0f4018", "下载页")}</strong>
-                        <small>{lt("auto.44d7254775", "在应用内下载，自动测线路并安装")}</small>
-                    </span>
-                    <ChevronRight size={17} aria-hidden />
-                </button>
-                <button type="button" onClick={() => openUrl(REPO_URL)}>
-                    <GitBranch size={18} aria-hidden />
-                    <span><strong>{lt("auto.d59f6e2837", "本版本仓库")}</strong><small>{REPO_LABEL}</small></span>
-                    <ArrowUpRight size={17} aria-hidden />
-                </button>
-                {contributors.length > 0 && (
-                    <button type="button" onClick={() => setContributorsOpen(true)}>
-                        <Users size={18} aria-hidden />
-                        <strong>{t('help.contributorList')}</strong>
-                        <ChevronRight size={17} aria-hidden />
-                    </button>
+
+            <GroupLine />
+
+            <PanelRow label={lt("auto.a6df38586d", "检查更新")} hint={updateHint}>
+                {available && updateUrl ? (
+                    <PanelIconButton label={lt("auto.1e90fec8d8", "下载新版本")} onClick={() => openDownloadPage()}>
+                        <Download size={15} />
+                    </PanelIconButton>
+                ) : (
+                    <PanelIconButton label={lt("auto.a6df38586d", "检查更新")} onClick={() => checkForUpdate(true)}>
+                        <RefreshCw size={15} className={checking ? 'animate-spin' : ''} />
+                    </PanelIconButton>
                 )}
-                <button type="button" aria-haspopup="dialog" onClick={() => setGroupOpen(true)}>
-                    <MessageCircle size={18} aria-hidden />
-                    <strong>{lt("about.joinGroup", "加 QQ 群")}</strong>
-                    <ChevronRight size={17} aria-hidden />
-                </button>
-            </div>
-            <footer className="lt-byline"><span>by maimai</span><span>AGPL-3.0</span></footer>
+            </PanelRow>
+
+            <PanelRow label={lt("auto.d1bf0f4018", "下载页")} hint={lt("auto.44d7254775", "在应用内下载，自动测线路并安装")}>
+                <PanelIconButton label={lt("auto.90ef710913", "打开下载页")} onClick={() => openDownloadPage()}>
+                    <Download size={15} />
+                </PanelIconButton>
+            </PanelRow>
+
+            <PanelRow label={lt("auto.d59f6e2837", "本版本仓库")} hint={REPO_LABEL}>
+                <PanelIconButton label={lt("auto.47f538c63f", "打开仓库")} onClick={() => openUrl(REPO_URL)}>
+                    <GitBranch size={15} />
+                </PanelIconButton>
+            </PanelRow>
+
+            {contributors.length > 0 && (
+                <PanelRow label={t('help.contributorList')}>
+                    <PanelIconButton label={t('help.contributorList')} onClick={() => setContributorsOpen(true)} filled>
+                        <Sparkles size={15} />
+                    </PanelIconButton>
+                </PanelRow>
+            )}
+
+            <PanelRow
+                label={lt("about.joinGroup", "加 QQ 群")}
+                hint={lt("auto.fe26dc9aa3", "自动查群人数，优先选没满的群")}
+            >
+                <PanelIconButton label={lt("about.joinGroup", "加 QQ 群")} onClick={() => setGroupOpen(true)} filled>
+                    <Users size={15} />
+                </PanelIconButton>
+            </PanelRow>
+
             <GroupJoinModal open={groupOpen} onClose={() => setGroupOpen(false)} />
             {contributorsOpen && <ContributorsWindow onClose={() => setContributorsOpen(false)} />}
+
+            <div className="px-1 pb-2 pt-3 text-center text-[11px] leading-5 text-[color:var(--st-t3)]">{lt("auto.c7bd17666c", "界面组件来自 Folia 原版")}<br />{lt("auto.9456c01268", "by maimai · AGPL-3.0 开源协议")}</div>
         </div>
     );
 }

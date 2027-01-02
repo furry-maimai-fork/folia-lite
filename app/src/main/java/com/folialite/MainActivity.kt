@@ -8,7 +8,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.IntentFilter
 import android.graphics.Color
-import com.folialite.settings.SettingsHost
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -37,7 +36,6 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
-    private var settingsHost: SettingsHost? = null
 
     /**
      * 全量模式：主 WebView 已经交给 B 站 Toy 上的完整版 Folia。
@@ -276,11 +274,6 @@ class MainActivity : AppCompatActivity() {
                     return super.shouldOverrideUrlLoading(view, request)
                 }
 
-                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    settingsHost?.clear()
-                    super.onPageStarted(view, url, favicon)
-                }
-
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     // 页面加载完成前注入的 CSS 变量可能丢失；这里补发当前安全区，
@@ -296,7 +289,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             addJavascriptInterface(NativeBridge(this@MainActivity), "FoliaNative")
-            settingsHost = SettingsHost.install(this@MainActivity, this)
             // 设置里选了「启动直接进入歌词动画」就直接开播放页（stage）；默认还是电台墙。
             val startPage = if (Prefs.startInPlayer) "stage" else "wall"
             loadUrl("https://appassets.androidplatform.net/assets/webui/index.html?page=$startPage")
@@ -678,8 +670,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        settingsHost?.dispose()
-        settingsHost = null
         if (instance === this) instance = null
         runCatching { unregisterReceiver(themeReceiver) }
         runCatching { unregisterReceiver(assetReceiver) }
@@ -804,8 +794,6 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (fullMode) return@runOnUiThread
             fullMode = true
-            settingsHost?.dispose()
-            settingsHost = null
             // 远端页面不该再拿得到 FoliaNative 桥（否则 bilibili.com 能直接调原生方法）。
             runCatching { web.removeJavascriptInterface("FoliaNative") }
             val defaultUa = runCatching { web.settings.userAgentString }.getOrNull()

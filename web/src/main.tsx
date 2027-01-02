@@ -16,7 +16,6 @@ import { applyLiteLanguage, readLiteLanguagePreference } from './i18n/liteLangua
 import './tw.css';
 import '@/components/modal/settings/kit/kit.css';
 import './lite.css';
-import './panel/playerMenu.css';
 import LiteApp from './app/LiteApp';
 import LiteOverlayApp from './app/LiteOverlayApp';
 import LiteFatalBoundary from './app/LiteFatalBoundary';
@@ -39,7 +38,8 @@ window.open = ((url?: string | URL, target?: string, features?: string) => {
 }) as typeof window.open;
 
 // src/main.tsx
-// Folia-Lite 的 WebView 入口。共享播放器和可视化组件，菜单与 Android 设置桥由 Lite 自己维护。
+// Folia-Lite 的 WebView 前端入口。页面里的组件全部来自 folia-major（电台墙、播放页、面板、播放胶囊），
+// 这里只装语言、全局样式和外壳；数据由 app/useLiteModel 从原生桥读。
 
 // Lite 自己注册的歌词来源名：原版匹配窗口的来源页签从这里取名字。
 // 语言集合在宿主五种语言之外加了 Lite 自己的 miao（简体喵文）；

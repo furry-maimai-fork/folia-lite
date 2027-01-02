@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
+import { useBottomLayoutTracking } from '@/hooks/useBottomLayoutTracking';
 import { useSleepTimer } from '@/hooks/useSleepTimer';
 import { resolveTextOnAccent } from '@/components/app/presentation/buildAppStyle';
 import { selectSleepTimerSnapshot, useSleepTimerStore } from '@/stores/useSleepTimerStore';
@@ -202,6 +203,8 @@ export default function LiteApp() {
         onExpireFallback: () => control('pause'),
     });
 
+    // 底部胶囊/面板按窗口宽度在紧凑档和桌面档之间切，原版靠这个 hook 写进 store。
+    useBottomLayoutTracking();
     // 原版组件读自己的 store：这里把桥的数据同步进去，并把当前视图写对。
     useFoliaSync(model, 'player', LOCK_MODE);
     // 联动副作用（智能动感 / 频谱源 / 预览时钟）收拢在 useLiteFx，每块显示歌词的 App 都要接。

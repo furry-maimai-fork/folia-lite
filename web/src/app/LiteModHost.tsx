@@ -142,7 +142,7 @@ const baseContext = (model: LiteModel, modelRef: { current: LiteModel }, registr
     return { context, dispose: stopSettings };
 };
 
-export const ModStyleStage = ({ registration, props }: { registration: LiteModRegistration; props: VisualizerSharedProps }) => {
+const ModStyleStage = ({ registration, props }: { registration: LiteModRegistration; props: VisualizerSharedProps }) => {
     const ref = useRef<HTMLDivElement | null>(null);
     // 上下文里的 getter 必须读最新 props：mount 只跑一次，闭包捕获的旧 props 会让 getLineIndex
     // 永远停在挂载时那一句（很多模组表现为「当前句唱完不动了，拖动才恢复」）。
@@ -189,7 +189,7 @@ export const ModStyleStage = ({ registration, props }: { registration: LiteModRe
             getSubtitleTheme: () => propsRef.current.subtitleTheme ?? propsRef.current.theme,
             getCoverUrl: () => propsRef.current.coverUrl ?? null,
             getSettings: () => getLiteModValues(registration.mode, fields),
-            getSurface: () => ({ hostBackground: true, transparent: !!propsRef.current.background?.transparent }),
+            getSurface: () => ({ hostBackground: true, transparent: false }),
             getLayout: () => null,
             getDisplay: () => ({
                 showText: propsRef.current.showText !== false,
@@ -251,23 +251,14 @@ export const ModStyleStage = ({ registration, props }: { registration: LiteModRe
                 },
             },
         };
-        let disposed = false;
         try {
             const result = registration.def.mount as (c: HTMLElement, x: unknown) => unknown;
             const value = result(container, ctx);
             if (typeof value === 'function') cleanup = value as () => void;
-            else if (value && typeof (value as Promise<unknown>).then === 'function') {
-                void Promise.resolve(value).then(finish => {
-                    if (typeof finish !== 'function') return;
-                    if (disposed) finish();
-                    else cleanup = finish as () => void;
-                }).catch(error => console.warn('[LiteMod] async mount failed', error));
-            }
         } catch (error) {
             console.warn('[LiteMod] registry mount failed', error);
         }
         return () => {
-            disposed = true;
             stopSettings();
             if (emitChangeRef.current === notifyChange) emitChangeRef.current = null;
             changeListeners.clear();
@@ -285,7 +276,7 @@ export const ModStyleStage = ({ registration, props }: { registration: LiteModRe
             }
             container.replaceChildren();
         };
-    }, [registration.mode, registration.version, props.lines, props.seed, props.staticMode, props.staticMode ? props.currentLineIndex : null]);
+    }, [registration.mode, props.lines, props.seed, props.staticMode, props.staticMode ? props.currentLineIndex : null]);
     useEffect(() => {
         // 契约：行索引、暂停、主题、封面、显示设置变化都要通知模组（包括暂停时行索引的变化）。
         emitChangeRef.current?.();

@@ -133,24 +133,6 @@ export default defineConfig({
     plugins: [
         react(),
         {
-            // Keep gesture handling and the filter editor upstream. Adapt their
-            // frames only at these call sites, without changing shared sources.
-            name: 'lite-compact-player',
-            enforce: 'pre',
-            resolveId(source, importer) {
-                const from = importer?.replaceAll('\\', '/');
-                if (source === './floating-player/compact/CompactCapsuleContent'
-                    && from?.endsWith('/components/FloatingPlayerControls.tsx')) {
-                    return path.resolve(__dirname, 'src/panel/LiteCompactBar.tsx');
-                }
-                if (from?.endsWith('/components/modal/LyricFilterSettingsModal.tsx')) {
-                    if (source === '../shared/Sheet') return path.resolve(__dirname, 'src/panel/LiteFilterSheet.tsx');
-                    if (source === '../shared/ThemedDialog') return path.resolve(__dirname, 'src/panel/LiteFilterQuestion.tsx');
-                }
-                return null;
-            },
-        },
-        {
             /**
              * 分析结果写入口的 Lite 适配层（见 `src/lite/drumHitsSink.ts`、`src/lite/vocalEnvelopeSink.ts`）。
              *

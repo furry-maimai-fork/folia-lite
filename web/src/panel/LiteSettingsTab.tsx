@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import LiteWebSettings from './LiteWebSettings';
-import { choice, slider, toggle, useComposePanel } from './useComposePanel';
 import { createPortal } from 'react-dom';
-import { AlignJustify, Check, ChevronRight, RotateCcw, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
+import { AlignJustify, Captions, Check, ChevronRight, Languages, Projector, RotateCcw, Search, SlidersHorizontal, Trash2, Type, Volume2, VolumeX, WholeWord, Activity, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { VisualizerBackgroundMode, VisualizerMode } from '@/types';
 import { Segmented } from '@/components/modal/settings/kit';
@@ -25,8 +23,7 @@ import BackgroundPicture from '@/components/visualizer/preview/BackgroundPicture
 import { LyricPreviewProvider } from '@/components/visualizer/preview/LyricPreviewContext';
 import { usePreviewClock } from '@/components/visualizer/preview/usePreviewClock';
 import { VISUALIZER_REGISTRY, getVisualizerModeLabel, getVisualizerRegistryEntry } from '@/components/visualizer/registry';
-import { drawLyricStyleChoiceGlyph, RANDOM_VISUALIZER_CHOICE, selectLyricStyleChoice } from '@/components/visualizer/random/lyricStyleChoices';
-import { drawCachedChoice } from './useStyleImages';
+import { drawLyricStyleChoice, drawLyricStyleChoiceGlyph, RANDOM_VISUALIZER_CHOICE, selectLyricStyleChoice } from '@/components/visualizer/random/lyricStyleChoices';
 import { backgroundTuningActions, getVisualizerTuning } from '@/components/visualizer/tuningRegistry';
 import type { VisualizerTuningSettings } from '@/components/visualizer/tuningDefinition';
 import { useVisualizerBackgroundConfig } from '@/components/visualizer/useVisualizerBackgroundConfig';
@@ -43,6 +40,7 @@ import { useSleepTimerStore } from '@/stores/useSleepTimerStore';
 import { PlayerState } from '@/types';
 import { Slider } from '@/components/modal/settings/kit/Slider';
 import { Toggle } from '@/components/modal/settings/kit/Toggle';
+import { kitMotionTokens, useKitReducedMotion } from '@/components/modal/settings/kit/motion';
 import { panelMakesImages } from '@/components/panelTab/controls/panelPictures';
 import { createSafeObjectUrl } from '@/utils/blobGuards';
 import { clearLyricCache, hasLanHostBridge, hasNativeCappellaAssets, hasRoot, hasUsageAccess, lanConnect, lanDisconnect, lanPushLyrics, lanPushTheme, lanScan, lanSelectPeer, openFolia, openLiveUpdateSettings, openPermission, openUsageAccessSettings, requestIgnoreBatteryOptimization, resetLanStyle, scanQrImage, setFixedWakePlatform, setForceLandscape, setKeepScreenOn, setLanBackground, setLanIntensity, setLanMuted, setLanStyle, setLanTuning, setLanVolume, setLiveUpdateLyricsEnabled, setLockScreenVisualizer, setLyricApiEnabled, setLyricApiMode, setOverlay, setOverlayOpacity, setStatusBarLyricsEnabled, setStatusBarLyricsOptions, setPlaybackGestures, setPref, setRemoteWindow, setRemoteWindowLocked, setRemoteWindowOptions, setSystemBarsVisible, setUiScale, setAutoWakeOnStart, setWallpaperDisplay, setWallpaperTouch, setWallpaperBarHeight, setWallpaperBackgroundMode, setWidgetBackgroundMode, setWallpaperHideSubtitle, setWidgetHideSubtitle, setWidgetSlotStyle, setSurfaceBackground, setSurfaceHideSubtitle, setOwnBackgroundTargets, setWallpaperBackgroundEnabled, setWallpaperBackgroundKind, pickWallpaperBackground, clearWallpaperBackground, type LanAccept, type LanPeer, type LanPermissions, type LanTheme } from '../bridge';
@@ -67,7 +65,8 @@ import { LiteCollapse } from './LiteCollapse';
 import LanHostSection from './LanHostSection';
 import { useOptimisticSetting } from '../app/useOptimisticSetting';
 import { flatThemeFromLocal, lanPlatformLabel, resolveLanAccept, resolveLanPermissions, resolveLanRole } from '../app/lanSync';
-import { openSetting, type LiteSettingEntry } from './liteSettingsIndex';
+import { openSetting, searchSettings, type LiteSettingEntry } from './liteSettingsIndex';
+import { useLiteOverlayClose } from './useLiteOverlayClose';
 
 import { lt, ltp } from '../i18n/liteT';
 import { localizeLanError } from '../i18n/lanErrorI18n';
@@ -78,7 +77,7 @@ import { setStatusMessage } from '@/stores/useStatusMessageStore';
 
 type Props = {
     model: LiteModel;
-    covered?: boolean;
+    onOpenSubtitleSettings: () => void;
     onStartHud: () => void;
     onOpenSleepTimer: () => void;
     onClosePanel: () => void;
@@ -109,6 +108,86 @@ const buildBackgroundActions = (isLoadingImage: boolean): VisualizerBackgroundAc
     } as VisualizerBackgroundActions;
 };
 
+const SettingsSection = ({ title, children }: {
+    title: string;
+    children: React.ReactNode;
+    defaultOpen?: boolean;
+}) => {
+    const [open, setOpen] = useState(false);
+    const { closing, close, reset } = useLiteOverlayClose(() => setOpen(false));
+    const reducedMotion = useKitReducedMotion();
+    const host = () => document.querySelector('.lite-app') ?? document.body;
+    return (
+        <>
+            <PanelRow label={title}>
+                <button
+                    type="button"
+                    onClick={() => { reset(); setOpen(true); }}
+                    className="rounded-lg px-2.5 py-1.5 text-[11px] text-[color:var(--st-t2)] hover:bg-[var(--st-fill)]"
+                >{lt("auto.65fc81e161", "打开")}</button>
+            </PanelRow>
+            {open && createPortal(
+                <div
+                    className={`lite-overlay fixed inset-0 z-[300] flex items-center justify-center p-3${closing ? ' lite-overlay-out' : ''}`}
+                    style={{
+                        background: 'rgba(0,0,0,.58)',
+                        backdropFilter: 'blur(8px)',
+                        padding: 'max(12px, var(--lite-safe-top, env(safe-area-inset-top, 0px))) max(12px, var(--lite-safe-right, env(safe-area-inset-right, 0px))) max(12px, var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px))) max(12px, var(--lite-safe-left, env(safe-area-inset-left, 0px)))',
+                    }}
+                    onClick={close}
+                >
+                    <div
+                        className="st-window relative flex max-h-[calc(100vh-24px)] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border shadow-2xl"
+                        style={{
+                            // 这个弹窗里的行、下拉、滑杆全是 kit 组件：没有 --st-dur-* 时它们的
+                            // 展开/收起动画时长都是 0s（Popover 直接出现），所以补上动效变量。
+                            ...kitMotionTokens(reducedMotion),
+                            background: 'var(--st-win, #1a1a1d)',
+                            borderColor: 'var(--st-line2, rgba(255,255,255,.14))',
+                            color: 'var(--st-t1, var(--text-primary))',
+                            '--st-t1': 'var(--text-primary)',
+                            '--st-t2': 'color-mix(in srgb, var(--text-primary) 62%, transparent)',
+                            '--st-t3': 'color-mix(in srgb, var(--text-primary) 42%, transparent)',
+                            '--st-line': 'color-mix(in srgb, var(--text-primary) 8%, transparent)',
+                            '--st-line2': 'color-mix(in srgb, var(--text-primary) 16%, transparent)',
+                            '--st-fill': 'color-mix(in srgb, var(--text-primary) 7%, transparent)',
+                            '--st-fill2': 'color-mix(in srgb, var(--text-primary) 12%, transparent)',
+                            '--st-track': 'color-mix(in srgb, var(--text-primary) 26%, transparent)',
+                            '--st-knob': 'var(--text-primary)',
+                            '--st-raise': 'color-mix(in srgb, var(--text-primary) 20%, transparent)',
+                            '--st-menu': 'color-mix(in srgb, var(--text-primary) 12%, transparent)',
+                            '--st-pv': 'var(--bg-color)',
+                            '--st-card': 'color-mix(in srgb, var(--text-primary) 5%, transparent)',
+                            '--st-accent': 'var(--text-accent)',
+                            '--st-on-accent': 'var(--text-on-accent)',
+                        } as React.CSSProperties}
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <div
+                            className="flex shrink-0 items-center justify-between border-b px-4 py-3"
+                            style={{ borderColor: 'var(--st-line)' }}
+                        >
+                            <div className="text-[14px] font-semibold">{title}</div>
+                            <button
+                                type="button"
+                                aria-label={lt("auto.6c14bd7f6f", "关闭")}
+                                onClick={close}
+                                className="grid h-8 w-8 place-items-center rounded-lg text-[color:var(--st-t2)] hover:bg-[var(--st-fill)]"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <div className="lite-settings-section-body min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+                            {children}
+                        </div>
+                    </div>
+                </div>,
+                host(),
+            )}
+        </>
+    );
+};
+
 type LiteSwitchRowProps = {
     label: React.ReactNode;
     hint?: React.ReactNode;
@@ -133,7 +212,7 @@ const LiteSwitchRow = ({ label, hint, checked, onChange, disabled = false, pendi
     );
 };
 
-export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, onClosePanel, covered = false }: Props) {
+export default function LiteSettingsTab({ model, onOpenSubtitleSettings, onStartHud, onOpenSleepTimer, onClosePanel }: Props) {
     const { t, i18n } = useTranslation();
     const translate = (key: string) => t(key) as string;
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
@@ -142,9 +221,20 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
     const [remoteStylePickerOpen, setRemoteStylePickerOpen] = useState(false);
     const [remoteBackgroundPickerOpen, setRemoteBackgroundPickerOpen] = useState(false);
     const [remoteStyleParamsOpen, setRemoteStyleParamsOpen] = useState(false);
+    const [settingSearch, setSettingSearch] = useState('');
+    const [settingResults, setSettingResults] = useState<LiteSettingEntry[]>([]);
     const [searchHint, setSearchHint] = useState('');
     const [languagePref, setLanguagePref] = useState<LiteLanguagePreference>(readLiteLanguagePreference());
     const [autoWakeOnStart, setAutoWakeOnStartState] = useState(Boolean(model.state.autoWakeOnStart));
+    const languageKeyByCode: Record<string, string> = {
+        'zh-CN': 'zhCN',
+        miao: 'miao',
+        'zh-TW': 'zhTW',
+        en: 'en',
+        in: 'in',
+        vi: 'vi',
+    };
+    const currentLanguageLabel = t(`lite.language.${languageKeyByCode[i18n.language] ?? 'en'}`);
     const [backgroundParamsOpen, setBackgroundParamsOpen] = useState(false);
     const [keepAwake, setKeepAwake] = useState(model.state.keepScreenOn);
     /*
@@ -301,7 +391,20 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
         if (!remoteStyleParamsOpen) flushLanTuning();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [remoteStyleParamsOpen]);
+    useEffect(() => {
+        if (!settingSearch.trim()) {
+            setSettingResults([]);
+            return;
+        }
+        setSettingResults(searchSettings(
+            settingSearch,
+            (key, fallback) => (key ? String(t(key, { defaultValue: fallback })) : fallback),
+        ));
+    }, [settingSearch, i18n.language]);
+
     const jumpToSetting = async (entry: LiteSettingEntry) => {
+        setSettingSearch('');
+        setSettingResults([]);
         const translate = (key: string, fallback: string) => (key ? String(t(key, { defaultValue: fallback })) : fallback);
         const result = await openSetting(entry, translate);
         if (result.status === 'gated') {
@@ -969,9 +1072,9 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
         model.refresh();
     };
 
-    const previewClock = usePreviewClock({ mode: visualizerMode, paused: !(backgroundPickerOpen || remoteBackgroundPickerOpen) });
+    const previewClock = usePreviewClock({ mode: visualizerMode, paused: !(stylePickerOpen || backgroundPickerOpen || remoteStylePickerOpen || remoteBackgroundPickerOpen) });
     const pictureLook = useMemo(() => ({ visualizerTunings, lyricsFontScale }), [visualizerTunings, lyricsFontScale]);
-    const picturesOpen = backgroundPickerOpen || remoteBackgroundPickerOpen;
+    const picturesOpen = stylePickerOpen || backgroundPickerOpen || remoteStylePickerOpen || remoteBackgroundPickerOpen;
     const making = panelMakesImages({ playing: isPlaying, pickerOpen: picturesOpen });
 
     const styleTuning = getVisualizerTuning(visualizerMode);
@@ -1422,149 +1525,87 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
      */
     const canConnect = Boolean(lanCode.length === 6 || selectedPeer?.paired || (!hasPeerIds && peers.length > 0));
 
-    const changeAutoWake = (value: boolean) => {
-        setAutoWakeOnStartState(value);
-        setAutoWakeOnStart(value);
-    };
-    const changeKeepAwake = (value: boolean) => {
-        setKeepAwake(value);
-        setKeepScreenOn(value);
-    };
-    const changeLockScreen = (value: boolean) => {
-        setLockScreenVisualizerState(value);
-        setLockScreenVisualizer(value);
-    };
-    const changeDoubleTap = (value: boolean) => {
-        setGestureDoubleTapPauseState(value);
-        setPlaybackGestures(value, gestureSwipeSwitch);
-    };
-    const changeSwipe = (value: boolean) => {
-        setGestureSwipeSwitchState(value);
-        setPlaybackGestures(gestureDoubleTapPause, value);
-    };
-    const changeRemoteWindow = (value: boolean) => {
-        setRemoteWindowState(value);
-        setRemoteWindow(value);
-    };
-    const changeRemoteLock = (value: boolean) => {
-        setRemoteLockedState(value);
-        setRemoteWindowLocked(value);
-    };
-    const changeBars = (value: boolean) => {
-        setShowSystemBars(value);
-        setSystemBarsVisible(value);
-    };
-
-    const changeLanguage = (next: LiteLanguagePreference) => {
-        setLanguagePref(next);
-        setLiteLanguagePreference(next);
-    };
-    const changeRate = (value: string) => {
-        const next = VISUALIZER_FRAME_RATE_OPTIONS.find(rate => String(rate) === value);
-        if (next) {
-            rememberFrameRate(next);
-            setFrameRate(next);
-        }
-    };
-    const changeOverlayOpacity = (value: number) => {
-        setOverlayOpacityState(value);
-        setOverlayOpacity(value);
-    };
-    const changeLyricsSize = (value: number) => useTypographySettingsStore.getState().handleSetLyricsFontScale(value);
-    const selectStyle = (next: VisualizerMode) => {
-        if (next === RANDOM_VISUALIZER_CHOICE && !randomVisualizerAllowed) return;
-        selectLyricStyleChoice(next, changeStyle);
-    };
-    const currentStyle = randomVisualizerAllowed && randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode;
-    const native = useComposePanel({
-        language: languagePref, setLanguage: changeLanguage,
-        blocked: covered || segmentationOpen || sceneSettingsOpen || spectrumOpen || fontOpen || queueOpen || !!appFilterKind,
-        close: onClosePanel, hud: onStartHud, split: () => setSegmentationOpen(true),
-        jump: jumpToSetting,
-        style: { selected: currentStyle, options: styleOptions, select: value => selectStyle(value as VisualizerMode) },
-        background: { selected: resolvedBackgroundMode, options: backgroundOptions, select: value => changeBackground(value as VisualizerBackgroundMode) },
-        controls: {
-            playback: [
-                toggle('auto-wake-on-start', autoWakeOnStart, changeAutoWake),
-                toggle('keep-awake', keepAwake, changeKeepAwake),
-                toggle('lock-screen-visualizer', lockScreenVisualizer, changeLockScreen),
-                toggle('double-tap-pause', gestureDoubleTapPause, changeDoubleTap),
-                toggle('swipe-to-skip', gestureSwipeSwitch, changeSwipe),
-            ],
-            sync: [
-                toggle('folia-link-switch', foliaLink, changeSwitch, t('lite.link.switchHint')),
-                choice('folia-link-target', t('lite.link.target'), roleTarget, [
-                    ...(hostSupported ? [{ value: 'host', label: t('lite.link.host') }] : []),
-                    { value: 'control', label: t('lite.link.control') },
-                    { value: 'device', label: t('lite.link.device') },
-                ], value => changeRole(value === 'host' ? 'host' : value === 'control' ? 'control' : 'device')),
-            ],
-            remote: [
-                toggle('remote-window', remoteWindowEnabled, changeRemoteWindow),
-                ...(remoteWindowEnabled ? [
-                    slider('remote-opacity', remoteOpacity, 20, 100, 5, opacity => applyRemoteOptions({ opacity })),
-                    toggle('remote-lock', remoteLocked, changeRemoteLock),
-                    toggle('remote-expand-cover', remoteExpandCover, expandCover => applyRemoteOptions({ expandCover })),
-                    toggle('remote-text-shade', remoteTextShade, textShade => applyRemoteOptions({ textShade })),
-                ] : []),
-                toggle('system-bars', showSystemBars, changeBars),
-            ],
-            overlay: [
-                toggle('overlay', overlayEnabled, value => applyOverlay(value, overlayAllApps, overlayOpacity)),
-                ...(overlayEnabled ? [
-                    slider('overlay-opacity', overlayOpacity, 10, 100, 1, changeOverlayOpacity),
-                ] : []),
-                toggle('wallpaper-display', wallpaperEnabled, applyWallpaperDisplay),
-            ],
-            performance: [
-                toggle('frame-rate-limit', frameRateLimited, toggleFrameRateLimit),
-                ...(frameRateLimited ? [
-                    choice('frame-rate-cap', lt('auto.dc812f3998', '帧率上限'), String(frameRate), frameRateChoices, changeRate),
-                ] : []),
-                slider('lyric-font-size', lyricsFontScale, 72, 165, 1, changeLyricsSize),
-                toggle('lyric-api', lyricApiEnabled, applyLyricApi, t('lite.settings.lyricApiHint')),
-            ],
-        },
-        openAdvanced: route => {
-            setStyleParamsOpen(route === 'style' && styleParamsAvailable);
-            setBackgroundParamsOpen(route === 'background');
-        },
-        closeAdvanced: () => {
-            setBackgroundPickerOpen(false);
-            setStylePickerOpen(false);
-            setScenePickerOpen(false);
-            setStyleParamsOpen(false);
-            setBackgroundParamsOpen(false);
-            setRemoteBackgroundPickerOpen(false);
-            setRemoteStylePickerOpen(false);
-            setRemoteStyleParamsOpen(false);
-        },
-    });
-    const showLook = ['style', 'background', 'scene'].includes(native.id);
     return (
-        <div className="lite-settings-content" data-compose={native.enabled || undefined} data-advanced={native.advanced || undefined}>
-            {!native.enabled && !native.advanced && (
-                <LiteWebSettings page={native.page} act={native.act} query={native.query} back={native.back} />
-            )}
-            {native.advanced && (
-                <div className="lite-settings-subhead">
-                    <button type="button" onClick={native.back} aria-label={t('ui.back')}>
-                        <ChevronRight size={20} className="rotate-180" />
-                    </button>
-                    <strong>{native.title}</strong>
-                    <button type="button" className="lite-settings-close" onClick={onClosePanel} aria-label={lt('auto.6c14bd7f6f', '关闭')}><X size={16} /></button>
+        <div className="lite-settings-content">
+            <div className="lite-settings-top">
+            <PanelRow
+                label={(
+                    <span className="inline-flex items-center gap-1.5">
+                        <Languages size={15} className="text-[color:var(--st-t2)]" />
+                        {t('lite.language.title')}
+                    </span>
+                )}
+                hint={`${t('lite.language.hint')} ${t('lite.language.current', { language: currentLanguageLabel })}`}
+            >
+                <Select
+                    value={languagePref}
+                    options={[
+                        { value: 'system', label: t('lite.language.system') },
+                        { value: 'zh-CN', label: t('lite.language.zhCN') },
+                        { value: 'miao', label: t('lite.language.miao') },
+                        { value: 'zh-TW', label: t('lite.language.zhTW') },
+                        { value: 'en', label: t('lite.language.en') },
+                        { value: 'in', label: t('lite.language.in') },
+                        { value: 'vi', label: t('lite.language.vi') },
+                    ]}
+                    onChange={(next) => {
+                        setLanguagePref(next);
+                        setLiteLanguagePreference(next);
+                    }}
+                />
+            </PanelRow>
+
+            <div className="relative mx-1 mb-2 mt-1" data-lite-search>
+                <div className="flex items-center gap-2 rounded-xl bg-[var(--st-fill)] px-3 py-2">
+                    <Search size={14} className="shrink-0 text-[color:var(--st-t3)]" />
+                    <input
+                        value={settingSearch}
+                        onChange={event => { setSettingSearch(event.target.value); setSearchHint(''); }}
+                        placeholder={lt('search.placeholder', '搜设置')}
+                        className="min-w-0 flex-1 bg-transparent text-[12px] text-[color:var(--st-t1)] outline-none placeholder:text-[color:var(--st-t3)]"
+                    />
                 </div>
-            )}
-            {native.advanced && searchHint && <div className="lite-settings-hint" role="status">{searchHint}</div>}
-            {native.advanced && (
-            <div className="lite-settings-columns" key={native.id}>
-            {showLook && (
+                {settingSearch.trim() && (
+                    <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-[var(--st-line)] bg-[var(--st-win,#1a1a1d)] shadow-2xl">
+                        {settingResults.length > 0 ? settingResults.map(result => (
+                            <button
+                                key={result.id}
+                                type="button"
+                                onClick={() => void jumpToSetting(result)}
+                                className="flex w-full items-baseline gap-2 px-3 py-2 text-left text-[12px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)]"
+                            >
+                                <span className="min-w-0 flex-1 truncate">{result.displayLabel}</span>
+                                {result.displaySection && (
+                                    <span className="shrink-0 text-[10px] text-[color:var(--st-t3)]">{result.displaySection}</span>
+                                )}
+                            </button>
+                        )) : (
+                            <div className="px-3 py-2 text-[11px] text-[color:var(--st-t3)]">{lt('search.empty', '没找到这个设置')}</div>
+                        )}
+                    </div>
+                )}
+                {searchHint && (
+                    <div className="mt-1 rounded-lg bg-[var(--st-fill)] px-3 py-2 text-[11px] leading-4 text-[color:var(--st-t2)]">{searchHint}</div>
+                )}
+            </div>
+            {/* 横屏设置页会藏掉歌曲头，关闭入口就放在这行的最右边。 */}
+            <button
+                type="button"
+                className="lite-settings-close"
+                aria-label={lt('auto.6c14bd7f6f', '关闭')}
+                onClick={onClosePanel}
+            >
+                <X size={16} />
+            </button>
+            </div>
+
+            <div className="lite-settings-columns">
             <div className="lite-settings-col lite-settings-col--look">
-                {native.id === 'scene' && <SceneRow
+                <SceneRow
                     open={scenePickerOpen}
                     onOpenChange={setScenePickerOpen}
                     onOpenMore={() => setSceneSettingsOpen(true)}
-                />}
+                />
 
             <LyricPreviewProvider
                 clock={previewClock}
@@ -1575,13 +1616,16 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                 making={making}
             >
                 <div data-ponder="lyric-style">
-                    {native.id === 'style' && <ModeStepperRow<VisualizerMode>
-                        value={currentStyle}
+                    <ModeStepperRow<VisualizerMode>
+                        value={randomVisualizerAllowed && randomVisualizerEnabled ? RANDOM_VISUALIZER_CHOICE : visualizerMode}
                         options={styleOptions}
-                        onSelect={selectStyle}
+                        onSelect={next => {
+                            if (next === RANDOM_VISUALIZER_CHOICE && !randomVisualizerAllowed) return;
+                            selectLyricStyleChoice(next, mode => changeStyle(mode));
+                        }}
                         onStep={stepStyle}
                         renderGlyph={drawLyricStyleChoiceGlyph}
-                        renderPicture={drawCachedChoice}
+                        renderPicture={drawLyricStyleChoice}
                         caption={t('ui.animationMode')}
                         moreLabel={t('ui.moreSettings')}
                         onOpenMore={() => setStyleParamsOpen(open => !open)}
@@ -1599,8 +1643,8 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                                 {styleQuickControls}
                             </>
                         )}
-                    />}
-                    {native.id === 'background' && <ModeStepperRow<VisualizerBackgroundMode>
+                    />
+                    <ModeStepperRow<VisualizerBackgroundMode>
                         value={resolvedBackgroundMode}
                         options={backgroundOptions}
                         onSelect={changeBackground}
@@ -1613,7 +1657,7 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                         open={backgroundPickerOpen}
                         onOpenChange={setBackgroundPickerOpen}
                         params={backgroundQuickControls}
-                    />}
+                    />
                 </div>
             </LyricPreviewProvider>
 
@@ -1700,19 +1744,93 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                 </div>
             </LiteCollapse>
 
+                <PanelRow
+                    label={(
+                        <span className="inline-flex items-center gap-1.5">
+                            <Captions size={15} className="text-[color:var(--st-t2)]" />
+                            {t('lite.settings.subtitles')}
+                        </span>
+                    )}
+                    hint={t('lite.settings.subtitlesHint')}
+                >
+                    <PanelIconButton label={t('lite.settings.subtitlesOpen')} onClick={onOpenSubtitleSettings}>
+                        <ChevronRight size={15} />
+                    </PanelIconButton>
+                </PanelRow>
+                <PanelRow
+                    label={(
+                        <span className="inline-flex items-center gap-1.5">
+                            <Projector size={15} className="text-[color:var(--st-t2)]" />
+                            {t('lite.settings.hud')}
+                        </span>
+                    )}
+                    hint={t('lite.settings.hudHint')}
+                >
+                    <PanelIconButton label={t('lite.settings.hudOpen')} onClick={onStartHud}>
+                        <ChevronRight size={15} />
+                    </PanelIconButton>
+                </PanelRow>
+
             </div>
-            )}
-            {!showLook && (
+
             <div className="lite-settings-col lite-settings-col--settings">
-            {native.id === 'icon' && <div className="lite-settings-section-body">
+            <SettingsSection title={t('lite.settings.playbackSection')}>
+                <PanelRow label={t('lite.settings.autoWakeOnStart')} hint={t('lite.settings.autoWakeOnStartHint')}>
+                    <Toggle
+                        checked={autoWakeOnStart}
+                        onChange={value => {
+                            setAutoWakeOnStartState(value);
+                            setAutoWakeOnStart(value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label={t('lite.settings.keepAwake')} hint={t('lite.settings.keepAwakeHint')}>
+                    <Toggle
+                        checked={keepAwake}
+                        onChange={value => {
+                            setKeepAwake(value);
+                            setKeepScreenOn(value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label={t('lite.settings.lockVisualizer')} hint={t('lite.settings.lockVisualizerHint')}>
+                    <Toggle
+                        checked={lockScreenVisualizer}
+                        onChange={value => {
+                            setLockScreenVisualizerState(value);
+                            setLockScreenVisualizer(value);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label={t('lite.settings.doubleTap')} hint={t('lite.settings.doubleTapHint')}>
+                    <Toggle
+                        checked={gestureDoubleTapPause}
+                        onChange={value => {
+                            setGestureDoubleTapPauseState(value);
+                            setPlaybackGestures(value, gestureSwipeSwitch);
+                        }}
+                    />
+                </PanelRow>
+                <PanelRow label={t('lite.settings.swipe')} hint={t('lite.settings.swipeHint')}>
+                    <Toggle
+                        checked={gestureSwipeSwitch}
+                        onChange={value => {
+                            setGestureSwipeSwitchState(value);
+                            setPlaybackGestures(gestureDoubleTapPause, value);
+                        }}
+                    />
+                </PanelRow>
+            </SettingsSection>
+
+            <SettingsSection title={lt('appIcon.title', '桌面图标')}>
                 <LiteAppIconPanel model={model} />
-            </div>}
+            </SettingsSection>
 
             {/* 多端同步（v2）：默认关；角色决定数据来源与控制方向。
                 「被控端」= 本机提供播放/队列/歌词/主题/样式，显示二维码和 6 位配对码；
                 「控制端」= 连接另一台设备（电脑或手机），可选接受哪些内容，并按权限改被控端；
                 「KT 版」= 同一台手机上的 Folia（妙控窗、专属遥控器原来的用法，保持不动）。 */}
-            {native.id === 'sync' && <div className="lite-settings-section-body">
+            <SettingsSection title={t('lite.link.title')}>
                 <PanelRow label={t('lite.link.switch')} hint={t('lite.link.switchHint')}>
                     {/* 总开关用和其它设置同款的滑动 Toggle，放在 PanelRow 右槽里与下面控件右对齐；乐观回显/回滚仍由 switchOpt 管。 */}
                     <span data-lite-switch="master" aria-busy={switchOpt.pending || undefined} className="inline-flex shrink-0">
@@ -1959,7 +2077,7 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                                             onSelect={next => { if (allowStyle) setLanStyle(next); }}
                                             onStep={stepRemoteMode}
                                             renderGlyph={drawLyricStyleChoiceGlyph}
-                                            renderPicture={drawCachedChoice}
+                                            renderPicture={drawLyricStyleChoice}
                                             caption={t('ui.animationMode')}
                                             moreLabel={t('ui.moreSettings')}
                                             onOpenMore={() => { if (allowStyle) setRemoteStyleParamsOpen(open => !open); }}
@@ -2224,13 +2342,16 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                 </LiteCollapse>
                     </>
                 </LiteCollapse>
-            </div>}
+            </SettingsSection>
 
-            {native.id === 'remote' && <div className="lite-settings-section-body">
+            <SettingsSection title={lt("auto.fe9567beee", "妙控窗与显示")}>
                 <PanelRow label={lt("auto.4acf1a0a47", "妙控窗")} hint={lt("auto.8b1896fe30", "迷你悬浮播放卡，按手机宽度等比缩小")}>
                     <Toggle
                         checked={remoteWindowEnabled}
-                        onChange={changeRemoteWindow}
+                        onChange={value => {
+                            setRemoteWindowState(value);
+                            setRemoteWindow(value);
+                        }}
                     />
                 </PanelRow>
                 <LiteCollapse open={remoteWindowEnabled}>
@@ -2355,7 +2476,10 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                         <PanelRow label={lt("auto.371aff3576", "锁定妙控窗")} hint={lt("auto.531d5e8a31", "锁定后点不透，去「设置 → 妙控窗与显示」解锁")}>
                             <Toggle
                                 checked={remoteLocked}
-                                onChange={changeRemoteLock}
+                                onChange={value => {
+                                    setRemoteLockedState(value);
+                                    setRemoteWindowLocked(value);
+                                }}
                             />
                         </PanelRow>
                         <PanelRow label={lt("auto.30a241f800", "展开封面")}>
@@ -2375,7 +2499,10 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                 <PanelRow label={lt("auto.4082810b96", "一直显示状态栏和导航栏")} hint={lt("systemBars.hint", "关掉只隐藏系统栏，安全区仍会保留")}>
                     <Toggle
                         checked={showSystemBars}
-                        onChange={changeBars}
+                        onChange={value => {
+                            setShowSystemBars(value);
+                            setSystemBarsVisible(value);
+                        }}
                     />
                 </PanelRow>
                 <PanelRow label={lt("auto.7fec9db5d2", "界面缩放")} hint={uiScaleState > 0
@@ -2521,9 +2648,9 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                         />
                     </div>
                 </PanelRow>
-            </div>}
+            </SettingsSection>
 
-            {native.id === 'overlay' && <div className="lite-settings-section-body">
+            <SettingsSection title={lt("auto.192d9f2d9a", "悬浮窗与唤醒")}>
                 <PanelRow
                     label={lt("auto.1727a144e2", "悬浮窗")}
                     hint={overlayEnabled
@@ -2596,7 +2723,10 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                                     min={0.1}
                                     max={1}
                                     step={0.01}
-                                    onChange={changeOverlayOpacity}
+                                    onChange={value => {
+                                        setOverlayOpacityState(value);
+                                        setOverlayOpacity(value);
+                                    }}
                                     format={value => `${Math.round(value * 100)}%`}
                                 />
                             </div>
@@ -3065,9 +3195,9 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                         ))}
                     </div>
                 </LiteCollapse>
-            </div>}
+            </SettingsSection>
 
-            {native.id === 'performance' && <div className="lite-settings-section-body">
+            <SettingsSection title={lt("auto.b0c4b91e68", "性能与歌词")}>
                 <PanelRow
                     label={t('lite.settings.lyricApi')}
                     hint={t('lite.settings.lyricApiHint')}
@@ -3133,7 +3263,13 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                         <Segmented
                             value={String(frameRate)}
                             options={frameRateChoices}
-                            onChange={changeRate}
+                            onChange={value => {
+                                const next = VISUALIZER_FRAME_RATE_OPTIONS.find(rate => String(rate) === value);
+                                if (next) {
+                                    rememberFrameRate(next);
+                                    setFrameRate(next);
+                                }
+                            }}
                         />
                     </PanelRow>
                 </LiteCollapse>
@@ -3157,17 +3293,15 @@ export default function LiteSettingsTab({ model, onStartHud, onOpenSleepTimer, o
                             min={0.72}
                             max={1.65}
                             step={0.01}
-                            onChange={changeLyricsSize}
+                            onChange={value => useTypographySettingsStore.getState().handleSetLyricsFontScale(value)}
                             format={value => `${Math.round(value * 100)}%`}
                         />
                     </div>
                 </PanelRow>
                 {fontOpen && <LiteFontSettings onClose={() => setFontOpen(false)} />}
-            </div>}
+            </SettingsSection>
             </div>
-            )}
             </div>
-            )}
             {appFilterKind && createPortal(
                 <LiteAppFilter kind={appFilterKind} title={appFilterKind === 'overlay' ? lt("auto.1727a144e2", "悬浮窗") : lt("auto.4acf1a0a47", "妙控窗")} onClose={() => {
                     setAppFilter(appFilterKind, true, getAppFilter(appFilterKind).packages, getAppFilter(appFilterKind).mode ?? 'allow');

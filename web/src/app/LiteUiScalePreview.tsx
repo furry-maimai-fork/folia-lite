@@ -75,7 +75,7 @@ export default function LiteUiScalePreview({ nativeScale }: Props) {
 
     return (
         <div
-            className="lite-ui-scale-preview fixed inset-x-0 z-[500] flex justify-center px-4"
+            className="fixed inset-x-0 z-[500] flex justify-center px-4"
             style={{ top: 'calc(var(--lite-safe-top, 0px) + 12px)' }}
         >
             <div className="flex w-full max-w-[440px] items-center gap-3 rounded-2xl border border-white/15 bg-[#17171a]/95 px-4 py-3 text-white shadow-2xl backdrop-blur-md">

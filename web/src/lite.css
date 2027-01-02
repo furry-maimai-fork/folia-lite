@@ -1,4 +1,5 @@
-/* Player menu and transport styles live in panel/playerMenu.css. */
+/* Lite 只负责窗口底色：界面全部是 folia-major 原版组件自己的样式。
+   这里只保留几条「删掉用不到的按钮」的定向规则，不再覆盖任何外观。 */
 html,
 body,
 #root {
@@ -33,6 +34,11 @@ body {
 }
 /* 右下角的墙面工具按钮：里面的项目都要资料库/播放引擎，Lite 用不到；定位按钮留着。 */
 .lite-wall .lattice-tools > div.relative.w-12.h-12 {
+    display: none !important;
+}
+
+/* 面板：喜欢按钮在 Lite 里没有后端，删掉；标题那一行还是原版。 */
+.lite-panel header button[aria-label] {
     display: none !important;
 }
 
@@ -339,21 +345,23 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
     zoom: var(--lite-ui-scale, 1);
 }
 
-/* Player controls share a single visibility boundary with the native slot. */
-.lite-player .lite-chrome-item:not(.lt-bar-host) {
+/* 隐藏 UI 时整组界面淡出并轻微下沉，和原版一样有过渡，不直接消失。 */
+.lite-player .lite-chrome-item {
     transition:
         opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
         transform 220ms cubic-bezier(0.16, 1, 0.3, 1) !important;
     will-change: opacity, transform;
 }
-.lite-player.lite-ui-hidden .lite-chrome-item:not(.lt-bar-host) {
+.lite-player .lite-panel {
+    transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+.lite-player.lite-ui-hidden .lite-chrome-item {
     opacity: 0;
     transform: translateY(10px) scale(0.985);
     pointer-events: none !important;
 }
-.lite-player.lite-ui-hidden .lt-bar-host,
 .lite-player.lite-ui-hidden .lite-panel {
-    visibility: hidden;
+    opacity: 0;
     pointer-events: none !important;
 }
 /* pointer-events 会被子元素的 pointer-events-auto / inline style 重新打开：
@@ -762,7 +770,7 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
 }
 
 
-/* Default animations for dialogs outside the player menu. */
+/* 统一的轻量打开/关闭动画：设置卡片、弹层和展开块共用，减少各面板各写一套。 */
 @keyframes lite-enter {
     from { opacity: 0; transform: translateY(5px) scale(.996); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -771,6 +779,9 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
     from { opacity: 0; }
     to { opacity: 1; }
 }
+.lite-panel .st-card {
+    animation: lite-enter .18s cubic-bezier(.2, .8, .2, 1) both;
+}
 .lite-modal-in {
     animation: lite-fade-in .16s ease-out both;
 }
@@ -778,19 +789,26 @@ html { --lite-safe-top: env(safe-area-inset-top, 0px); --lite-safe-right: env(sa
     animation: lite-enter .2s cubic-bezier(.2, .8, .2, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
+    .lite-panel .st-card,
     .lite-modal-in,
     .lite-modal-in > div {
         animation: none;
     }
 }
 
-.lite-app .fixed.inset-0:not(.lite-overlay, .lite-page) {
+.lite-tab-enter {
+    animation: lite-enter .18s cubic-bezier(.2, .8, .2, 1) both;
+}
+/* 弹层、菜单、抽屉打开时统一淡入；关闭仍由各面板自己的 presence 或即时收起处理。 */
+.lite-app .fixed.inset-0 {
     animation: lite-fade-in .16s ease-out both;
 }
-.lite-app .fixed.inset-0:not(.lite-overlay, .lite-page) > div {
+.lite-app .fixed.inset-0 > div {
     animation: lite-enter .2s cubic-bezier(.2, .8, .2, 1) both;
 }
 
+/* 全屏弹层的退场：useLiteOverlayClose 把卸载推迟 170ms，这段时间根节点带 .lite-overlay-out。
+   选择器压过上面那条 `.lite-app .fixed.inset-0` 的进场动画，否则关闭时还在播进场。 */
 @keyframes lite-exit {
     from { opacity: 1; transform: translateY(0) scale(1); }
     to { opacity: 0; transform: translateY(5px) scale(.996); }
@@ -876,25 +894,46 @@ input[type='range'],
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-@keyframes lite-page-in {
-    from { clip-path: inset(1.2% round 18px); }
-    to { clip-path: inset(0 round 0); }
-}
-.lite-lyric-match > .fixed,
-.lite-page {
-    animation: lite-page-in .22s cubic-bezier(.19, .82, .22, 1);
-}
-.lite-lyric-match.lite-lyric-match-out > .fixed,
-.lite-page.lite-page-out {
-    animation: lite-page-in .17s ease-in reverse both;
-}
 @media (prefers-reduced-motion: reduce) {
+    .lite-tab-enter,
     .lite-app .fixed.inset-0,
     .lite-app .fixed.inset-0 > div,
-    .lite-overlay > :is(div, section),
-    .lite-lyric-match > .fixed,
-    .lite-page {
-        animation: none !important;
+    .lite-overlay,
+    .lite-overlay > div,
+    .lite-overlay.lite-overlay-out,
+    .lite-overlay.lite-overlay-out > div {
+        animation: none;
+    }
+}
+
+/* 手动歌词匹配窗口：原版窗口自己就是 fixed 整页，只给它一层淡入淡出。 */
+.lite-lyric-match > .fixed {
+    animation: lite-fade-in .16s ease-out both;
+}
+.lite-lyric-match.lite-lyric-match-out > .fixed {
+    animation: lite-fade-out .17s ease-in both;
+}
+
+/* 整页弹层（模组市场、文件管理器）：整块一起淡入/上浮，不拆成子元素。 */@keyframes lite-page-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes lite-page-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(8px); }
+}
+.lite-page,
+.lite-app .lite-page {
+    animation: lite-page-in .2s cubic-bezier(.2, .8, .2, 1) both;
+}
+.lite-page.lite-page-out,
+.lite-app .lite-page.lite-page-out {
+    animation: lite-page-out .17s ease-in both;
+}
+@media (prefers-reduced-motion: reduce) {
+    .lite-page,
+    .lite-page.lite-page-out {
+        animation: none;
     }
 }
 
@@ -952,6 +991,11 @@ input[type='range'],
         max-width: 480px !important;
         max-height: 100% !important;
         margin-bottom: 0 !important;
+        --pn-under: 0px !important;
+        /* 封面页的 header 只能用「抽屉高度 - 上下内边距 - 底部页签行」这么多，
+           之前直接给整屏高度，封面把页签行挤到下面、要下滑才看得到按钮。 */
+        --pn-room: calc(100dvh - 88px) !important;
+        --pn-tab-room: calc(100dvh - 157px) !important;
     }
 
     /* 设置页需要两列，面板给它更宽。 */
@@ -980,6 +1024,31 @@ input[type='range'],
         background: var(--st-fill2, rgba(255, 255, 255, 0.15));
     }
 
+    /* 设置页横屏：歌曲头（48px）直接让位给设置内容，关闭按钮并入顶部一行。
+       语言、搜索、关闭排成一行，剩下的高度全都给两列设置。 */
+    .lite-panel--settings .lite-panel-header {
+        display: none !important;
+    }
+    .lite-settings-top {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 34px;
+        column-gap: 12px;
+        align-items: center;
+    }
+    .lite-settings-top > div[role='group'] {
+        min-height: 0;
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+    /* 语言行的说明在半宽里会折成三行，横屏只留一行（当前语言在下拉框里已经能看到）。 */
+    .lite-settings-top > div[role='group'] > div:first-child > div + div {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .lite-settings-top > [data-lite-search] {
+        margin: 0 !important;
+    }
     .lite-settings-close {
         display: grid;
         width: 34px;
@@ -998,6 +1067,17 @@ input[type='range'],
     .lite-player.lite-panel-open .lite-hud-toggle {
         visibility: hidden;
         pointer-events: none;
+    }
+
+    /* 设置页横屏两列：左边是外观（歌词样式/背景/字幕/HUD），右边是其余设置。 */
+    .lite-settings-columns {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 16px;
+        align-items: start;
+    }
+    .lite-settings-col {
+        min-width: 0;
     }
 
     /* 设置分区弹窗横屏时也放宽一点，矮窗口里高度铺满。 */
@@ -1034,89 +1114,4 @@ input[type='range'],
 }
 .lite-settings-section-body > .lite-subsettings {
     margin-bottom: 12px;
-}
-
-/* The slot measures at the available height. Its parent wraps the reported
-   content height, so measuring a short list never shrinks the next list's limit. */
-.lite-settings-content:is([data-compose], [data-advanced]) {
-    --lt-slot-limit: min(var(--pn-tab-room), 708px);
-    height: min(var(--lt-slot-limit), var(--lt-content-height, var(--lt-slot-limit)));
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    position: relative;
-    overflow: hidden;
-    overflow: clip;
-    background: var(--lt-panel);
-    color: var(--lt-ink);
-}
-.lite-native-slot {
-    position: absolute;
-    inset: 0 0 auto;
-    height: var(--lt-slot-limit);
-}
-.lite-native-slot[hidden] {
-    display: none;
-}
-.lite-settings-content[data-advanced] {
-    height: auto;
-    max-height: var(--pn-tab-room);
-}
-.lite-settings-subhead {
-    display: flex;
-    align-items: center;
-    min-height: 58px;
-    gap: 3px;
-}
-.lite-settings-subhead strong {
-    flex: 1;
-    min-width: 0;
-    font-size: 19px;
-    line-height: 1.25;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-}
-.lite-settings-subhead button {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 50%;
-}
-.lite-settings-subhead button:first-child {
-    display: grid;
-    place-items: center;
-}
-.lite-settings-subhead button:active {
-    background: var(--st-fill);
-}
-.lite-settings-hint {
-    font-size: 13px;
-    margin: 0 6px 8px;
-    color: var(--st-t2);
-}
-.lite-settings-content[data-advanced] > .lite-settings-columns {
-    flex: 0 1 auto;
-    min-height: 0;
-    display: block;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-    padding: 6px 4px 16px;
-}
-.lite-settings-content[data-advanced] .lite-settings-section-body {
-    background: var(--lt-raised);
-    padding-inline: 14px;
-    border-radius: 17px;
-    overflow-wrap: anywhere;
-}
-.lite-settings-content[data-advanced] .lite-settings-section-body > [role="group"] {
-    min-height: 56px;
-    border-bottom: 1px solid var(--st-line);
-}
-.lite-settings-content[data-advanced] .lite-settings-section-body > [role="group"]:last-child {
-    border-bottom: 0;
-}
-@media (orientation: landscape) and (max-height: 600px) {
-    .lite-settings-subhead { min-height: 48px; }
-    .lite-settings-content[data-compose] { --lt-slot-limit: var(--pn-tab-room); }
 }

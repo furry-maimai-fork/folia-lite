@@ -129,10 +129,6 @@ const findButtonByText = (root: ParentNode, pattern: RegExp): HTMLElement | null
 
 const findTabButton = (root: ParentNode, tab: string): HTMLElement | null => {
     const wanted = norm(tab);
-    // The index stores the canonical tab label. The visible dock may be translated or icon-only.
-    const id = tab === 'AI' ? 'ai' : tab === '歌词' ? 'lyrics' : null;
-    const exact = id && root.querySelector<HTMLElement>(`[data-ponder-panel-tab-button="${id}"]`);
-    if (exact) return exact;
     const dock = root.querySelector<HTMLElement>('[data-ponder-panel-tab-button]')?.closest('[role="group"]');
     if (dock) {
         const inDock = Array.from(dock.querySelectorAll<HTMLElement>('button'))

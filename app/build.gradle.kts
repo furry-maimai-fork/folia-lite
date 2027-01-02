@@ -4,7 +4,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // 绛惧悕淇℃伅鍙湪鏈湴 local.properties 閲岋紙宸?gitignore锛夛紝涓嶆妸 keystore 璺緞鍜屽彛浠ゅ啓杩涗粨搴撱€?
@@ -115,7 +114,6 @@ android {
 
     buildFeatures {
         buildConfig = true
-        compose = true
     }
 }
 
@@ -149,10 +147,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("androidx.compose.ui:ui:1.10.4")
-    implementation("androidx.compose.foundation:foundation:1.10.4")
-    implementation("androidx.compose.animation:animation:1.10.4")
-    implementation("androidx.compose.material3:material3:1.4.0")
     // 相册扫码：只要解码器（纯 Java，不带相机界面）。相机扫码交给系统相机/App Link。
     implementation("com.google.zxing:core:3.5.3")
 

@@ -19,13 +19,8 @@ import type { LiteModel } from '../app/useLiteModel';
 import { useLiteFloatingControls } from '../app/useLiteFloatingControls';
 import { usePlayerBottomBarOffset } from '@/hooks/usePlayerBottomBarOffset';
 import { usePlayerChromeSettingsStore } from '@/stores/usePlayerChromeSettingsStore';
-import { useBottomDockStore } from '@/stores/useBottomDockStore';
 import LitePanel from '../panel/LitePanel';
-import { LitePlayerBarContext } from '../panel/LiteToolbox';
-import { useLiteToolState, type PlayerTool } from '../panel/liteToolState';
-import { NativePlayerContext, useNativePlayer } from '../panel/nativePlayer';
-import NativePlayerControls from '../panel/NativePlayerControls';
-import { useModPreviewJobs } from '../panel/modPreviews';
+import { LiteLyricFilterQuickAction } from '../panel/LiteLyricFilterHost';
 import LiteSubtitleSettings from '../panel/LiteSubtitleSettings';
 import LiteVisualizerPicker from '../panel/LiteVisualizerPicker';
 import LiteSleepTimer from '../panel/LiteSleepTimer';
@@ -69,22 +64,9 @@ export default function LitePlayerPage({
     hideTranslationSubtitle = false,
 }: Props) {
     const [panelOpen, setPanelOpen] = useState(false);
-    // Keep the same player card on rotation and on tablets. Switching to the
-    // desktop bar at the shared breakpoint would unmount the current draft.
-    useLayoutEffect(() => {
-        if (wallpaperTouch) return;
-        const { layout, isTracking, setLayout, setTracking } = useBottomDockStore.getState();
-        setLayout('compact');
-        setTracking(true);
-        return () => {
-            setTracking(isTracking);
-            setLayout(layout);
-        };
-    }, [wallpaperTouch]);
-    const tools = useLiteToolState();
-    const toolsRef = useRef(tools);
-    toolsRef.current = tools;
-    const [sheet, setSheet] = useState<Exclude<PlayerTool, 'filter'> | null>(null);
+    const [subtitleOpen, setSubtitleOpen] = useState(false);
+    const [lyricStyleOpen, setLyricStyleOpen] = useState(false);
+    const [sleepOpen, setSleepOpen] = useState(false);
     const [hudActive, setHudActive] = useState(false);
     const [uiHidden, setUiHidden] = useState(false);
     const freezeForNoLyrics = wallpaperTouch && idleWithoutLyrics;
@@ -108,7 +90,6 @@ export default function LitePlayerPage({
     const background = backgroundOverride ?? storedBackground;
     const mods = useLiteModRegistrations();
     useLiteModRegistry(mods);
-    useModPreviewJobs(mods, !wallpaperTouch && !lockMode);
     const modVisualizer = mods.find(item => item.kind === 'visualizer' && item.mode === mode);
     const modBackground = mods.find(item => item.kind === 'background' && item.mode === background.mode);
     const effectiveBackground = modBackground ? { ...background, mode: undefined, transparent: true } : background;
@@ -129,13 +110,10 @@ export default function LitePlayerPage({
         if (!uiHidden && !freezeForNoLyrics) return;
         // 无歌词时只藏界面，不销毁舞台；歌词回来后原来的背景继续运行。
         setPanelOpen(false);
-        setSheet(null);
+        setSubtitleOpen(false);
+        setLyricStyleOpen(false);
+        setSleepOpen(false);
     }, [uiHidden, freezeForNoLyrics]);
-
-    const hasBar = !!model.song && !wallpaperTouch && !lockMode && !chromeHidden && !hudActive;
-    useLayoutEffect(() => {
-        if (!hasBar) tools.reset();
-    }, [hasBar, tools.reset]);
 
     // 睡眠定时的倒计时：显示在播放控制条上方。
     const sleepEnabled = useSleepTimerStore(state => state.sleepTimerEnabled);
@@ -160,7 +138,9 @@ export default function LitePlayerPage({
     useEffect(() => {
         if (!hudActive) return undefined;
         setPanelOpen(false);
-        setSheet(null);
+        setSubtitleOpen(false);
+        setLyricStyleOpen(false);
+        setSleepOpen(false);
         setHudMode(true);
         return () => setHudMode(false);
     }, [hudActive]);
@@ -179,20 +159,15 @@ export default function LitePlayerPage({
     const savedBarOffset = usePlayerChromeSettingsStore(state => state.playerBottomBarOffset);
     // 字幕跟播放条共用同一份底距；这里再兜底同步一次，避免某些样式没走到 FloatingPlayerControls 的 hook。
     usePlayerBottomBarOffset(savedBarOffset);
-    const openTool = (tool: Exclude<PlayerTool, 'filter'>) => {
-        if (hasBar) tools.request(tool, () => setPanelOpen(false));
-        else setSheet(tool);
-    };
-    const startHud = () => tools.request(null, () => setHudActive(true));
     const floating = useLiteFloatingControls(
         model,
         'player',
         () => {},
         () => {},
-        () => openTool('subtitles'),
-        () => openTool('lyric-style'),
-        () => openTool('sleep-timer'),
-        startHud,
+        () => setSubtitleOpen(true),
+        () => setLyricStyleOpen(true),
+        () => setSleepOpen(true),
+        () => setHudActive(true),
     );
 
     // 锁屏上的原生「退出」跟随播放页 UI 一起隐藏/显示。
@@ -220,10 +195,6 @@ export default function LitePlayerPage({
     const handleSurfaceClick = () => {
         const capsuleState = capsuleAtPress.current;
         capsuleAtPress.current = 'none';
-        if (toolsRef.current.view) {
-            toolsRef.current.request(null);
-            return;
-        }
         if (capsuleState === 'expanded' || capsuleState === 'quick') return;
         if (panelAtPress.current) {
             panelAtPress.current = false;
@@ -251,10 +222,6 @@ export default function LitePlayerPage({
             target instanceof Element && !target.closest(interactive)
         );
         const toggleChrome = () => {
-            if (toolsRef.current.view) {
-                toolsRef.current.request(null);
-                return;
-            }
             setUiHidden(hidden => !hidden);
         };
         const finishGesture = (start: { x: number; y: number; time: number }, x: number, y: number) => {
@@ -484,10 +451,7 @@ export default function LitePlayerPage({
         gestureRef.current = null;
     };
 
-    const native = useNativePlayer(!wallpaperTouch && !lockMode, model.currentTime,
-        chromeHidden || hudActive || !!sheet || isPositioning);
     return (
-        <NativePlayerContext.Provider value={native}>
         <div
             className={`lite-player absolute inset-0 overflow-hidden${hudActive ? ' hud-active' : ''}${chromeHidden ? ' lite-ui-hidden' : ''}${panelOpen ? ' lite-panel-open' : ''}`}
             style={hudActive ? { transform: 'scaleX(-1)' } : undefined}
@@ -551,7 +515,7 @@ export default function LitePlayerPage({
                     type="button"
                     aria-label={lt("auto.8c1fc13d56", "HUD 投影")}
                     tabIndex={uiHidden ? -1 : 0}
-                    onClick={startHud}
+                    onClick={() => setHudActive(true)}
                     className="lite-hud-toggle lite-ui-zoom lite-chrome-item absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/60 backdrop-blur-md transition-colors hover:bg-black/50 hover:text-white active:scale-95"
                     style={{
                         top: 'calc(var(--lite-safe-top, 0px) + 12px)',
@@ -561,33 +525,14 @@ export default function LitePlayerPage({
                     <Projector size={18} />
                 </button>
             )}
-            {native && (
-                <NativePlayerControls model={model} tools={tools} sleepLabel={sleepLabel}
-                    offset={savedBarOffset} onHud={startHud} />
-            )}
-            {!hudActive && floating && (!native || native.webPanel || isPositioning) && (
-                <div
-                    className="lite-ui-zoom lite-chrome-item lt-bar-host pointer-events-none absolute inset-0"
-                    onPointerDownCapture={event => {
-                        // The dock suppresses expansion under an open menu. Hand a tap
-                        // on the resting timeline back to the bar before pointer-up.
-                        if (!panelOpen || !(event.target instanceof Element) || event.target.closest('button')) return;
-                        if (event.target.closest('[data-compact-capsule="rest"]')) setPanelOpen(false);
-                    }}
-                >
-                    <LitePlayerBarContext.Provider value={{
-                        tools, theme: model.theme, lyrics: model.sourceLyrics, title: model.song?.name ?? null,
-                        allowTools: !lockMode, allowFilter: !wallpaperTouch && !lockMode,
-                        allowSwipe: !wallpaperTouch && model.state.gestureSwipeSwitch !== false,
-                        sleepLabel: wallpaperTouch ? '' : sleepLabel,
-                    }}>
-                        <FloatingPlayerControls {...floating} />
-                    </LitePlayerBarContext.Provider>
+            {!hudActive && floating && (
+                <div className="lite-ui-zoom lite-chrome-item pointer-events-none absolute inset-0">
+                    <FloatingPlayerControls {...floating} />
                 </div>
             )}
-            {!native && !wallpaperTouch && !hudActive && sleepLabel && (
+            {!wallpaperTouch && !hudActive && sleepLabel && (
                 <div
-                    className="lt-timer-badge lite-chrome-item pointer-events-none absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md"
+                    className="lite-chrome-item pointer-events-none absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white/70 backdrop-blur-md"
                     style={{
                         bottom: 'calc(var(--lite-safe-bottom, env(safe-area-inset-bottom, 0px)) + 88px)',
                         right: 'calc(var(--lite-safe-right, env(safe-area-inset-right, 0px)) + 16px)',
@@ -599,26 +544,27 @@ export default function LitePlayerPage({
             )}
             {!hudActive && (
                 <>
+                    {!wallpaperTouch && <LiteLyricFilterQuickAction />}
                     <LitePanel
                         model={model}
-                        settingsCovered={chromeHidden || !!sheet || !!tools.active}
                         isOpen={panelOpen}
-                        onToggle={() => tools.request(null, () => setPanelOpen(open => !open))}
-                        onStartHud={startHud}
-                        onOpenSleepTimer={() => openTool('sleep-timer')}
+                        onToggle={() => setPanelOpen(open => !open)}
+                        onOpenSubtitleSettings={() => setSubtitleOpen(true)}
+                        onStartHud={() => setHudActive(true)}
+                        onOpenSleepTimer={() => setSleepOpen(true)}
                         onClosePanel={() => setPanelOpen(false)}
                         hidePanelHandle={lockMode}
                     />
                 </>
             )}
-            {sheet === 'subtitles' && !hudActive && (
-                <LiteSubtitleSettings theme={model.theme} onClose={() => setSheet(null)} />
+            {subtitleOpen && !hudActive && (
+                <LiteSubtitleSettings theme={model.theme} onClose={() => setSubtitleOpen(false)} />
             )}
-            {sheet === 'lyric-style' && !hudActive && (
-                <LiteVisualizerPicker theme={model.theme} onClose={() => setSheet(null)} />
+            {lyricStyleOpen && !hudActive && (
+                <LiteVisualizerPicker theme={model.theme} onClose={() => setLyricStyleOpen(false)} />
             )}
-            {sheet === 'sleep-timer' && !hudActive && (
-                <LiteSleepTimer theme={model.theme} onClose={() => setSheet(null)} />
+            {sleepOpen && !hudActive && (
+                <LiteSleepTimer theme={model.theme} onClose={() => setSleepOpen(false)} />
             )}
             <LiteUiScalePreview nativeScale={Number(model.state.uiScale ?? 0)} />
             {hudActive && (
@@ -629,6 +575,5 @@ export default function LitePlayerPage({
                 />
             )}
         </div>
-        </NativePlayerContext.Provider>
     );
 }
