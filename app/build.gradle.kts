@@ -12,7 +12,7 @@ val localSigning = Properties().apply {
     if (file.exists()) file.reader(Charsets.UTF_8).use { load(it) }
 }
 
-val appVersionName = providers.gradleProperty("versionName").orNull ?: "3.0.1"
+val appVersionName = providers.gradleProperty("versionName").orNull ?: "3.1.0"
 
 /**
  * 版本序列直接由语义版本算出：major * 10000 + minor * 100 + patch。
@@ -71,7 +71,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "x86_64")
+            include("arm64-v8a")
             isUniversalApk = false
         }
     }

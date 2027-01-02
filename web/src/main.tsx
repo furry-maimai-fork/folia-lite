@@ -24,6 +24,7 @@ import { installModFontInjection } from './app/modFontInjection';
 import { restoreNativeFont } from './app/nativeFont';
 import { installLiteRangeGuard } from './app/liteRangeGuard';
 import './app/spectrum';
+import { prewarmSavedVisualizer, prewarmVisualizersWhenIdle } from '@/components/visualizer/prewarmVisualizers';
 
 // 原版贡献者页面用 window.open 打开外部主页；Android WebView 不会自己开新窗，交给系统浏览器。
 const browserOpen = window.open.bind(window);
@@ -126,8 +127,14 @@ const overlayMode = params.get('mode') === 'overlay';
 // 贴在别的 App 上的窗口（悬浮窗/妙控窗/锁屏）例外：不画错误页，只弹系统 Toast 再悄悄重载。
 const remoteMode = params.get('page') === 'remote';
 const lockMode = params.get('lock') === '1';
+const matchMode = params.get('match') === '1';
+// 只在常驻的播放主界面做上游的样式预热；悬浮窗、锁屏、妙控窗、壁纸和歌词匹配页各有自己的
+// WebView，在那边再开隐藏 WebGL 上下文只会抢 GPU。启动时准备当前保存的样式，首屏后串行空闲准备其他。
+const warmMainVisualizers = !overlayMode && !remoteMode && !lockMode && !matchMode;
+if (warmMainVisualizers) prewarmSavedVisualizer();
 root.render(
     <LiteFatalBoundary quiet={overlayMode || remoteMode || lockMode}>
         {overlayMode ? <LiteOverlayApp /> : <LiteApp />}
     </LiteFatalBoundary>,
 );
+if (warmMainVisualizers) prewarmVisualizersWhenIdle();

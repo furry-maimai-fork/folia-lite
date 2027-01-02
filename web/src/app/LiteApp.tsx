@@ -28,7 +28,6 @@ import { useLiteAssets } from './useLiteAssets';
 import { useLiteVideoBackground } from './liteVideoBackground';
 import LitePermissionGate from './LitePermissionGate';
 import LiteStatusToast from './LiteStatusToast';
-import { LiteAiLyricStartupWarning } from './LiteAiLyricWarning';
 import { useLiteNoTrackBanner } from './useLiteNoTrackBanner';
 import LiteLyricFilterHost from '../panel/LiteLyricFilterHost';
 import { useLiteLyricFilterSync } from './useLiteLyricFilterSync';
@@ -324,10 +323,6 @@ export default function LiteApp() {
                     </AnimatePresence>
                 )}
             </LiteFiaEditorHost>
-            <LiteAiLyricStartupWarning
-                enabled={Boolean(model.state.aiLyricMatchEnabled)}
-                hidden={permissionBlocked || LOCK_MODE}
-            />
             {updateDialog && (
                 <LiteUpdateDialog
                     version={updateDialog}
@@ -338,7 +333,7 @@ export default function LiteApp() {
                 />
             )}
             <LiteThemeEditorHost
-                onSaveAiTheme={model.themeController.saveAiTheme}
+                onSaveTheme={model.themeController.saveTheme}
                 onSaveCustomTheme={model.themeController.saveCustomTheme}
             />
             <LiteStatusToast />

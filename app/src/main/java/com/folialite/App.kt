@@ -29,7 +29,6 @@ class App : Application() {
             runCatching { RandomVisualizerStore.onSettingChanged(key) }
             WebViewBroadcast.onSettingChanged(key, value, writer)
         }
-        AiCloudCache.init(this)
         MediaRepo.start(this)
         LyricRepo.start(this)
         // 原生拆词：监听歌词文档版本，拆好后广播给各 WebView 并驱动 Live Update 时间轴。

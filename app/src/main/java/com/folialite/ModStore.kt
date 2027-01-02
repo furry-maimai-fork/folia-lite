@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.io.File
 import java.util.zip.ZipInputStream
 
@@ -37,6 +38,51 @@ object ModStore {
         prefs(context).edit().putBoolean("enabled_$id", enabled).apply()
     }
 
+    private const val MARKET_FINGERPRINT_PREFIX = "market_fingerprint_"
+
+    /** 安装目录的内容指纹：用于确认“从市场安装的副本仍未被替换/改写”，只在原生私有偏好中保存。 */
+    private fun directoryFingerprint(root: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val files = root.walkTopDown().filter { it.isFile }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+        for (file in files) {
+            digest.update(file.relativeTo(root).invariantSeparatorsPath.toByteArray(Charsets.UTF_8))
+            digest.update(0.toByte())
+            digest.update(file.length().toString().toByteArray(Charsets.UTF_8))
+            digest.update(0.toByte())
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.update(0.toByte())
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun findDir(context: Context, id: String): File? = root(context).listFiles()?.firstOrNull { dir ->
+        dir.isDirectory && runCatching { JSONObject(File(dir, "mod.json").readText()).optString("id") == id }.getOrDefault(false)
+    }
+
+    private fun markMarketOrigin(context: Context, id: String) {
+        val dir = findDir(context, id) ?: return
+        prefs(context).edit().putString(MARKET_FINGERPRINT_PREFIX + id, directoryFingerprint(dir)).apply()
+    }
+
+    private fun clearMarketOrigin(context: Context, id: String) {
+        prefs(context).edit().remove(MARKET_FINGERPRINT_PREFIX + id).apply()
+    }
+
+    /** 只有当前文件仍与市场安装完成时逐字节一致，才把它当作可确认的市场来源副本。 */
+    private fun isMarketOriginIntact(context: Context, id: String): Boolean {
+        val expected = prefs(context).getString(MARKET_FINGERPRINT_PREFIX + id, null) ?: return false
+        val dir = findDir(context, id) ?: return false
+        return runCatching { directoryFingerprint(dir) == expected }.getOrDefault(false)
+    }
+
     fun listJson(context: Context): String {
         val array = JSONArray()
         root(context).listFiles()?.filter { it.isDirectory }?.forEach { dir ->
@@ -44,9 +90,10 @@ object ModStore {
             if (!manifest.exists()) return@forEach
             runCatching {
                 val json = JSONObject(manifest.readText())
+                val id = json.optString("id", dir.name)
                 array.put(JSONObject().apply {
                     put("dir", dir.name)
-                    put("id", json.optString("id", dir.name))
+                    put("id", id)
                     put("name", json.optString("name", dir.name))
                     put("version", json.optString("version", ""))
                     put("author", json.optString("author", ""))
@@ -54,7 +101,8 @@ object ModStore {
                     put("client", json.optString("client", ""))
                     put("main", json.optString("main", ""))
                     put("hasMain", json.optString("main").isNotBlank())
-                    put("enabled", isEnabled(context, json.optString("id", dir.name)))
+                    put("enabled", isEnabled(context, id))
+                    put("marketOrigin", isMarketOriginIntact(context, id))
                 })
             }
         }
@@ -68,9 +116,11 @@ object ModStore {
             }.getOrDefault(false)
         }
         dir?.deleteRecursively()
+        clearMarketOrigin(context, id)
     }
 
-    fun importZip(context: Context, uri: Uri): JSONObject {
+    /** [marketOrigin] 只由市场下载器传 true；手动导入/文件管理导入会清掉同 id 的旧市场来源标记。 */
+    fun importZip(context: Context, uri: Uri, marketOrigin: Boolean = false): JSONObject {
         val temp = File(context.cacheDir, "mod-import-${System.nanoTime()}.zip")
         runCatching {
             val input = if (uri.scheme == "file") {
@@ -110,6 +160,7 @@ object ModStore {
             val target = File(root(context), id)
             if (target.exists()) target.deleteRecursively()
             source.copyRecursively(target, overwrite = true)
+            if (marketOrigin) markMarketOrigin(context, id) else clearMarketOrigin(context, id)
             JSONObject().put("ok", true).put("id", id)
         } catch (error: Exception) {
             val message = error.message ?: "解压失败"

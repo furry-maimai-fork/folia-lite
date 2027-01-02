@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Boxes, FolderTree, Upload } from 'lucide-react';
 import { fetchModMarketCatalogAsync, installMarketMod, listMods, modsPath, pickModZip, removeMod, setModEnabled, type InstalledMod, type ModInstallProgress } from '../bridge';
 import { getLiteModRegistrations, loadLiteMods } from '../app/liteMods';
-import LiteModMarket, { InstallProgressBar, isNewerVersion, type MarketMod } from './LiteModMarket';
+import LiteModMarket, { InstallProgressBar, isNewerVersion, marketErrorText, type MarketMod } from './LiteModMarket';
 import LiteFileManager from './LiteFileManager';
 
 import type { Theme } from '@/types';
@@ -17,6 +17,7 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
     const [notice, setNotice] = useState('');
     const [registrations, setRegistrations] = useState(getLiteModRegistrations());
     const [updates, setUpdates] = useState<Record<string, MarketMod>>({});
+    const [delisted, setDelisted] = useState<Record<string, string | null>>({});
     const [updatingId, setUpdatingId] = useState('');
     const [updateProgress, setUpdateProgress] = useState<ModInstallProgress | null>(null);
     const updateCheckSeq = useRef(0);
@@ -34,8 +35,22 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
         const answer = await fetchModMarketCatalogAsync();
         if (seq !== updateCheckSeq.current || !answer.ok) return;
         try {
-            const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
-            const latestById = new Map((parsed.mods ?? []).map(item => [item.id, item]));
+            const parsed = JSON.parse(answer.body) as {
+                mods?: MarketMod[];
+                delisted?: Array<{ id?: unknown; reason?: unknown }>;
+            };
+            const nextDelisted: Record<string, string | null> = {};
+            for (const entry of Array.isArray(parsed.delisted) ? parsed.delisted : []) {
+                if (typeof entry?.id === 'string' && entry.id && !(entry.id in nextDelisted)) {
+                    nextDelisted[entry.id] = typeof entry.reason === 'string' && entry.reason.trim()
+                        ? entry.reason.trim()
+                        : null;
+                }
+            }
+            setDelisted(nextDelisted);
+            const latestById = new Map((parsed.mods ?? [])
+                .filter(item => !(item.id in nextDelisted))
+                .map(item => [item.id, item]));
             const found: Record<string, MarketMod> = {};
             for (const mod of listMods()) {
                 const latest = latestById.get(mod.id);
@@ -73,12 +88,12 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
                 ...progress,
                 total: progress.total ?? previous?.total,
             }));
-        });
+        }, mod.id);
         setUpdatingId('');
         setUpdateProgress(null);
         setNotice(result.ok
             ? ltp('modMarket.updatedTo', '已更新到 v{{version}}', { version: mod.version })
-            : (result.error || lt('modMarket.updateFailed', '更新失败')));
+            : marketErrorText(result.error));
         await refresh(true);
         void checkUpdates();
     };
@@ -178,6 +193,13 @@ export default function LiteModsTab({ theme }: { theme?: Theme }) {
                                 </div>
                             </div>
                             {mod.description && <div className="mt-1.5 line-clamp-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{mod.description}</div>}
+                            {mod.marketOrigin && Object.prototype.hasOwnProperty.call(delisted, mod.id) && (
+                                <div className="mt-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-2 text-[10px] leading-4 text-amber-200/90">
+                                    <div className="font-medium">{lt('modMarket.delistedTitle', '该模组已从模组市场下架')}</div>
+                                    {delisted[mod.id] && <div className="break-words">{delisted[mod.id]}</div>}
+                                    <div className="opacity-80">{lt('modMarket.delistedHint', '不再提供市场安装或更新；已安装的副本仍可正常停用或卸载。')}</div>
+                                </div>
+                            )}
                             {updating && updateProgress && <div className="mt-2"><InstallProgressBar progress={updateProgress} /></div>}
                         </div>
                     );

@@ -520,7 +520,6 @@ object SuperLyricLink {
 
     private fun isMatching(): Boolean = LyricRepo.matching ||
         LyricRepo.status.startsWith("匹配中") ||
-        LyricRepo.status.startsWith("AI ") ||
         LyricRepo.status.startsWith("等待")
 
     private fun metadataData(track: Track): SuperLyricData {

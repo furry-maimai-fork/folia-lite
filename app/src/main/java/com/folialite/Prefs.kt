@@ -18,6 +18,12 @@ object Prefs {
 
     fun init(context: Context) {
         sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        // 已下线的远端生成/云端主题配置不再保留，包括可能存过的 API Key。
+        // 旧的 ai_theme_* 是用户保存的主题数据，由 LocalThemeStore 继续只读兼容，不在这里清除。
+        sp.edit()
+            .remove("ai_base_url").remove("ai_api_key").remove("ai_model")
+            .remove("ai_cloud_prefetch").remove("ai_lyric_match_enabled").remove("ai_lyric_packages")
+            .apply()
         // 从单独的 Lyricon 开关迁移到统一的歌词 API 模式。
         if (!sp.contains("lyric_api_enabled") && sp.getBoolean("lyricon_enabled", false)) {
             sp.edit()
@@ -318,23 +324,6 @@ object Prefs {
         get() = sp.getString("ui_storage_json", null)
         set(value) = sp.edit().putString("ui_storage_json", value).apply()
 
-    var aiBaseUrl: String
-        get() = sp.getString("ai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
-        set(value) = sp.edit().putString("ai_base_url", value).apply()
-
-    var aiApiKey: String
-        get() = sp.getString("ai_api_key", "") ?: ""
-        set(value) = sp.edit().putString("ai_api_key", value).apply()
-
-    /** 原生后台预取的 AI 云主题：themeKey -> payload(JSON 字符串)。 */
-    var aiCloudPrefetchJson: String
-        get() = sp.getString("ai_cloud_prefetch", "{}") ?: "{}"
-        set(value) = sp.edit().putString("ai_cloud_prefetch", value).apply()
-
-    var aiModel: String
-        get() = sp.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
-        set(value) = sp.edit().putString("ai_model", value).apply()
-
     /** 是否一直显示系统状态栏和导航栏；安全区避让不受这个开关影响，始终生效。 */
     var alwaysShowSystemBars: Boolean
         get() = sp.getBoolean("always_show_system_bars", false)
@@ -403,14 +392,6 @@ object Prefs {
     var forceLandscapeWallpaper: Boolean
         get() = sp.getBoolean("force_landscape_wallpaper", false)
         set(value) { sp.edit().putBoolean("force_landscape_wallpaper", value).commit() }
-
-    var aiLyricMatchEnabled: Boolean
-        get() = sp.getBoolean("ai_lyric_match_enabled", false)
-        set(value) = sp.edit().putBoolean("ai_lyric_match_enabled", value).apply()
-
-    var aiLyricPackages: String
-        get() = sp.getString("ai_lyric_packages", "[]") ?: "[]"
-        set(value) = sp.edit().putString("ai_lyric_packages", value).apply()
 
     var overlayOnlyApps: Boolean
         get() = sp.getBoolean("overlay_only_apps", false)

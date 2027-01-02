@@ -17,7 +17,7 @@ Folia-Lite/
   .github/workflows/android.yml CI
 ```
 
-前端组件只读引用同级的**上游** [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) `main`（`../folia-major`，或 `FOLIA_MAJOR_PATH` 指定的上游工作树）。不要再 fork 或维护基座分支，也不要修改基座源码：Lite 与上游不同的行为全部留在本仓库，构建时由 `web/vite.config.ts` 用 `resolveId` 把需要的模块路径替换到 `web/src/lite/`（例如群唱气泡修复的 `web/src/lite/upstream/cappella/`），其余少量差异才用构建期补丁。
+前端组件只读引用同级的**上游** [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) `main`（`../folia-major`，或 `FOLIA_MAJOR_PATH` 指定的上游工作树）。不要再 fork 或维护基座分支，也不要修改基座源码：Lite 与上游不同的行为全部留在本仓库，构建时由 `web/vite.config.ts` 用 `resolveId` 把需要的模块路径替换到 `web/src/lite/`，其余少量差异才用构建期补丁。群唱气泡修复已合入上游，旧覆盖层已移除，歌词样式统一跟随上游。
 
 ## 2. 环境与依赖
 
@@ -158,15 +158,15 @@ storageGet / storageSet / storageRemove / storageKeys / storageClear
 
 只存在内存里的临时 UI 状态不要写入 `Prefs`。
 
-### 4.4 AI 云缓存
+### 4.4 本地智能配色、关键词着色与主题缓存
 
-AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责，只调用公开的 `api.folia-ce.cn` 接口：
-
-- 查询、上传、延迟检测都在原生线程执行
-- 网络失败、超时、形状不合法一律视为“云端没有”，不能阻塞本地 AI 生成
-- 前端通过 `aiCloudLookupNative` / `aiCloudUploadNative` / `aiCloudPingNative` 使用
-- 面板里的云缓存开关关闭后完全不访问网络
-- 拉回的云端主题必须经过 `sanitizeDualTheme`，不能直接信任
+- **不提供生成式 AI、AI 歌词匹配或云端主题缓存**。不要恢复 `AiClient`、`AiCloudCache`、AI 标题清洗或任何 API Key / Base URL 设置；本地模型推理不访问网络。
+- `web/src/app/useLiteTheme.ts` 调用上游 `services/localTheme`：`generateFusionSongTheme` 生成主题，`asMelaninTheme` 标记 `provider: "Melanin"` 与 `extensions.melanin`。手动再次生成会换种子；模型不可用时保留旧主题，不把降级的内置主题覆盖进缓存。
+- 上游模型是自包含的 Melanin-Fusion-5 / Malvi-Nano-6 JS+WASM 包，不是 `.onnx` 文件。Lite 的 `folia-lite-local-theme-models` Vite 插件把上游 `public/folia-models` 原样复制到 `webui/folia-models`。运行时由 `themeModel.worker.ts` 按稳定 URL 动态加载；不要改文件名或交给资源哈希。Android 稳定版由 `LiteAssetHandler` 给 `.mjs` 返回 JavaScript MIME，Gecko 的 `LocalAssetServer` 已支持 `.mjs` / `.bin`。
+- 主题 JSON 兼容旧格式：每侧 `wordColors` 可含 `{ word, color, manual? }`，`provider` 可为 `"Melanin"`；顶层可选 `extensions.melanin` 保存 `generated/seed/primary/titleOnly/level/palettes`。读取旧的无 `extensions`、无 `wordColors` 缓存仍回退到原主题，生成新主题才写入新字段。
+- 显示层在每个 WebView 自己的 `useLiteTheme` 中调用上游 `applyAiThemeDecorationPreference`；中间「色彩浓度」用本地 `useLocalMelaninReplay` 重放并核验参考色板。该装饰元数据是 WeakMap，不能序列化进主题、缓存或原生广播；每个页面必须重新附加。
+- `LocalThemeStore.kt` 按歌曲键保存本机主题（新前缀 `local_theme_`，旧 `ai_theme_` 只读兼容）；主界面、悬浮窗和锁屏共用这一份。生成成功后同时覆盖原生缓存和 IndexedDB，恢复主题时先原生、再 IndexedDB。
+- 原生状态栏歌词只读已保存的 `wordColors` 做关键词降级；整曲运行时颜色仅存在于各 WebView 的 JS 中。
 
 ### 4.5 悬浮窗 / 锁屏 / 妙控窗
 
@@ -255,9 +255,9 @@ AI 主题云缓存由 `app/src/main/java/com/folialite/AiCloudCache.kt` 负责�
   `FoliaWallpaperService.refreshOrientation`。别忘 `useLiteModel.sameState` 也要比对这个字段。
 - `useLiteModel.sameState` 是手写字段比较：新加了 `StateData` 字段（壁纸的 enabled/active/running/touch/
   height、forceLandscapeWallpaper）一定要记得加进去，否则轮询回来的新值会被当成「没变」而被丢掉。
-- **AI 主题的无缝注入（不要 reload 其它界面）**：`useLiteTheme.persist()` 里以前在
+- **主题的无缝注入（不要 reload 其它界面）**：`useLiteTheme.persist()` 里以前在
   `pushThemeNative(serialized)` 之后还调了 `reloadOverlay()`，NativeBridge 会 `OverlayService.reload()` /
-  `FoliaWallpaperService.reload()` → `webView.reload()`，把悬浮窗/壁纸整页销毁重载 → 每次 AI 主题生效闪一下。
+  `FoliaWallpaperService.reload()` → `webView.reload()`，把悬浮窗/壁纸整页销毁重载 → 每次主题生效闪一下。
   现在 persist **不再 reload**：主题走 `ThemePush.push` 广播 → 每个页面的 `__foliaThemePushed`（由
   useLiteTheme 注册，所有 Lite 页面共享 useLiteModel）就地 `setDualTheme` → `model.theme` → LiteOverlayApp 的
   displayTheme/outgoingTheme 交叉过渡，颜色变量、场景等自然更新。WebView 被冻结没收到广播时，
@@ -434,15 +434,12 @@ Folia-Lite-Gecko-<version>-arm64.apk
 `.github/workflows/android.yml`：
 
 - 构建前必须执行 `npx vite build`
-- 使用签名 secrets 时生成签名的稳定版 release APK
+- 分支/手动构建的版本取 `app/build.gradle.kts` 的默认版本；tag 构建使用标签中的版本
+- 使用签名 secrets 时同时生成标准版和 Gecko 版的签名 arm64-v8a release APK、各自 `.sha256` 与 `SHA256SUMS.txt`
 - 没有签名 secrets 时只生成 debug APK，不发布
-- tag 构建由 `softprops/action-gh-release` 发布
-
-如果新增 Gecko 版 CI，必须明确：
-
-- 两个 APK 同版本、同 tag
-- 资产名不能冲突
-- 发布前先分别构建 Web 或复用同一份 `assets/webui`
+- 两个 APK 同版本、同 tag，资产名为 `Folia-Lite-<版本>.apk` 与 `Folia-Lite-Gecko-<版本>-arm64.apk`，更新检测器按名称中的 `gecko` 区分
+- 发布前只构建一次 Web，两个变体共用同一份 `assets/webui`
+- tag 构建由 `softprops/action-gh-release` 创建 Draft Release，正文取 `.github/release-notes/v<版本>.md`（按界面语言的六段更新日志），检查后再手动发布
 
 ## 10. 代码风格
 

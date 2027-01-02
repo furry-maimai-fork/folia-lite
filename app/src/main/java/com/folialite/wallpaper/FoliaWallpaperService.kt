@@ -94,7 +94,7 @@ class FoliaWallpaperService : WallpaperService() {
 
         private val assetLoader by lazy {
             WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this@FoliaWallpaperService))
+                .addPathHandler("/assets/", com.folialite.LiteAssetHandler(this@FoliaWallpaperService))
                 .addPathHandler(
                     "/user/",
                     WebViewAssetLoader.InternalStoragePathHandler(this@FoliaWallpaperService, CappellaStore.root(this@FoliaWallpaperService)),

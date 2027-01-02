@@ -28,6 +28,9 @@ object ModMarketClient {
     private const val CATALOG_FORMAT = "folium-market-catalog"
     /** v3 才有完整的社区/先行测试渠道、预览和 README；v1 是旧站点的残缺目录。 */
     private const val MIN_FRESH_CATALOG_VERSION = 3
+    private const val DELISTED_ERROR = "market-mod-delisted"
+    private val MOD_ID_PATTERN = Regex("^[a-z0-9][a-z0-9-]*$")
+    private val CONTROL_CHARS = Regex("[\\u0000-\\u001f\\u007f]+")
 
     private const val PROBE_TIMEOUT_MS = 6500
     private const val RELAY_TIMEOUT_MS = 10_000
@@ -210,10 +213,92 @@ object ModMarketClient {
      * 把 preview 的相对路径改成当前胜出源的绝对地址，两个市场界面（Lite 自绘页和原版
      * ModsWindow）都能直接加载；缓存仍保存原始相对目录，换源后不会残留上一条线路的地址。
      */
+    /**
+     * 目录的下架名单和上游桌面版 normalizeCatalog 保持同一语义：
+     * 只认合法 id，原因去掉控制字符并截到 500 字，重复 id 只留第一条，缺少/非数组视为空名单；
+     * 下架项优先于同 id 的普通模组或 Awesome 条目，后两者不再下发给市场列表。
+     * 缓存仍保存服务端原始正文，所以下架后重新上架时下一次刷新就能恢复。
+     */
+    private fun applyDelistedPolicy(root: JSONObject) {
+        val normalized = org.json.JSONArray()
+        val delistedIds = LinkedHashSet<String>()
+        val rawDelisted = root.optJSONArray("delisted")
+        if (rawDelisted != null) {
+            for (index in 0 until rawDelisted.length()) {
+                val item = rawDelisted.optJSONObject(index) ?: continue
+                val id = (item.opt("id") as? String)?.takeIf { MOD_ID_PATTERN.matches(it) } ?: continue
+                if (!delistedIds.add(id)) continue
+                val rawReason = item.opt("reason") as? String
+                val reason = rawReason
+                    ?.replace(CONTROL_CHARS, " ")
+                    ?.trim()
+                    ?.take(500)
+                    ?.takeIf { it.isNotEmpty() }
+                normalized.put(JSONObject().apply {
+                    put("id", id)
+                    put("reason", reason ?: JSONObject.NULL)
+                })
+            }
+        }
+        root.put("delisted", normalized)
+        if (delistedIds.isEmpty()) return
+        for (key in listOf("mods", "awesome")) {
+            val entries = root.optJSONArray(key) ?: continue
+            val kept = org.json.JSONArray()
+            for (index in 0 until entries.length()) {
+                val entry = entries.optJSONObject(index) ?: continue
+                if (entry.optString("id") !in delistedIds) kept.put(entry)
+            }
+            root.put(key, kept)
+        }
+    }
+
+    private fun isDelistedIn(raw: String?, modId: String): Boolean {
+        if (raw.isNullOrBlank() || !MOD_ID_PATTERN.matches(modId)) return false
+        return runCatching {
+            val entries = JSONObject(raw).optJSONArray("delisted") ?: return@runCatching false
+            (0 until entries.length()).any { index ->
+                val item = entries.optJSONObject(index) ?: return@any false
+                (item.opt("id") as? String) == modId
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun isListedIn(raw: String?, modId: String): Boolean {
+        if (raw.isNullOrBlank() || !MOD_ID_PATTERN.matches(modId) || isDelistedIn(raw, modId)) return false
+        return runCatching {
+            val root = JSONObject(raw)
+            val mods = root.optJSONArray("mods")
+            if (mods != null && (0 until mods.length()).any { mods.optJSONObject(it)?.optString("id") == modId }) {
+                return@runCatching true
+            }
+            val awesome = root.optJSONArray("awesome")
+            awesome != null && (0 until awesome.length()).any { index ->
+                val entry = awesome.optJSONObject(index) ?: return@any false
+                entry.optString("id") == modId && entry.optJSONObject("download") != null
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun readCachedRaw(context: Context): String {
+        val cache = File(context.filesDir, "mod-market/catalog.json")
+        return runCatching { if (cache.exists()) cache.readText() else "" }.getOrDefault("")
+    }
+
+    private fun writeCachedRaw(context: Context, raw: String) {
+        if (raw.isBlank()) return
+        runCatching {
+            val cache = File(context.filesDir, "mod-market/catalog.json")
+            cache.parentFile?.mkdirs()
+            cache.writeText(raw)
+        }
+    }
+
     private fun catalogForWeb(raw: String, source: MarketSource): String {
         if (raw.isBlank()) return raw
         return runCatching {
             val root = JSONObject(raw)
+            applyDelistedPolicy(root)
             val mods = root.optJSONArray("mods") ?: return raw
             val base = source.base.trimEnd('/')
             for (index in 0 until mods.length()) {
@@ -375,6 +460,7 @@ object ModMarketClient {
         val safeUrl = source.url(path)
         val temp = File(context.cacheDir, "market-" + System.nanoTime() + ".zip")
         var conn: HttpURLConnection? = null
+        var httpStatus = 0
         try {
             conn = (URL(safeUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -384,7 +470,8 @@ object ModMarketClient {
                 setRequestProperty("User-Agent", "Folia-Lite/" + BuildConfig.VERSION_NAME)
                 setRequestProperty("Accept-Encoding", "identity")
             }
-            if (conn.responseCode !in 200..299) error(NativeTexts.downloadFailedHttp(conn.responseCode))
+            httpStatus = conn.responseCode
+            if (httpStatus !in 200..299) error(NativeTexts.downloadFailedHttp(httpStatus))
             val digest = MessageDigest.getInstance("SHA-256")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
             var received = 0L
@@ -415,12 +502,16 @@ object ModMarketClient {
                 return JSONObject().put("ok", false).put("error", NativeTexts.shaFailed()).put("retry", true)
             }
             report(onProgress, "install", received, total, source.origin)
-            val result = ModStore.importZip(context, Uri.fromFile(temp))
+            val result = ModStore.importZip(context, Uri.fromFile(temp), marketOrigin = true)
             temp.delete()
             return result
         } catch (exception: Exception) {
             temp.delete()
-            return JSONObject().put("ok", false).put("error", exception.message ?: NativeTexts.downloadFailed()).put("retry", true)
+            return JSONObject()
+                .put("ok", false)
+                .put("error", exception.message ?: NativeTexts.downloadFailed())
+                .put("retry", true)
+                .apply { if (httpStatus > 0) put("httpStatus", httpStatus) }
         } finally {
             conn?.disconnect()
         }
@@ -456,8 +547,49 @@ object ModMarketClient {
         return JSONObject().put("ok", false).put("error", lastError)
     }
 
-    fun install(context: Context, url: String, sha256: String, onProgress: ((JSONObject) -> Unit)? = null): String =
-        try { installAt(context, url, sha256, onProgress).toString() } catch (exception: Exception) {
+    /**
+     * 安装/更新前按 modId 核对目录：本地缓存的目录没列出它，或把它标成下架，就强制重新读取目录。
+     * 新目录确认下架时拒绝安装并返回稳定错误码 `market-mod-delisted`；重新上架后可正常安装。
+     * 已缓存安装包实际返回 404 时也复查一次，避免刚下架的商品仍被旧目录安装。
+     * 不带 modId 的旧调用（旧版 WebView / Gecko 桥）保持原有直接安装行为。
+     */
+    fun install(
+        context: Context,
+        url: String,
+        sha256: String,
+        onProgress: ((JSONObject) -> Unit)? = null,
+        modId: String = "",
+    ): String {
+        return try {
+        var raw = if (modId.isNotBlank()) readCachedRaw(context) else ""
+        if (modId.isNotBlank() && !isListedIn(raw, modId)) {
+            val fresh = fetchBestCatalog()
+            if (fresh != null) {
+                raw = fresh.body
+                writeCachedRaw(context, raw)
+            }
+        }
+        if (modId.isNotBlank() && isDelistedIn(raw, modId)) {
+            report(onProgress, "error", error = DELISTED_ERROR)
+            return JSONObject().put("ok", false).put("error", DELISTED_ERROR).toString()
+        }
+        if (modId.isNotBlank() && !isListedIn(raw, modId)) {
+            report(onProgress, "error", error = "market-mod-not-found")
+            return JSONObject().put("ok", false).put("error", "market-mod-not-found").toString()
+        }
+        val result = installAt(context, url, sha256, onProgress)
+        if (!result.optBoolean("ok") && modId.isNotBlank() && result.optInt("httpStatus", 0) == 404) {
+            val fresh = fetchBestCatalog()
+            val refreshed = fresh?.body
+            if (refreshed != null) writeCachedRaw(context, refreshed)
+            if (isDelistedIn(refreshed, modId)) {
+                report(onProgress, "error", error = DELISTED_ERROR)
+                return JSONObject().put("ok", false).put("error", DELISTED_ERROR).toString()
+            }
+        }
+            result.toString()
+        } catch (exception: Exception) {
             JSONObject().put("ok", false).put("error", exception.message ?: NativeTexts.installFailed()).toString()
         }
+    }
 }

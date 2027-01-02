@@ -212,8 +212,6 @@ const sameState = (a: StateData, b: StateData): boolean => {
         && a.statusBarLyricsMode === b.statusBarLyricsMode
         && a.statusBarLyricsLocked === b.statusBarLyricsLocked
         && a.liveUpdateLyricsEnabled === b.liveUpdateLyricsEnabled
-        && a.aiLyricMatchEnabled === b.aiLyricMatchEnabled
-        && a.aiLyricPackages === b.aiLyricPackages
         && a.remoteWindowEnabled === b.remoteWindowEnabled
         && a.remoteWindowOpacity === b.remoteWindowOpacity
         && a.remoteWindowColor === b.remoteWindowColor
@@ -437,25 +435,22 @@ export function useLiteModel(): LiteModel {
             }
             return;
         }
-        const aiPicking = state.lyricStatus.startsWith('AI ');
-        if (state.lyricStatus === '匹配中…' || aiPicking) {
+        if (state.lyricStatus === '匹配中…') {
             if (!loading) {
                 const nextLoading = beginStatusLoading(
-                    aiPicking ? lt('toast.aiPicking', 'AI 正在挑歌词…') : lt('toast.matching', '正在匹配歌词…'),
+                    lt('toast.matching', '正在匹配歌词…'),
                     // 上游把「加载提示」改成按频道管理，第二参数必填；少传会 destructure undefined 直接崩。
                     { channel: 'best-lyric-match' },
                 );
                 lyricLoadingRef.current = nextLoading;
-                // beginStatusLoading 有 300ms 延迟且可能被别的 toast 顶掉；AI 匹配要马上可见。
+                // beginStatusLoading 有 300ms 延迟，先立即显示一次，避免匹配状态短暂空白。
                 setStatusMessage(nextLoading);
             }
             return;
         }
         if (!loading) return;
         lyricLoadingRef.current = null;
-        if (state.lyricStatus.includes('不是歌曲')) {
-            failStatusLoading(loading, lt('toast.notSong', '这不是歌曲，没法匹配'));
-        } else if (state.lyricStatus.includes('未找到') || state.lyricStatus.includes('失败')) {
+        if (state.lyricStatus.includes('未找到') || state.lyricStatus.includes('失败')) {
             failStatusLoading(loading, lt('toast.noTrack', '没找到合适的歌词'));
         } else {
             completeStatusLoading(loading, lt('toast.matched', '歌词匹配好了'));
@@ -489,7 +484,7 @@ export function useLiteModel(): LiteModel {
      * 远端主题：
      *   · 控制端且「接受主题」：跟随被控端当前主题（state.lanTheme；被控端有控制端覆盖时它已是覆盖后的有效主题）；
      *   · 被控端且控制端推了主题覆盖：用覆盖主题（hostService.themeOverride）显示覆盖层，直到恢复本机主题；
-     *   · 其它情况（KT / 正常模式 / 未接受）一律 null，走本机主题与 AI 逻辑。
+     *   · 其它情况（KT / 正常模式 / 未接受）一律 null，走本机主题逻辑。
      * 只要求至少有一个颜色，避免对方没给全时把界面刷白。
      */
     const lan = state.lan;
@@ -505,7 +500,7 @@ export function useLiteModel(): LiteModel {
         // remoteThemeSourceKey 就是远端主题内容的稳定指纹，避免每次轮询都生成新的 DualTheme。
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [remoteThemeSourceKey]);
-    // 控制端已连上且接受主题、但被控端还没推主题：先等约 6 秒，别急着在本机抢先生成 AI 主题。
+    // 控制端已连上且接受主题、但被控端还没推主题：先等约 6 秒，别急着在本机抢先生成主题。
     const remoteThemePending = lanRole === 'control'
         && Boolean(lan?.connected)
         && lanAccept.theme

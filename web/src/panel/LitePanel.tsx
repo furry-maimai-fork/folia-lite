@@ -11,7 +11,7 @@ import type { LiteModel } from '../app/useLiteModel';
 import LiteSettingsTab from './LiteSettingsTab';
 import LiteLyricsTab from './LiteLyricsTab';
 import LiteAboutTab from './LiteAboutTab';
-import LiteAiTab from './LiteAiTab';
+import LiteThemeTab from './LiteThemeTab';
 import { useAndroidBack } from '../app/androidBack';
 import LiteModsTab from './LiteModsTab';
 import LiteQueueTab from './LiteQueueTab';
@@ -20,9 +20,9 @@ import { lt } from '../i18n/liteT';
 
 // src/panel/LitePanel.tsx
 // 播放页右下那块面板：外壳、歌曲头、页签行、圆形把手全部是原版 panelTab/shell 的组件，
-// 页签是封面 / AI / 设置 / 歌词 / 队列 / 模组 / 关于。「控制」页里的设置全部搬进了「设置」页。
+// 页签是封面 / 主题 / 设置 / 歌词 / 队列 / 模组 / 关于。「控制」页里的设置全部搬进了「设置」页。
 
-export type LitePanelTab = 'cover' | 'ai' | 'settings' | 'lyrics' | 'queue' | 'about' | 'mods';
+export type LitePanelTab = 'cover' | 'theme' | 'settings' | 'lyrics' | 'queue' | 'about' | 'mods';
 
 type Props = {
     model: LiteModel;
@@ -52,7 +52,7 @@ export default function LitePanel({ model, isOpen, onToggle, onOpenSubtitleSetti
 
     const tabs = [
         { id: 'cover' as const, label: t('lite.tab.cover'), icon: Disc },
-        { id: 'ai' as const, label: 'AI', icon: Sparkles },
+        { id: 'theme' as const, label: lt('lite.tab.theme', '主题'), icon: Sparkles },
         { id: 'settings' as const, label: t('lite.tab.settings'), icon: Settings },
         { id: 'lyrics' as const, label: t('lite.tab.lyrics'), icon: FileText },
         { id: 'queue' as const, label: t('lite.tab.queue'), icon: ListMusic },
@@ -115,7 +115,7 @@ export default function LitePanel({ model, isOpen, onToggle, onOpenSubtitleSetti
                 )}
             >
                 <div key={tab} className="lite-tab-enter">
-                    {tab === 'ai' && <LiteAiTab controller={model.themeController} model={model} />}
+                    {tab === 'theme' && <LiteThemeTab controller={model.themeController} theme={model.theme} />}
                     {tab === 'settings' && (
                         <LiteErrorBoundary>
                             <LiteSettingsTab

@@ -18,7 +18,11 @@ const runtime = (mods: ReturnType<typeof listMods>) => mods.map(mod => ({
     error: null,
     enabled: mod.enabled !== false,
     trustStale: false,
-    signature: { status: 'unsigned', keyId: null, keyLabel: null, signedAt: null },
+    // 原生确认“从市场安装且文件未被改写”的副本，按上游的市场来源签名副本处理下架提示；
+    // 手动导入、改写过的本地副本、内置/开发来源永远不会得到这个状态。
+    signature: mod.marketOrigin
+        ? { status: 'verified' as const, keyId: null, keyLabel: null, signedAt: null }
+        : { status: 'unsigned' as const, keyId: null, keyLabel: null, signedAt: null },
     devSource: false,
     experimental: [],
     embedOrigins: [],
@@ -64,10 +68,14 @@ const api = {
     installFromMarket: async (id: string) => {
         const answer = await fetchModMarketCatalogAsync();
         if (!answer.ok) return { ok: false, error: answer.error || 'market-error' };
-        const catalog = JSON.parse(answer.body) as { mods?: Array<{ id: string; download?: { url: string; sha256: string } }> };
+        const catalog = JSON.parse(answer.body) as {
+            mods?: Array<{ id: string; download?: { url: string; sha256: string } }>;
+            delisted?: Array<{ id: string; reason?: string | null }>;
+        };
+        if (catalog.delisted?.some(entry => entry.id === id)) return { ok: false, error: 'market-mod-delisted' };
         const entry = catalog.mods?.find(item => item.id === id);
-        if (!entry?.download) return { ok: false, error: '该模组没有下载地址' };
-        const result = await installMarketMod(entry.download.url, entry.download.sha256);
+        if (!entry?.download) return { ok: false, error: 'market-mod-not-found' };
+        const result = await installMarketMod(entry.download.url, entry.download.sha256, undefined, id);
         return { ...result, mods: payload().mods };
     },
     getModStorageUsage: async () => ({ ok: false }),

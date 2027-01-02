@@ -6,7 +6,7 @@
 //   · { row, action } 点这一行里文字（或 aria-label）等于 action 的按钮
 //   · { trigger }     点 aria-label 等于它的步进行（歌词样式 / 背景类型），展开选择器
 //   · { more: true }  点选择器里的「更多设置」，展开参数块
-//   · { tab }         切到面板顶部的页签（AI / 歌词 / …）
+//   · { tab }         切到面板顶部的页签（主题 / 歌词 / …）
 // `gate` 是「这一项当前不显示时，退而高亮哪个开关」；kind === 'modal' 的项点下去就是把入口本身打开。
 
 export type SettingStep = {
@@ -40,7 +40,6 @@ const FONT: SettingStep[] = [{ row: '性能与歌词' }, { row: '歌词字体', 
 const SPECTRUM: SettingStep[] = [{ row: '性能与歌词' }, { row: '频谱', action: '频谱设置' }];
 const SUBTITLE: SettingStep[] = [{ row: '字幕设置' }];
 const STYLE_PARAMS: SettingStep[] = [{ trigger: '歌词样式' }, { more: true }];
-const AI_TAB: SettingStep[] = [{ tab: 'AI' }];
 const LYRICS_TAB: SettingStep[] = [{ tab: '歌词' }];
 
 export const LITE_SETTINGS: StaticSettingEntry[] = [
@@ -186,11 +185,7 @@ export const LITE_SETTINGS: StaticSettingEntry[] = [
     // ── 歌词样式参数（展开「更多设置」后） ────────────────────────
     { id: 'segmentation', labelKey: 'auto.39c3d975f3', label: '拆词', path: STYLE_PARAMS, inRow: '歌词分词', action: '歌词分词', kind: 'button' },
 
-    // ── AI / 歌词页签 ─────────────────────────────────────────────
-    { id: 'ai-key', labelKey: 'auto.4b09e00091', label: 'AI 密钥', path: AI_TAB, kind: 'row' },
-    { id: 'ai-auto-switch', labelKey: 'auto.f073390a24', label: '自动切换主题', path: AI_TAB, kind: 'toggle' },
-    { id: 'ai-auto-generate', labelKey: 'auto.288a487ad2', label: '自动生成主题', path: AI_TAB, kind: 'toggle' },
-    { id: 'ai-generation-source', labelKey: 'auto.12ad86925c', label: '生成来源', path: AI_TAB, kind: 'choice' },
+    // ── 歌词页签 ─────────────────────────────────────────────────
     { id: 'lyrics-source', labelKey: 'localMusic.lyrics', label: '歌词', path: LYRICS_TAB, kind: 'row' },
     { id: 'lyrics-restore-auto', labelKey: 'auto.c28214a1b6', label: '恢复自动匹配', path: LYRICS_TAB, inRow: '歌词', kind: 'button' },
     { id: 'lyrics-offset', labelKey: 'localMusic.lyricTimelineOffset', label: '时间轴偏移', path: LYRICS_TAB, kind: 'stepper' },

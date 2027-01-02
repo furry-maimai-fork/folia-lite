@@ -5,7 +5,13 @@ import {
     FALLBACK_AI_DUAL_THEME,
     sanitizeDualTheme,
 } from '@/services/themeSanitizer';
-import { parseAiThemeJsonInput, THEME_GENERATION_PROMPT_PREFIX, buildThemeSourcePrompt } from '@/utils/aiThemePrompts';
+import { applyAiThemeDecorationPreference } from '@/utils/aiThemeDecorations';
+import { coreSwatches, savedSwatches, showMelaninPalette } from '@/utils/melaninChroma';
+import { generateLocalTheme } from '@/services/localTheme/modelClient';
+import { asMelaninTheme, canVaryMelaninTheme } from '@/services/localTheme/melaninTheme';
+import { createCoverReader, generateFusionSongTheme } from '@/services/localTheme/songTheme';
+import { isPureMusicLyricText } from '@/utils/lyrics/pureMusic';
+import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
 import {
     getCachedThemeStateForSong,
     getLastDualTheme,
@@ -16,13 +22,10 @@ import {
     readStoredAnimationIntensity,
     readStoredThemeAutoGenerateEnabled,
     readStoredThemeAutoSwitchEnabled,
-    readStoredThemeGenerationSource,
     saveStoredAnimationIntensity,
     saveStoredLastAppliedThemePointer,
     saveStoredThemeAutoGenerateEnabled,
     saveStoredThemeAutoSwitchEnabled,
-    saveStoredThemeGenerationSource,
-    type ThemeGenerationSource,
 } from '@/services/themePreferences';
 import { useThemeQuickEditorStore } from '@/stores/useThemeQuickEditorStore';
 import { setStatusMessage } from '@/stores/useStatusMessageStore';
@@ -32,52 +35,15 @@ import { getPlaybackSongKey } from '@/utils/appPlaybackGuards';
 import type { ThemeAnimationIntensity } from '@/services/themePreferences';
 import type { DualTheme, SongResult, Theme, ThemeMode } from '@/types';
 import {
-    aiCloudLookupNative,
-    aiCloudUploadNative,
-    aiSettings,
-    generateAiThemeNative,
-    cachedAiTheme,
+    cachedTheme,
     pushThemeNative,
     readNativeThemeCache,
-    saveAiThemeNative,
+    saveThemeNative,
     writeNativeThemeCache,
 } from '../bridge';
 
 const ACTIVE_THEME_KEY = 'folia_lite_active_theme_v1';
 const CUSTOM_DUAL_THEME_KEY = 'custom_dual_theme';
-
-/*
- * 云端那份主题的键只认「歌名 + 歌手」—— 原版客户端就是这么算的（主题跟着歌走，
- * 翻唱/现场版歌词不同、配色还是那套）。Lite 的 SongResult 见过 name/title 两种
- * 形状，这里都把住，取不到就返回空串，调用方据此放弃查云。
- */
-const cloudSongTitle = (song: unknown): string => {
-    const value = song as { title?: unknown; name?: unknown } | null;
-    return String(value?.title ?? value?.name ?? '').trim();
-};
-
-const cloudSongArtist = (song: unknown): string => {
-    const artists = (song as { artists?: unknown } | null)?.artists;
-    if (!Array.isArray(artists)) return '';
-    return artists
-        .map(artist => (typeof artist === 'string'
-            ? artist
-            : String((artist as { name?: unknown } | null)?.name ?? '')))
-        .map(name => name.trim())
-        .filter(Boolean)
-        .join('、');
-};
-
-/** 云缓存开关（面板 AI 页那个「云缓存」）：默认开，关掉就完全不碰网络。 */
-export const CLOUD_CACHE_TOGGLE_KEY = 'lite_cloud_cache_enabled';
-
-export const isCloudCacheEnabled = (): boolean => {
-    try {
-        return window.localStorage.getItem(CLOUD_CACHE_TOGGLE_KEY) !== '0';
-    } catch {
-        return true;
-    }
-};
 
 type ActiveTheme = { dual: DualTheme; mode: ThemeMode; songKey?: string | null };
 
@@ -112,10 +78,67 @@ const readCustomTheme = (): DualTheme | null => {
     }
 };
 
-/** AI 主题的关键词高亮来自 wordColors；旧缓存可能只有配色，没有它就不算可用缓存。 */
-const hasKeywordColors = (theme: DualTheme | null | undefined) => Boolean(
-    theme?.dark?.wordColors?.length || theme?.light?.wordColors?.length,
-);
+/**
+ * Melanin 主题只在 JSON 里保存几个参考色板。用户拖动「色彩浓度」到中间值时，
+ * 用同一个本地模型重放并核验原始色板，不把歌词位置或中间结果写回主题。
+ * 上游同名 hook 读的是上游 playback store，Lite 的数据不经过它，因此这里显式传入歌词。
+ */
+function useLocalMelaninReplay(
+    pair: DualTheme,
+    chroma: number,
+    enabled: boolean,
+    lyrics: string,
+    title: string,
+): DualTheme {
+    const model = pair.extensions?.melanin;
+    const left = model?.palettes?.light;
+    const right = model?.palettes?.dark;
+    const { seed, primary, titleOnly } = model ?? {};
+    const active = Boolean(
+        enabled && left && right && seed !== undefined && chroma !== model?.level && !savedSwatches(left, chroma),
+    );
+    const signature = active ? JSON.stringify([...(left?.raw ?? []), ...(right?.raw ?? [])]) : '';
+    const songText = titleOnly ? title : lyrics;
+    const request = useMemo(() => (
+        active && signature && songText.trim()
+            ? {
+                song: { lyrics, title, instrumental: !!titleOnly },
+                seed,
+                primary,
+                chroma,
+                verify: JSON.parse(signature) as string[],
+            }
+            : null
+    ), [active, signature, songText, lyrics, title, seed, primary, chroma, titleOnly]);
+    const key = active ? JSON.stringify([signature, seed, primary, titleOnly, chroma]) : '';
+    const [answer, setAnswer] = useState<{ key: string; light: string[]; dark: string[] }>();
+
+    useEffect(() => {
+        if (!request) {
+            if (!key) setAnswer(undefined);
+            return undefined;
+        }
+        let disposed = false;
+        void generateLocalTheme(request).then(result => {
+            if (!disposed && !result.mismatch) {
+                setAnswer({ key, light: coreSwatches(result.theme.light), dark: coreSwatches(result.theme.dark) });
+            }
+        }, () => {
+            // 模型暂不可用时保留已保存的主题，不清空调色板。
+        });
+        return () => { disposed = true; };
+    }, [key, request]);
+
+    return useMemo(() => (
+        answer && answer.key === key && model
+            ? {
+                ...pair,
+                light: showMelaninPalette(pair.light, model, 'light', chroma, answer.light),
+                dark: showMelaninPalette(pair.dark, model, 'dark', chroma, answer.dark),
+            }
+            : pair
+    ), [answer, key, pair, chroma, model]);
+}
 
 export type LiteThemeController = ReturnType<typeof useLiteTheme>;
 
@@ -135,7 +158,7 @@ export function useLiteTheme(
      */
     remoteTheme: DualTheme | null = null,
     /**
-     * 控制端已连接但还没收到主题：先等一会儿，别在本机抢先生成 AI 主题。
+     * 控制端已连接但还没收到主题：先等一会儿，别在本机抢先生成主题。
      * 过了等待时间仍没收到，再按原来的逻辑本机生成。
      */
     remoteThemePending = false,
@@ -147,14 +170,13 @@ export function useLiteTheme(
     const [cachedName, setCachedName] = useState(initial?.dual?.dark.name ?? '');
     const [autoSwitchEnabled, setAutoSwitchEnabled] = useState(readStoredThemeAutoSwitchEnabled);
     const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(readStoredThemeAutoGenerateEnabled);
-    const [generationSource, setGenerationSource] = useState<ThemeGenerationSource>(readStoredThemeGenerationSource);
     // 动画强度存在 themePreferences 的独立键里（不在 dualTheme 持久化内容中）；这里拿一份响应式副本。
     const [animationIntensity, setAnimationIntensity] = useState<ThemeAnimationIntensity>(readStoredAnimationIntensity);
     const [songHasCache, setSongHasCache] = useState(false);
     const [cacheCheckedKey, setCacheCheckedKey] = useState<string | null>(null);
     const [generating, setGenerating] = useState(false);
     const nativeThemeRef = useRef(readNativeThemeCache());
-    const [aiError, setAiError] = useState('');
+    const [themeError, setThemeError] = useState('');
     const requestRef = useRef(0);
     const autoGeneratedRef = useRef(new Set<string>());
 
@@ -162,6 +184,11 @@ export function useLiteTheme(
     const lyricsFontStyle = useTypographySettingsStore(state => state.lyricsFontStyle);
     const lyricsCustomFont = useTypographySettingsStore(state => state.lyricsCustomFont);
     const lyricsFontFallbackFamilies = useTypographySettingsStore(state => state.lyricsFontFallbackFamilies);
+    const melaninChromaPercent = useThemeSettingsStore(state => state.melaninChromaPercent);
+    const melaninHighlightPercent = useThemeSettingsStore(state => state.melaninHighlightPercent);
+    const themeWordColorsEnabled = useThemeSettingsStore(state => state.aiThemeWordColorsEnabled);
+    const themeLyricsIconsEnabled = useThemeSettingsStore(state => state.aiThemeLyricsIconsEnabled);
+    const coverReader = useMemo(() => createCoverReader(coverUrl), [coverUrl]);
 
     const persist = useCallback((theme: DualTheme, nextMode: ThemeMode, key?: string | null) => {
         const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(theme));
@@ -190,7 +217,7 @@ export function useLiteTheme(
         // 不在这里 reloadOverlay()：主题已经通过上面 pushThemeNative 的 ThemePush 广播 + 原生
         // activeThemeJson 缓存动态送进悬浮窗 / 锁屏 / 妙控窗 / 壁纸的 __foliaThemePushed（或在它们的
         // 900ms applyNative 兜底轮询里读到），各页就地 setDualTheme 做颜色过渡。以前这里调
-        // reload 会把悬浮窗/壁纸 WebView 整个销毁重建，每次 AI 主题生效都闪一下。
+        // reload 会把悬浮窗/壁纸 WebView 整个销毁重建，每次主题生效都闪一下。
     }, []);
 
     // 原生广播：无论哪个页面生成了主题，另外两个页面都立即应用同一份。
@@ -209,7 +236,7 @@ export function useLiteTheme(
                 setDualTheme(normalized);
                 setAnimationIntensity(normalized.dark.animationIntensity);
                 setMode(parsed.mode === 'custom' ? 'custom' : 'ai');
-                setCachedName(normalized.dark.name || 'AI 主题');
+                setCachedName(normalized.dark.name || '主题');
                 setSongHasCache(true);
                 const serialized = JSON.stringify({
                     dual: normalized,
@@ -229,8 +256,8 @@ export function useLiteTheme(
         };
     }, [songKey]);
 
-    // Gecko 没有 addJavascriptInterface 的广播注入；原生后台预取写进
-    // Prefs.activeThemeJson 后，这里轮询一次把它应用到当前页面。
+    // Gecko 没有 addJavascriptInterface 的广播注入；其它页面生成主题后写进
+    // Prefs.activeThemeJson，这里轮询一次把它应用到当前页面。
     // 同时兜底稳定版 WebView 被冻结导致 __foliaThemePushed 没执行的情况。
     useEffect(() => {
         const applyNative = () => {
@@ -245,11 +272,10 @@ export function useLiteTheme(
                 const dual = parsed.dual ?? (parsed as DualTheme);
                 if (!dual?.light || !dual?.dark) return;
                 const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(dual));
-                if (!hasKeywordColors(normalized)) return;
                 setDualTheme(normalized);
                 setAnimationIntensity(normalized.dark.animationIntensity);
                 setMode(parsed.mode === 'custom' ? 'custom' : 'ai');
-                setCachedName(normalized.dark.name || 'AI 主题');
+                setCachedName(normalized.dark.name || '主题');
                 setSongHasCache(true);
             } catch {
                 // 原生缓存损坏就忽略，等下一次推送。
@@ -282,45 +308,8 @@ export function useLiteTheme(
         if (songKey) autoGeneratedRef.current.delete(String(songKey));
     }, [songKey]);
 
-    /*
-     * 本地缓存没有时先问云（api.folia-ce.cn 的公开接口，服务端一行没改）。
-     *
-     * 两条命中路径都由原生判完再回来：精确键命中（歌名+歌手），以及按歌名搜到的候选里
-     * 「它标的高亮词在这段歌词里 100% 全在」的那一条 —— 同一首歌多个候选同时匹配时，
-     * 原生一次把全部候选带回来，这里取第一条、其余留着（`entries`）。
-     *
-     * 命中就往本地落一份：切回来不用再问；没命中/连不上都当成「没有」，照常生成。
-     */
-    const applyCloudTheme = useCallback(async (token: number): Promise<boolean> => {
-        if (!isCloudCacheEnabled()) return false;
-        const key = songKey ? String(songKey) : '';
-        const title = cloudSongTitle(song);
-        if (!key || !title) return false;
-        const result = await aiCloudLookupNative(title, cloudSongArtist(song), lyricsText);
-        if (token !== requestRef.current) return false;
-        if (result.status !== 'hit') return false;
-        try {
-            const theme = applyStoredAnimationIntensityToDualTheme(
-                sanitizeDualTheme(JSON.parse(result.payload) as DualTheme),
-            );
-            // 高亮颜色没到之前不能换主题；否则画面会先出现一份无高亮的颜色，
-            // 再被真正的 AI 高亮替换，看起来就是闪两次。
-            if (!hasKeywordColors(theme)) return false;
-            persist(theme, 'ai', key);
-            saveAiThemeNative(key, JSON.stringify(theme));
-            setSongHasCache(true);
-            setCacheCheckedKey(key);
-            setStatusMessage({
-                type: 'success',
-                text: ltp('toast.cloudTheme', '已用上云端主题：{{name}}', { name: theme.dark.name || theme.light.name || lt('auto.cf2ef064bd', 'AI 主题') }),
-            });
-            return true;
-        } catch {
-            return false;
-        }
-    }, [lyricsText, persist, song, songKey]);
-
-    // 当前歌曲缓存：有 wordColors 的 AI 主题才算可用；旧的无高亮缓存视为没有。
+    // 当前歌曲缓存：原生与 IndexedDB 都可用。旧版保存的主题仍然兼容；是否由本地模型
+    // 补充整曲词色由显示层的装饰逻辑决定，不再要求缓存里必须有 wordColors。
     useEffect(() => {
         if (!songKey) {
             setSongHasCache(false);
@@ -330,25 +319,23 @@ export function useLiteTheme(
         const token = ++requestRef.current;
         const key = String(songKey);
         const apply = (theme: DualTheme) => {
-            const valid = hasKeywordColors(theme);
-            setSongHasCache(valid);
+            setSongHasCache(true);
             setCacheCheckedKey(key);
-            if (valid && autoSwitchEnabled) {
+            if (autoSwitchEnabled) {
                 persist(theme, 'ai', key);
             }
-            return valid;
         };
-        const cachedNative = cachedAiTheme(key);
+        const cachedNative = cachedTheme(key);
         if (cachedNative) {
             try {
-                const cachedTheme = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(JSON.parse(cachedNative) as DualTheme));
-                apply(cachedTheme);
+                const cachedThemeValue = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(JSON.parse(cachedNative) as DualTheme));
+                apply(cachedThemeValue);
                 return undefined;
             } catch {
                 // 原生缓存坏了就继续走 IndexedDB。
             }
         }
-        void getCachedThemeStateForSong(song).then(async cached => {
+        void getCachedThemeStateForSong(song).then(cached => {
             if (token !== requestRef.current) return;
             if (cached.kind === 'dual') {
                 apply(cached.theme);
@@ -358,13 +345,8 @@ export function useLiteTheme(
                 apply({ light: cached.theme, dark: cached.theme });
                 return;
             }
-            /* 本地两份都没有 → 先问云；云端也没有才轮到生成。 */
-            const fromCloud = await applyCloudTheme(token);
-            if (token !== requestRef.current) return;
-            if (!fromCloud) {
-                setSongHasCache(false);
-                setCacheCheckedKey(key);
-            }
+            setSongHasCache(false);
+            setCacheCheckedKey(key);
         }).catch(() => {
             setSongHasCache(false);
             setCacheCheckedKey(key);
@@ -372,86 +354,80 @@ export function useLiteTheme(
         return () => {
             requestRef.current++;
         };
-    }, [applyCloudTheme, autoSwitchEnabled, persist, song, songKey]);
+    }, [autoSwitchEnabled, persist, song, songKey]);
 
-    const generateTheme = useCallback(async (text?: string) => {
-        const source = (text ?? lyricsText).trim().slice(0, 6000);
-        if (!source) {
-            setAiError(lt('toast.noLyricsTheme', '现在没有歌词，没法生成主题'));
+    /**
+     * 用本机 Melanin-Fusion-5 生成歌曲主题，不联网、不需要 API Key。
+     * 手动再次生成时，如果这首歌已有模型生成的主题，就换一个随机种子「换一版」。
+     * 自动生成失败不会覆盖已有缓存；模型不可用或曲目已切换时也不会写回旧结果。
+     */
+    const generateTheme = useCallback(async ({ manual = true }: { manual?: boolean } = {}): Promise<boolean> => {
+        const title = (song?.name ?? '').trim();
+        const sourceText = lyricsText;
+        if (!sourceText.trim() && !title) {
+            setThemeError(lt('toast.noLyricsTheme', '现在没有歌词，没法生成主题'));
             setStatusMessage({ type: 'error', text: lt('toast.noLyricsTheme', '现在没有歌词，没法生成主题') });
             return false;
         }
-        // 先看原生缓存，三端共用，避免重复请求。
-        try {
-            const cached = cachedAiTheme(String(songKey));
-            if (cached) {
-                const theme = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(JSON.parse(cached) as DualTheme));
-                if (hasKeywordColors(theme)) {
-                    persist(theme, 'ai', String(songKey));
-                    setSongHasCache(true);
-                    setStatusMessage({ type: 'success', text: ltp('toast.cachedTheme', '已用上缓存主题：{{name}}', { name: theme.dark.name || lt('auto.cf2ef064bd', 'AI 主题') }) });
-                    return true;
-                }
-                // 旧缓存没有 wordColors，不能当成可用主题；继续走生成。
-            }
-        } catch {
-            // 缓存损坏就重新请求。
-        }
-        /*
-         * 本地两份缓存都没有 → **先问云**：别人生成过就直接拿来用，不再烧一次模型。
-         * 云端也没有（或连不上）才往下走生成。
-         */
-        if (await applyCloudTheme(requestRef.current)) {
-            setAiError('');
-            return true;
-        }
-        /*
-         * 云端也没有：直接去生成。**不要**在这里用 `hasAiKey()` 提前拦——
-         * 那个判断和真实的原生状态可能不同步（界面已经显示「已保存」，这里却以为没填，
-         * 于是永远弹「请先填密钥」）。密钥到底有没有，交给原生 `AiClient.generate` 判断，
-         * 它没填会回一条明确的错误。
-         */
+
+        const token = requestRef.current;
+        const key = songKey ? String(songKey) : null;
         setGenerating(true);
-        setAiError('');
-        setStatusMessage({ type: 'info', text: lt('toast.themeThinking', '正在想主题…') });
+        setThemeError('');
+        setStatusMessage({ type: 'info', text: lt('toast.themeThinking', '正在用本地模型配色…') });
         try {
-            const remainingMs = Math.max(0, durationMs - positionMs);
-            if (durationMs > 0 && remainingMs <= 10_000) {
-                throw new Error('只剩不到 10 秒，已停止生成');
+            let previous: DualTheme | null = null;
+            if (manual && key) {
+                const cachedNative = cachedTheme(key);
+                if (cachedNative) {
+                    try {
+                        previous = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(JSON.parse(cachedNative) as DualTheme));
+                    } catch {
+                        // 损坏的缓存不参与换版判断，生成成功后会被覆盖。
+                    }
+                }
+                if (!previous && song) {
+                    const cached = await getCachedThemeStateForSong(song);
+                    if (cached.kind === 'dual') previous = cached.theme;
+                }
             }
-            // 允许等到歌曲只剩 10 秒；没有时长信息时给一个较长的固定上限。
-            const timeoutMs = durationMs > 0
-                ? Math.max(10_000, remainingMs - 10_000)
-                : 600_000;
-            const prompt = `${THEME_GENERATION_PROMPT_PREFIX}\n\n${buildThemeSourcePrompt(source, false, song?.title)}`;
-            const raw = await generateAiThemeNative(prompt, timeoutMs);
-            const parsed = parseAiThemeJsonInput(raw);
-            if (!parsed.light || !parsed.dark) {
-                throw new Error('AI 返回的不是双主题 JSON');
+
+            const palette = await coverReader();
+            const isPureMusic = Boolean(song?.isPureMusic)
+                || (sourceText.trim() ? isPureMusicLyricText(sourceText) : false);
+            const local = await generateFusionSongTheme(
+                { lyrics: sourceText, title, instrumental: isPureMusic },
+                palette,
+                manual && canVaryMelaninTheme(previous),
+                melaninChromaPercent,
+            );
+            if (local.fallback) {
+                throw new Error('本地智能配色模型不可用，请稍后重试');
             }
-            const applied = sanitizeDualTheme(parsed as DualTheme);
-            persist(applied, 'ai', songKey ? String(songKey) : null);
+            // 等模型期间切了歌：旧结果作废，不能写到新曲目界面或缓存里。
+            if (token !== requestRef.current) return false;
+
+            const generated = asMelaninTheme(local.theme);
+            const applied = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(generated));
+            persist(applied, 'ai', key);
             setSongHasCache(true);
-            if (songKey) saveAiThemeNative(String(songKey), JSON.stringify(applied));
-            /* 本地先落好，再异步推云：推送失败不影响这一首已经生效的主题。 */
-            if (isCloudCacheEnabled()) {
-                aiCloudUploadNative(cloudSongTitle(song), cloudSongArtist(song), JSON.stringify(applied));
-            }
+            if (key) saveThemeNative(key, JSON.stringify(applied));
             setStatusMessage({
                 type: 'success',
-                text: ltp('toast.appliedTheme', '已用上主题：{{name}}', { name: applied.dark.name || applied.light.name || lt('auto.cf2ef064bd', 'AI 主题') }),
+                text: ltp('toast.appliedTheme', '已用上主题：{{name}}', { name: applied.dark.name || applied.light.name || '主题' }),
             });
             return true;
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'AI 请求失败';
-            setAiError(message);
-            setStatusMessage({ type: 'error', text: lt('toast.themeFailed', '主题没生成出来') });
+            if (token === requestRef.current) {
+                const message = error instanceof Error ? error.message : '本地智能配色失败';
+                setThemeError(message);
+                setStatusMessage({ type: 'error', text: lt('toast.themeFailed', '主题没生成出来') });
+            }
             return false;
         } finally {
             setGenerating(false);
         }
-    }, [applyCloudTheme, durationMs, lyricsText, persist, positionMs, song, song?.title, songKey]);
-
+    }, [coverReader, lyricsText, melaninChromaPercent, persist, song, songKey]);
     const [remoteThemeWaitDone, setRemoteThemeWaitDone] = useState(!remoteThemePending);
     useEffect(() => {
         if (!remoteThemePending || remoteTheme) {
@@ -462,7 +438,8 @@ export function useLiteTheme(
         const timer = window.setTimeout(() => setRemoteThemeWaitDone(true), 6000);
         return () => window.clearTimeout(timer);
     }, [remoteThemePending, remoteTheme, songKey]);
-    // 自动生成：当前歌曲没有可用缓存时才请求；主界面和悬浮窗的请求由原生按 prompt 去重。
+    // 自动生成：当前歌曲没有可用缓存时才用本地模型配色。主界面和悬浮窗各自持有 WebView，
+    // 生成完会通过 ThemePush 广播同一份主题；模型在本地 worker 中运行，不发起网络请求。
     // 远端主题由对方给，本机不生成；先等对方推，等不到再自己生成。
     useEffect(() => {
         if (remoteTheme) return;
@@ -471,11 +448,10 @@ export function useLiteTheme(
         if (!cacheCheckedKey || cacheCheckedKey !== String(songKey)) return;
         const key = String(songKey);
         if (autoGeneratedRef.current.has(key)) return;
-        const source = lyricsText.trim();
-        if (!source) return;
+        if (!lyricsText.trim() && !(song?.name ?? '').trim()) return;
         autoGeneratedRef.current.add(key);
-        void generateTheme(source);
-    }, [autoGenerateEnabled, cacheCheckedKey, generateTheme, generating, lyricsText, songHasCache, songKey, remoteTheme, remoteThemePending, remoteThemeWaitDone]);
+        void generateTheme({ manual: false });
+    }, [autoGenerateEnabled, cacheCheckedKey, generateTheme, generating, lyricsText, song?.name, songHasCache, songKey, remoteTheme, remoteThemePending, remoteThemeWaitDone]);
 
     /*
      * 动画强度（calm / normal / chaotic）是 themePreferences 里独立存的一项，被控端样式同步会改它。
@@ -490,6 +466,7 @@ export function useLiteTheme(
         const current = dualTheme;
         if (!current) return;
         const updated: DualTheme = {
+            ...current,
             light: { ...current.light, animationIntensity: next },
             dark: { ...current.dark, animationIntensity: next },
         };
@@ -505,8 +482,57 @@ export function useLiteTheme(
         }
     }, [animationIntensity, dualTheme, mode, songKey]);
 
+    // 本地模型主题的参考色板可随「色彩浓度」在设备上重放；远端覆盖主题不参与重放。
+    const rawPair = dualTheme ?? FALLBACK_AI_DUAL_THEME;
+    const replayPair = useLocalMelaninReplay(
+        rawPair,
+        melaninChromaPercent,
+        !remoteTheme,
+        lyricsText,
+        (song?.name ?? '').trim(),
+    );
+    // 装饰只在显示层做：设置更新即时生效，序列化仍只写原始主题和参考色板。
+    // 上游的 applyAiThemeDecorationPreference 会把歌词绘制元数据挂到 wordColors 数组上
+    // （WeakMap，无法序列化），因此每个 WebView 都必须在自己的 useLiteTheme 中重新挂一次。
+    const decoratedPair = useMemo<DualTheme>(() => {
+        // 上游沿用 'ai' 作为歌曲主题槽位的值（旧缓存和 ThemePark 也使用它），不代表远端 AI。
+        const localPaintSlot = !remoteTheme && mode === 'ai' && dualTheme !== null;
+        return {
+            light: applyAiThemeDecorationPreference(
+                replayPair.light,
+                themeWordColorsEnabled,
+                themeLyricsIconsEnabled,
+                melaninHighlightPercent,
+                melaninChromaPercent,
+                rawPair,
+                'light',
+                localPaintSlot,
+            ),
+            dark: applyAiThemeDecorationPreference(
+                replayPair.dark,
+                themeWordColorsEnabled,
+                themeLyricsIconsEnabled,
+                melaninHighlightPercent,
+                melaninChromaPercent,
+                rawPair,
+                'dark',
+                localPaintSlot,
+            ),
+        };
+    }, [
+        dualTheme,
+        melaninChromaPercent,
+        melaninHighlightPercent,
+        mode,
+        rawPair,
+        remoteTheme,
+        replayPair,
+        themeLyricsIconsEnabled,
+        themeWordColorsEnabled,
+    ]);
+
     const theme = useMemo<Theme>(() => {
-        const base = remoteTheme?.dark ?? dualTheme?.dark ?? DEFAULT_THEME;
+        const base = remoteTheme?.dark ?? decoratedPair.dark ?? DEFAULT_THEME;
         return {
             ...base,
             // 样式同步里的强度优先于主题自带的旧值；主题生成的动画强度与它同源。
@@ -517,9 +543,11 @@ export function useLiteTheme(
                 ? lyricsFontFallbackFamilies
                 : base.fontFamilyStack,
         };
-    }, [dualTheme, remoteTheme, lyricsCustomFont?.family, lyricsFontFallbackFamilies, lyricsFontStyle, animationIntensity]);
+    }, [decoratedPair, remoteTheme, lyricsCustomFont?.family, lyricsFontFallbackFamilies, lyricsFontStyle, animationIntensity]);
 
     const openEditor = useCallback(() => {
+        const isPureMusic = Boolean(song?.isPureMusic)
+            || (lyricsText.trim() ? isPureMusicLyricText(lyricsText) : false);
         useThemeQuickEditorStore.getState().setContext({
             aiTheme: dualTheme,
             customTheme,
@@ -528,17 +556,18 @@ export function useLiteTheme(
             song,
             songKey,
             isDaylight: false,
-            promptSourceText: null,
-            isPureMusic: false,
-            songTitle: song?.title,
+            promptSourceText: lyricsText,
+            isPureMusic,
+            songTitle: song?.name,
         });
         useThemeQuickEditorStore.getState().openEditor('ai');
-    }, [coverUrl, customTheme, dualTheme, mode, song, songKey]);
+    }, [coverUrl, customTheme, dualTheme, lyricsText, mode, song, songKey]);
 
-    const saveAiTheme = useCallback((next: DualTheme, editedSong: SongResult | null, editedKey: string | number | null) => {
+    const saveTheme = useCallback((next: DualTheme, editedSong: SongResult | null, editedKey: string | number | null) => {
         const key = editedKey != null ? String(editedKey) : (editedSong ? String(getPlaybackSongKey(editedSong)) : songKey);
-        persist(next, 'ai', key);
-        if (key) saveAiThemeNative(key, JSON.stringify(next));
+        const normalized = applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(next));
+        persist(normalized, 'ai', key);
+        if (key) saveThemeNative(key, JSON.stringify(normalized));
     }, [persist, songKey]);
 
     const saveCustomTheme = useCallback((next: DualTheme) => {
@@ -562,9 +591,8 @@ export function useLiteTheme(
         saveStoredThemeAutoGenerateEnabled(enabled);
     }, []);
 
-    const changeGenerationSource = useCallback((source: ThemeGenerationSource) => {
-        setGenerationSource(source);
-        saveStoredThemeGenerationSource(source);
+    const changeThemeLyricsIcons = useCallback((enabled: boolean) => {
+        useThemeSettingsStore.getState().handleToggleAiThemeLyricsIcons(enabled);
     }, []);
 
     return {
@@ -581,15 +609,15 @@ export function useLiteTheme(
         cachedName,
         autoSwitchEnabled,
         autoGenerateEnabled,
-        generationSource,
         generating,
-        aiError,
+        themeError,
+        themeLyricsIconsEnabled,
         generateTheme,
         openEditor,
-        saveAiTheme,
+        saveTheme,
         saveCustomTheme,
         changeAutoSwitch,
         changeAutoGenerate,
-        changeGenerationSource,
+        changeThemeLyricsIcons,
     };
 }

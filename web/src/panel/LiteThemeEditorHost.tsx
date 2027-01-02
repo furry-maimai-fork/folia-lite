@@ -1,9 +1,8 @@
-import React, { Suspense, useMemo } from 'react';
+import React, { Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import ThemeQuickEditorHost from '@/components/panelTab/ThemeQuickEditor';
-import { backgroundTuningConfig } from '@/components/visualizer/tuningRegistry';
-import { useVisualizerTunings } from '@/components/visualizer/useVisualizerTunings';
+import { useVisualizerBackgroundConfig } from '@/components/visualizer/useVisualizerBackgroundConfig';
 import { useThemeQuickEditorStore } from '@/stores/useThemeQuickEditorStore';
 import { selectThemeSettingsSnapshot, useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
 import { selectTypographySettingsSnapshot, useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
@@ -15,11 +14,11 @@ import type { ThemeCacheSongKey } from '@/services/themeCache';
 import { useAndroidBack } from '../app/androidBack';
 
 // src/panel/LiteThemeEditorHost.tsx
-// 主题编辑器的宿主：AI 主题开**上游的主题乐园**（完整编辑器：配色 / 信息 / 内容 / AI 四页），
+// 主题编辑器的宿主：歌曲主题开**上游的主题乐园**（Lite 构建时隐藏其中的生成式 AI 页，保留配色 / 信息 / 内容页），
 // 自定义主题仍然用原版的快速编辑器（就是主题乐园配色页的小尺寸版）。
 //
-// 为什么不自己再写一套 AI 编辑器：主题乐园本来就有 AI 页（复制提示词 / 粘回 JSON），
-// 而且亮暗两套、关键词色、名称描述全都在里面；Lite 的 AI 主题缓存也最终落到同一个
+// 为什么不自己再写一套主题编辑器：主题乐园有完整的亮暗两套配色、关键词色、名称描述，
+// 并且包含 Malvi 本地选词；Lite 的本机主题缓存也最终落到同一个
 // `DualTheme` 上，两个入口用同一份编辑器才不会出现「快速编辑改不了某些字段」。
 //
 // 窗口本身是 `fixed inset-0` 的 StudioWindow，必须挂到 body：Lite 的界面缩放是在根节点
@@ -28,11 +27,11 @@ import { useAndroidBack } from '../app/androidBack';
 const ThemePark = React.lazy(() => import('@/components/modal/ThemePark'));
 
 type Props = {
-    onSaveAiTheme: (theme: DualTheme, song: SongResult | null, songKey: ThemeCacheSongKey | null) => void;
+    onSaveTheme: (theme: DualTheme, song: SongResult | null, songKey: ThemeCacheSongKey | null) => void;
     onSaveCustomTheme: (theme: DualTheme) => void;
 };
 
-export default function LiteThemeEditorHost({ onSaveAiTheme, onSaveCustomTheme }: Props) {
+export default function LiteThemeEditorHost({ onSaveTheme, onSaveCustomTheme }: Props) {
     const { isOpen, editorKind, aiTheme, song, songKey, closeEditor } = useThemeQuickEditorStore(useShallow(state => ({
         isOpen: state.isOpen,
         editorKind: state.editorKind,
@@ -45,31 +44,11 @@ export default function LiteThemeEditorHost({ onSaveAiTheme, onSaveCustomTheme }
     const typography = useTypographySettingsStore(useShallow(selectTypographySettingsSnapshot));
     const visualizer = useVisualizerSettingsStore(useShallow(selectVisualizerSettingsSnapshot));
     const assets = useVisualizerAssetStore(useShallow(selectVisualizerAssetSnapshot));
-    const visualizerTunings = useVisualizerTunings();
+    const backgroundConfig = useVisualizerBackgroundConfig();
 
     // Android 返回键：主题乐园和快速编辑器都是盖住整页的窗口，返回要先关它们，
     // 不能落到原生那边直接退页/退后台。
     useAndroidBack(Boolean(isOpen), closeEditor);
-
-    const backgroundConfig = useMemo(() => ({
-        mode: visualizer.visualizerBackgroundMode,
-        common: {
-            useCoverColorBg: themeSettings.useCoverColorBg,
-            opacity: visualizer.backgroundOpacity,
-            disableVignette: visualizer.disableVisualizerVignette,
-            disableGeometricBackground: visualizer.disableVisualizerGeometricBackground,
-        },
-        customImage: assets.monetBackgroundImage,
-        ...backgroundTuningConfig(visualizer),
-        url: {
-            items: visualizer.urlBackgroundList,
-            selectedId: visualizer.urlBackgroundSelectedId,
-        },
-    }), [
-        assets.monetBackgroundImage,
-        themeSettings.useCoverColorBg,
-        visualizer,
-    ]);
 
     const aiEditorOpen = Boolean(isOpen) && editorKind === 'ai';
 
@@ -82,7 +61,6 @@ export default function LiteThemeEditorHost({ onSaveAiTheme, onSaveCustomTheme }
                             initialTheme={aiTheme ?? FALLBACK_AI_DUAL_THEME}
                             isDaylight={themeSettings.isDaylight}
                             visualizerMode={visualizer.visualizerMode}
-                            visualizerTunings={visualizerTunings}
                             staticMode={themeSettings.staticMode}
                             visualizerOpacity={visualizer.visualizerOpacity}
                             backgroundConfig={backgroundConfig}
@@ -101,7 +79,7 @@ export default function LiteThemeEditorHost({ onSaveAiTheme, onSaveCustomTheme }
                                 closeEditor();
                             }}
                             onSaveAiTheme={(theme, editedSong, editedKey) => {
-                                onSaveAiTheme(theme, editedSong, editedKey);
+                                onSaveTheme(theme, editedSong, editedKey);
                                 closeEditor();
                             }}
                             onClose={closeEditor}
@@ -113,7 +91,7 @@ export default function LiteThemeEditorHost({ onSaveAiTheme, onSaveCustomTheme }
             {/* 自定义主题走原版快速编辑器；它自己按 store 状态决定是否渲染。 */}
             {!aiEditorOpen && (
                 <ThemeQuickEditorHost
-                    onSaveAiTheme={onSaveAiTheme}
+                    onSaveAiTheme={onSaveTheme}
                     onSaveCustomTheme={onSaveCustomTheme}
                 />
             )}

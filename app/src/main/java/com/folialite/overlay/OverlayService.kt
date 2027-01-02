@@ -413,7 +413,7 @@ class OverlayService : Service() {
 
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", com.folialite.LiteAssetHandler(this))
             .addPathHandler(
                 "/user/",
                 WebViewAssetLoader.InternalStoragePathHandler(
@@ -486,7 +486,7 @@ class OverlayService : Service() {
         if (LyricRepo.hasLyrics()) {
             hideAt = 0L
             // 必须等页面真正加载完再淡入。以前 !pageLoaded 会被当成“可以显示”，
-            // 结果 AI 主题/背景图还没到位就先亮出一个黑/空窗口。
+            // 别在主题/背景图还没到位时先亮出一个黑/空窗口。
             val firstFrameGraceOver = pageLoaded && pageReadyAt > 0L &&
                 (now - pageReadyAt > 1800L || now - wantShowAt > 3200L)
             if (contentReady || firstFrameGraceOver) setVisible(true)
@@ -509,7 +509,7 @@ class OverlayService : Service() {
         if (show == visible) return
         visible = show
         // 妙控窗锁定且两个窗口都在显示时，把妙控窗并到这个窗口里画（见 RemoteWindowService.syncOverlayMerge）。
-        // AI 主题更新会重载舞台 WebView，新页面的 __foliaRemoteCard 是空的；每次重新显示都强制把
+        // 舞台 WebView 重新加载后，新页面的 __foliaRemoteCard 是空的；每次重新显示都强制把
         // 当前合并状态和几何重新推一遍，否则 lastPushedMerge 还停在 true，妙控窗会一直保持隐藏。
         com.folialite.remote.RemoteWindowService.syncOverlayMerge(this, forcePayload = show)
         // 横屏的状态栏歌词也并进舞台，避免多一个 overlay 窗口把触摸拦掉。
@@ -653,7 +653,7 @@ class OverlayService : Service() {
                     service.contentReady = true
                     service.updateVisibility()
                     // 页面刚拿到歌词并完成首帧时，妙控窗的合并卡片可能还没在页面里注册；
-                    // 等页面真正就绪后再补推一次（尤其是 AI 主题重载之后）。
+                    // 等页面真正就绪后再补推一次（尤其是页面重载之后）。
                     if (service.visible) {
                         com.folialite.remote.RemoteWindowService.syncOverlayMerge(service, forcePayload = true)
                     }

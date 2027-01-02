@@ -278,8 +278,6 @@ export type StateData = {
     forceLandscapeRemote?: boolean;
     /** 强制横屏：壁纸层（只转壁纸里的 WebView，不动系统方向）。 */
     forceLandscapeWallpaper?: boolean;
-    aiLyricMatchEnabled?: boolean;
-    aiLyricPackages?: string;
     remoteWindowEnabled?: boolean;
     remoteWindowOpacity?: number;
     remoteWindowColor?: string;
@@ -424,7 +422,6 @@ type NativeBridge = {
     setPlaybackGestures?: (doubleTapPause: boolean, swipeSwitch: boolean) => void;
     setUiScale?: (scale: number) => void;
     setForceLandscape?: (enabled: boolean, main: boolean, overlay: boolean, lock: boolean, remote: boolean, wallpaper: boolean) => void;
-    setAiLyricMatch?: (enabled: boolean, packagesJson: string) => void;
     setRemoteWindow?: (enabled: boolean) => void;
     setRemoteWindowStyle?: (opacity: number, color: string) => void;
     setRemoteWindowOptions?: (json: string) => void;
@@ -477,8 +474,8 @@ type NativeBridge = {
     getFoliaFeatures?: (trackId: string) => string | null;
     getFoliaBeats?: (title: string, artist: string, album: string, durationMs: number) => string | null;
     chooseRandomVisualizerMode?: (songKey: string, modesJson: string, current: string) => string;
-    cachedAiTheme?: (songKey: string) => string;
-    saveAiTheme?: (songKey: string, json: string) => void;
+    cachedTheme?: (songKey: string) => string;
+    saveTheme?: (songKey: string, json: string) => void;
     pushTheme?: (json: string) => void;
     consumeCallback?: (id: string) => string;
     pickFont?: (callbackId: string) => void;
@@ -511,12 +508,6 @@ type NativeBridge = {
     setSurfaceBackground?: (mode: string, wallpaper: boolean, widget: boolean) => void;
     setSurfaceHideSubtitle?: (wallpaper: boolean, widget: boolean) => void;
     setOwnBackgroundTargets?: (wallpaper: boolean, widget: boolean) => void;
-    aiSettings?: () => string;
-    setAiSettings?: (baseUrl: string, apiKey: string, model: string) => void;
-    aiGenerate?: (prompt: string, callbackId: string) => void;
-    aiCloudLookup?: (songTitle: string, songArtist: string, lyricText: string, callbackId: string) => void;
-    aiCloudUpload?: (songTitle: string, songArtist: string, payloadJson: string) => void;
-    aiCloudPing?: (callbackId: string) => void;
     setThemeCache?: (json: string) => void;
     themeCache?: () => string;
     pickCappellaImages?: (kind: string, callbackId: string) => void;
@@ -564,8 +555,8 @@ type NativeBridge = {
     pickModZip?: (callbackId: string) => void;
     removeMod?: (id: string) => void;
     isGeckoBuild?: () => boolean;
-    installMarketMod?: (url: string, sha256: string, callbackId: string) => void;
-    installMarketModAsync?: (url: string, sha256: string, callbackId: string) => void;
+    installMarketMod?: (url: string, sha256: string, callbackIdOrModId?: string, modId?: string) => void;
+    installMarketModAsync?: (url: string, sha256: string, callbackId: string, modId?: string) => void;
     setModEnabled?: (id: string, enabled: boolean) => void;
     listApps?: () => string;
     getAppFilter?: (kind: string) => string;
@@ -593,7 +584,7 @@ const bridge = (window as any).FoliaNative as NativeBridge | undefined;
 export const hasNative = !!bridge?.state;
 
 /**
- * GeckoView has no addJavascriptInterface / evaluateJS. File and AI results
+ * GeckoView has no addJavascriptInterface / evaluateJS. File callback results
  * are therefore kept in a native map and polled through the prompt bridge.
  */
 function pollNativeCallback(id: string, hook: string) {
@@ -668,8 +659,6 @@ const demoState: StateData = {
     forceLandscapeLock: false,
     forceLandscapeRemote: false,
     forceLandscapeWallpaper: false,
-    aiLyricMatchEnabled: false,
-    aiLyricPackages: '[]',
     remoteWindowEnabled: false,
     remoteWindowOpacity: 0.95,
     remoteWindowColor: '#111114',
@@ -1088,14 +1077,6 @@ export function setForceLandscape(
     }
 }
 
-export function setAiLyricMatch(enabled: boolean, packages: string[]) {
-    try {
-        bridge?.setAiLyricMatch?.(enabled, JSON.stringify(packages));
-    } catch (_) {
-        // ignore
-    }
-}
-
 export function setRemoteWindow(enabled: boolean) {
     try {
         bridge?.setRemoteWindow?.(enabled);
@@ -1201,17 +1182,17 @@ export function chooseRandomVisualizerMode(
     }
 }
 
-export function cachedAiTheme(songKey: string): string {
+export function cachedTheme(songKey: string): string {
     try {
-        return bridge?.cachedAiTheme?.(songKey) ?? '';
+        return bridge?.cachedTheme?.(songKey) ?? '';
     } catch (_) {
         return '';
     }
 }
 
-export function saveAiThemeNative(songKey: string, json: string) {
+export function saveThemeNative(songKey: string, json: string) {
     try {
-        bridge?.saveAiTheme?.(songKey, json);
+        bridge?.saveTheme?.(songKey, json);
     } catch (_) {
         // ignore
     }
@@ -1405,30 +1386,6 @@ export function reloadOverlay() {
     }
 }
 
-export type NativeAiSettings = {
-    baseUrl: string;
-    model: string;
-    hasKey: boolean;
-    apiKey?: string;
-};
-
-export function aiSettings(): NativeAiSettings | null {
-    try {
-        const raw = bridge?.aiSettings?.();
-        return raw ? JSON.parse(raw) as NativeAiSettings : null;
-    } catch (_) {
-        return null;
-    }
-}
-
-export function setAiSettings(baseUrl: string, apiKey: string, model: string) {
-    try {
-        bridge?.setAiSettings?.(baseUrl, apiKey, model);
-    } catch (_) {
-        // ignore
-    }
-}
-
 export function readNativeThemeCache(): string {
     try {
         return bridge?.themeCache?.() ?? '';
@@ -1511,194 +1468,6 @@ export function pickCappellaImages(kind: 'avatars' | 'emoji'): Promise<CappellaA
         });
         bridge.pickCappellaImages(kind, id);
         pollNativeCallback(id, '__foliaCappellaPicked');
-    });
-}
-
-type AiResultPayload = { ok: boolean; content?: string; error?: string; cached?: boolean };
-
-const aiCallbacks = new Map<string, (payload: AiResultPayload) => void>();
-const aiRequests = new Map<string, Promise<string>>();
-let aiCallbackSeq = 1;
-let aiResultHookInstalled = false;
-
-function installAiResultHook() {
-    if (aiResultHookInstalled) return;
-    aiResultHookInstalled = true;
-    (window as unknown as {
-        __foliaAiResult?: (id: string, raw: string) => void;
-    }).__foliaAiResult = (id, raw) => {
-        const callback = aiCallbacks.get(id);
-        if (!callback) return;
-        aiCallbacks.delete(id);
-        try {
-            callback(JSON.parse(raw) as AiResultPayload);
-        } catch {
-            callback({ ok: false, error: 'AI 返回格式错误' });
-        }
-    };
-}
-
-/**
- * Native AI request. The JS promise is de-duplicated per prompt, and the Kotlin side also
- * de-duplicates in-flight/completed requests, so player + overlay never post the same prompt twice.
- */
-export function generateAiThemeNative(prompt: string, timeoutMs = 600_000): Promise<string> {
-    const existing = aiRequests.get(prompt);
-    if (existing) return existing;
-    const promise = new Promise<string>((resolve, reject) => {
-        installAiResultHook();
-        if (!bridge?.aiGenerate) {
-            reject(new Error('当前版本没有 AI 请求桥'));
-            return;
-        }
-        const id = `lite-ai-${Date.now()}-${aiCallbackSeq++}`;
-        const timer = window.setTimeout(() => {
-            aiCallbacks.delete(id);
-            reject(new Error('AI 生成超时（剩余不足 10 秒）'));
-        }, Math.max(5_000, timeoutMs));
-        aiCallbacks.set(id, payload => {
-            window.clearTimeout(timer);
-            if (payload.ok && payload.content) resolve(payload.content);
-            else reject(new Error(payload.error || 'AI 请求失败'));
-        });
-        bridge.aiGenerate(prompt, id);
-        pollNativeCallback(id, '__foliaAiResult');
-    }).finally(() => {
-        aiRequests.delete(prompt);
-    });
-    aiRequests.set(prompt, promise);
-    return promise;
-}
-
-// src/bridge.ts（云缓存部分）
-// 云缓存的结果由原生查完回投过来：命中、没命中、连不上都回一次，前端只等这一个回调。
-export type LiteCloudEntry = { key: string; payload: string };
-
-export type LiteCloudLookupResult =
-    | {
-        status: 'hit';
-        /** exact = 按「歌名 + 歌手」算出的键直接命中；words = 靠高亮词认出来的。 */
-        matched: 'exact' | 'words';
-        key: string;
-        payload: string;
-        /** 同时匹配上的候选条数，原生已经把全部候选放在 entries 里。 */
-        candidates: number;
-        entries: LiteCloudEntry[];
-    }
-    | { status: 'miss' }
-    | { status: 'unavailable' };
-
-const cloudCallbacks = new Map<string, (result: LiteCloudLookupResult) => void>();
-let cloudCallbackSeq = 1;
-let cloudHookInstalled = false;
-
-function installCloudHook() {
-    if (cloudHookInstalled) return;
-    cloudHookInstalled = true;
-    (window as unknown as {
-        __liteAiCloud?: (id: string, raw: string) => void;
-    }).__liteAiCloud = (id, raw) => {
-        const callback = cloudCallbacks.get(id);
-        if (!callback) return;
-        cloudCallbacks.delete(id);
-        try {
-            callback(JSON.parse(raw) as LiteCloudLookupResult);
-        } catch {
-            callback({ status: 'unavailable' });
-        }
-    };
-}
-
-/** 查一首歌的云缓存；超时或没有桥一律当成「云端没有」，调用方照常生成。 */
-export function aiCloudLookupNative(
-    songTitle: string,
-    songArtist: string,
-    lyricText: string,
-    timeoutMs = 12_000,
-): Promise<LiteCloudLookupResult> {
-    return new Promise<LiteCloudLookupResult>((resolve) => {
-        installCloudHook();
-        if (!bridge?.aiCloudLookup) {
-            resolve({ status: 'unavailable' });
-            return;
-        }
-        const id = `lite-cloud-${Date.now()}-${cloudCallbackSeq++}`;
-        const timer = window.setTimeout(() => {
-            cloudCallbacks.delete(id);
-            resolve({ status: 'unavailable' });
-        }, Math.max(3_000, timeoutMs));
-        cloudCallbacks.set(id, result => {
-            window.clearTimeout(timer);
-            resolve(result);
-        });
-        try {
-            bridge.aiCloudLookup(songTitle, songArtist, lyricText, id);
-        } catch {
-            window.clearTimeout(timer);
-            cloudCallbacks.delete(id);
-            resolve({ status: 'unavailable' });
-            return;
-        }
-        /* Gecko 内核版没有 addJavascriptInterface：结果存在原生 map 里，靠轮询取。 */
-        if (bridge?.consumeCallback) pollNativeCallback(id, '__liteAiCloud');
-    });
-}
-
-/** 把生成好的主题推到云端。失败静默 —— 主题已经生效，同步不该打断它。 */
-export function aiCloudUploadNative(songTitle: string, songArtist: string, payloadJson: string): void {
-    try {
-        bridge?.aiCloudUpload?.(songTitle, songArtist, payloadJson);
-    } catch {
-        // ignore
-    }
-}
-
-export type LiteCloudPing = { ok: boolean; status: number; ms: number };
-
-let pingHookInstalled = false;
-const pingCallbacks = new Map<string, (result: LiteCloudPing) => void>();
-let pingSeq = 1;
-
-/** 探一次云端延迟（面板上的「检测」）。没有桥或超时都算失败，不抛。 */
-export function aiCloudPingNative(timeoutMs = 8_000): Promise<LiteCloudPing> {
-    return new Promise<LiteCloudPing>((resolve) => {
-        if (!bridge?.aiCloudPing) {
-            resolve({ ok: false, status: 0, ms: 0 });
-            return;
-        }
-        if (!pingHookInstalled) {
-            pingHookInstalled = true;
-            (window as unknown as {
-                __liteAiCloudPing?: (id: string, raw: string) => void;
-            }).__liteAiCloudPing = (id, raw) => {
-                const callback = pingCallbacks.get(id);
-                if (!callback) return;
-                pingCallbacks.delete(id);
-                try {
-                    callback(JSON.parse(raw) as LiteCloudPing);
-                } catch {
-                    callback({ ok: false, status: 0, ms: 0 });
-                }
-            };
-        }
-        const id = `lite-ping-${Date.now()}-${pingSeq++}`;
-        const timer = window.setTimeout(() => {
-            pingCallbacks.delete(id);
-            resolve({ ok: false, status: 0, ms: 0 });
-        }, Math.max(3_000, timeoutMs));
-        pingCallbacks.set(id, result => {
-            window.clearTimeout(timer);
-            resolve(result);
-        });
-        try {
-            bridge.aiCloudPing(id);
-        } catch {
-            window.clearTimeout(timer);
-            pingCallbacks.delete(id);
-            resolve({ ok: false, status: 0, ms: 0 });
-            return;
-        }
-        if (bridge?.consumeCallback) pollNativeCallback(id, '__liteAiCloudPing');
     });
 }
 
@@ -2561,6 +2330,8 @@ export type InstalledMod = {
     main?: string;
     hasMain?: boolean;
     enabled?: boolean;
+    /** 原生记录：从市场安装且安装目录仍未被改写的副本。 */
+    marketOrigin?: boolean;
 };
 
 export function listMods(): InstalledMod[] {
@@ -2763,13 +2534,18 @@ function waitNativeResult(id: string, onProgress?: (progress: ModInstallProgress
     });
 }
 
-export async function installMarketMod(url: string, sha256: string, onProgress?: (progress: ModInstallProgress) => void): Promise<{ ok: boolean; id?: string; error?: string }> {
+export async function installMarketMod(
+    url: string,
+    sha256: string,
+    onProgress?: (progress: ModInstallProgress) => void,
+    modId = '',
+): Promise<{ ok: boolean; id?: string; error?: string }> {
     const nativeInstall = bridge?.installMarketMod;
     if (!nativeInstall) return { ok: false, error: '当前环境不支持安装' };
     const id = `market-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     if (bridge?.installMarketModAsync) {
         try {
-            bridge.installMarketModAsync(url, sha256, id);
+            bridge.installMarketModAsync(url, sha256, id, modId);
             const raw = await waitNativeResult(id, onProgress);
             return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
         } catch {
@@ -2789,7 +2565,7 @@ export async function installMarketMod(url: string, sha256: string, onProgress?:
             return await new Promise(resolve => {
                 window.setTimeout(() => {
                     try {
-                        const raw = (nativeInstall as unknown as (url: string, sha256: string) => string)(url, sha256);
+                        const raw = (nativeInstall as unknown as (url: string, sha256: string, modId: string) => string)(url, sha256, modId);
                         resolve(raw
                             ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string }
                             : { ok: false, error: '安装失败' });
@@ -2799,7 +2575,7 @@ export async function installMarketMod(url: string, sha256: string, onProgress?:
                 }, 0);
             });
         }
-        nativeInstall(url, sha256, id);
+        nativeInstall(url, sha256, id, modId);
         const raw = await waitNativeResult(id, onProgress);
         return raw ? JSON.parse(raw) as { ok: boolean; id?: string; error?: string } : { ok: false, error: '安装超时' };
     } catch {

@@ -161,7 +161,6 @@ object LyriconLink {
 
     private fun isMatching(): Boolean = LyricRepo.matching ||
         LyricRepo.status.startsWith("匹配中") ||
-        LyricRepo.status.startsWith("AI ") ||
         LyricRepo.status.startsWith("等待")
 
     /** 只有歌词确实属于当前曲目时才交给 Lyricon；上一首的迟到歌词不能用。 */

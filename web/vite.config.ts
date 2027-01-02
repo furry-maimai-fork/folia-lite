@@ -1,4 +1,4 @@
-import { existsSync } from 'fs';
+import { cpSync, createReadStream, existsSync, statSync } from 'fs';
 import { execFileSync } from 'child_process';
 import path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
@@ -156,25 +156,6 @@ export default defineConfig({
                     if (pattern.test(source)) return path.join(__dirname, 'src/lite', file);
                 }
                 return null;
-            },
-        },
-        {
-            /**
-             * 群唱（Cappella）气泡修复的模块路径替换。
-             *
-             * 上游 PR chthollyphile/folia-major#1553 还没合并，但修复中文逐字显现时气泡高度被裁的
-             * 两个文件不能继续留在 fork 分支里。这里只把上游对 `CappellaMessageRow` /
-             * `CappellaBubbleParts` 的引用指到 `src/lite/upstream/cappella/` 的 Lite 覆盖版本，
-             * 其余群唱模块仍直接使用上游。上游合并该 PR 后删掉覆盖目录和这个插件即可。
-             */
-            name: 'folia-lite-cappella-overrides',
-            enforce: 'pre',
-            resolveId(source) {
-                if (source.includes('?upstream')) return null;
-                const clean = source.split('?')[0].replace(/\\/g, '/');
-                const match = clean.match(/(?:^|\/)(CappellaMessageRow|CappellaBubbleParts)(?:\.tsx?)?$/);
-                if (!match) return null;
-                return path.join(__dirname, 'src/lite/upstream/cappella', `${match[1]}.tsx`);
             },
         },
         /**
@@ -467,6 +448,162 @@ export default defineConfig({
                         'stale onLeft guard',
                     ],
                 ], 'layerTransition.ts');
+                return { code: patched, map: null };
+            },
+        },
+        {
+            /**
+             * 本地主题模型（Melanin-Fusion-5 / Malvi-Nano-6）在上游 public/folia-models，
+             * 而 Lite 的 Vite root 是自己的 web/src，不会自动拷贝上游 public。
+             * 运行时 worker 用稳定的相对文件名动态 import，因此必须原样保留目录名与文件名：
+             * 不能走 Vite 的哈希资源管线。构建结束时只复制这块模型目录及许可文件。
+             */
+            name: 'folia-lite-local-theme-models',
+            configureServer(server) {
+                const modelRoot = path.join(folia, 'public', 'folia-models');
+                server.middlewares.use((request, response, next) => {
+                    const urlPath = decodeURIComponent((request.url ?? '').split('?')[0]);
+                    if (!urlPath.startsWith('/folia-models/')) return next();
+                    const file = path.resolve(modelRoot, urlPath.slice('/folia-models/'.length));
+                    if (!file.startsWith(modelRoot + path.sep) || !existsSync(file) || !statSync(file).isFile()) {
+                        return next();
+                    }
+                    const extension = path.extname(file).toLowerCase();
+                    response.setHeader('Content-Type', extension === '.mjs'
+                        ? 'text/javascript; charset=utf-8'
+                        : extension === '.bin' ? 'application/octet-stream' : 'text/plain; charset=utf-8');
+                    response.setHeader('Cache-Control', 'no-cache');
+                    createReadStream(file).pipe(response);
+                });
+            },
+            closeBundle() {
+                const modelRoot = path.join(folia, 'public', 'folia-models');
+                if (!existsSync(modelRoot)) {
+                    throw new Error(`[lite] 上游缺少本地主题模型目录：${modelRoot}`);
+                }
+                cpSync(modelRoot, path.resolve(__dirname, '../app/src/main/assets/webui/folia-models'), {
+                    recursive: true,
+                    force: true,
+                });
+            },
+        },
+        {
+            /**
+             * 精简版不提供生成式 AI。上游主题乐园是只读复用组件，其中仍带一个「AI」页签
+             * （复制提示词 / 粘贴模型返回的 JSON）。这里只在 Lite 构建时摘掉该页签并禁用
+             * 对应面板的渲染，保留配色、信息、内容（含本地 Malvi 选词）三页和保存逻辑。
+             */
+            name: 'folia-lite-hide-upstream-ai-tab',
+            enforce: 'pre',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/').split('?')[0];
+                if (!file.endsWith('/components/modal/theme-park/ThemeParkColumn.tsx')) return null;
+                const patched = patchCode(code, [
+                    [/\{ id: 'ai', labelKey: 'theme\.tabAi' \},?\s*/, '', 'remove AI tab'],
+                    [/\{activeTab === 'ai' && \(/, '{false && (', 'disable AI panel'],
+                ], 'ThemeParkColumn.tsx');
+                return { code: patched, map: null };
+            },
+        },
+        {
+            /**
+             * 绘光主歌词把一整行画进一张 canvas 再交给 WebGL 做纹理。上游按 8192px 封顶，
+             * 但 MAX_TEXTURE_SIZE=4096 的设备上，长行（竖屏大字号）画出来的宽度仍超过 4096，
+             * 纹理上传失败，Pixi 会把每个字形画成黑块。
+             *
+             * 只在调用方没传 maxCanvasPx 时按设备上限封顶，并留 5% 给取整和驱动的边界。
+             * 4096 → 3891；高分屏仍保留上游原来的 8192px 上限。lyricEcho 显式传的 4096
+             * 是它自己的降采样策略，不能被这里覆盖。
+             */
+            name: 'folia-lite-lumiere-glyph-canvas-limit',
+            enforce: 'pre',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/').split('?')[0];
+                if (!file.endsWith('/components/visualizer/lumiere/text/glyphLine.ts')) return null;
+                if (code.includes('__liteLumiereGlyphCanvasLimit')) return null;
+                const patched = patchCode(code, [
+                    [
+                        /const limit = options\.maxCanvasPx \?\? \(8192 \+ LUMIERE_NEUTRAL_OFFSET\);/,
+                        'const limit = options.maxCanvasPx ?? liteLumiereGlyphCanvasLimit();',
+                        'default glyph canvas limit',
+                    ],
+                ], 'glyphLine.ts');
+                return {
+                    code: patched
+                        + '\n\n// __liteLumiereGlyphCanvasLimit：默认上限跟随设备 GPU；显式 maxCanvasPx 不经过这里。'
+                        + '\nconst LITE_LUMIERE_GLYPH_HEADROOM = 0.95;'
+                        + '\nconst LITE_LUMIERE_GLYPH_MAX_PX = 8192;'
+                        + '\nconst LITE_LUMIERE_GLYPH_FALLBACK_PX = 4096;'
+                        + '\nlet liteLumiereGlyphLimitPx: number | null = null;'
+                        + '\nconst liteLumiereGlyphCanvasLimit = (): number => {'
+                        + '\n    if (liteLumiereGlyphLimitPx !== null) return liteLumiereGlyphLimitPx;'
+                        + '\n    let maxTextureSize = 0;'
+                        + '\n    for (const kind of [\'webgl2\', \'webgl\'] as const) {'
+                        + '\n        try {'
+                        + '\n            const gl = document.createElement(\'canvas\').getContext(kind) as WebGLRenderingContext | WebGL2RenderingContext | null;'
+                        + '\n            if (!gl) continue;'
+                        + '\n            const value = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));'
+                        + '\n            gl.getExtension(\'WEBGL_lose_context\')?.loseContext();'
+                        + '\n            if (Number.isFinite(value) && value > 0) {'
+                        + '\n                maxTextureSize = value;'
+                        + '\n                break;'
+                        + '\n            }'
+                        + '\n        } catch {'
+                        + '\n            // 这个上下文不可用就试下一个；拿不到 GPU 上限时按常见的 4096 保守封顶。'
+                        + '\n        }'
+                        + '\n    }'
+                        + '\n    const gpuLimit = Math.floor((maxTextureSize || LITE_LUMIERE_GLYPH_FALLBACK_PX) * LITE_LUMIERE_GLYPH_HEADROOM);'
+                        + '\n    liteLumiereGlyphLimitPx = Math.max(1, Math.min(LITE_LUMIERE_GLYPH_MAX_PX, gpuLimit));'
+                        + '\n    return liteLumiereGlyphLimitPx;'
+                        + '\n};',
+                    map: null,
+                };
+            },
+        },
+        {
+            /**
+             * 色卡把页眉印在画面最顶端，是按桌面窗口内容区设计的。Android 的 WebView 全屏铺到
+             * 状态栏和挖孔下面，于是最上面的歌名/专辑行会与系统时间、图标叠在一起。
+             *
+             * 保留外层纸面铺满整屏，只把实际量尺寸、排版的内层从安全区顶部开始；内层也因此变矮，
+             * sheetLayout 会按真正可用的高度重排。预览图所在的界面仍从 0 开始。原生已经在
+             * documentElement 写入 --lite-safe-top（含状态栏与挖孔），这里不需要猜设备高度。
+             */
+            name: 'folia-lite-palette-safe-area',
+            enforce: 'pre',
+            transform(code: string, id: string) {
+                const file = id.replace(/\\/g, '/').split('?')[0];
+                if (!file.endsWith('/components/visualizer/palette/VisualizerPalette.tsx')) return null;
+                if (code.includes('data-lite-palette-safe-area')) return null;
+                const patched = patchCode(code, [
+                    [
+                        /<div\s+ref=\{pageRef\}\s+className="pointer-events-none absolute inset-0 select-none overflow-hidden transition-colors duration-700"\s+style=\{\{ background: transparent \? undefined : colors\.paper, color: colors\.ink \}\}\s+>/,
+                        [
+                            '<div',
+                            '                className="pointer-events-none absolute inset-0 select-none overflow-hidden transition-colors duration-700"',
+                            '                style={{ background: transparent ? undefined : colors.paper, color: colors.ink }}',
+                            '            >',
+                            '                <div',
+                            '                    ref={pageRef}',
+                            '                    data-lite-palette-safe-area=""',
+                            '                    className="absolute inset-x-0 bottom-0"',
+                            "                    style={{ top: isPreviewMode ? 0 : 'var(--lite-safe-top, env(safe-area-inset-top, 0px))' }}",
+                            '                >',
+                        ].join('\n'),
+                        'measure inside the safe area, paint the paper full bleed',
+                    ],
+                    [
+                        /                    <\/>\s+                \)\}\s+            <\/div>\s+        <\/VisualizerShell>/,
+                        [
+                            '                    </>',
+                            '                )}',
+                            '                </div>',
+                            '            </div>',
+                            '        </VisualizerShell>',
+                        ].join('\n'),
+                        'close the safe-area box',
+                    ],
+                ], 'VisualizerPalette.tsx');
                 return { code: patched, map: null };
             },
         },

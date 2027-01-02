@@ -173,7 +173,7 @@ export default function LiteOverlayApp() {
     const hideTranslationSubtitle = typography.hideTranslationSubtitle || hideSurfaceSubtitle;
 
     const currentTime = model.lyricTime;
-    // 主题切换时保留旧舞台，在新主题（含 AI 高亮颜色）画好后再交叉淡入。
+    // 主题切换时保留旧舞台，在新主题（含关键词高亮颜色）画好后再交叉淡入。
     // 这样不会出现“旧画面消失 → 新画面出现 → 又闪一下”的两段跳变。
     const [displayTheme, setDisplayTheme] = useState(model.theme);
     const [outgoingTheme, setOutgoingTheme] = useState<typeof model.theme | null>(null);

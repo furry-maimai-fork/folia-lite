@@ -562,25 +562,6 @@ object NativeTexts {
     fun videoImportFailed(): String =
         pick("视频导入失败", "影片匯入失敗", "Video import failed", "Gagal mengimpor video", "Nhập video thất bại")
 
-    fun aiNoApiKey(): String = pick(
-        "请先在 AI 设置里填写 API Key",
-        "請先在 AI 設定裡填寫 API Key",
-        "Enter an API Key in AI settings first",
-        "Isi API Key di pengaturan AI terlebih dahulu",
-        "Hãy nhập API Key trong cài đặt AI trước",
-    )
-
-    fun aiRequestFailed(): String =
-        pick("AI 请求失败", "AI 請求失敗", "AI request failed", "Permintaan AI gagal", "Yêu cầu AI thất bại")
-
-    fun aiEmptyResponse(finish: String): String = when (Prefs.uiLanguageCode) {
-        "zh-TW" -> "AI 回傳為空（$finish）"
-        "en" -> "AI returned an empty response ($finish)"
-        "in" -> "Respons AI kosong ($finish)"
-        "vi" -> "AI trả về nội dung rỗng ($finish)"
-        else -> "AI 返回为空（$finish）"
-    }
-
     fun checkFailed(): String =
         pick("检查失败", "檢查失敗", "Check failed", "Pemeriksaan gagal", "Kiểm tra thất bại")
 

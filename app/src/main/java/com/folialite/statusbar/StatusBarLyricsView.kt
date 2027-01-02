@@ -240,7 +240,7 @@ class StatusBarLyricsView(context: Context) : View(context) {
             canvas.clipRect(visibleLeft, top, min(visibleRight, highlightRight), bottom)
             textPaint.color = withAlpha(accentColor, alpha)
             canvas.drawText(text, x, baseline, textPaint)
-            // AI 主题会给出 wordColors：唱到的关键词用 AI 标出来的关键色，
+            // 歌曲主题会给出 wordColors：唱到的关键词用主题保存的关键色，
             // 未唱部分仍是底色，和播放页/妙控窗的规则一致。
             if (ranges.isNotEmpty()) {
                 val prefix = prefixWidthsFor(text)

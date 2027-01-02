@@ -519,12 +519,6 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun setAiLyricMatch(enabled: Boolean, packagesJson: String) {
-        Prefs.aiLyricMatchEnabled = enabled
-        Prefs.aiLyricPackages = packagesJson
-    }
-
-    @JavascriptInterface
     fun setRemoteWindow(enabled: Boolean) {
         Prefs.remoteWindowEnabled = enabled
         activity.runOnUiThread {
@@ -617,78 +611,6 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun notifySettingsChanged() = WebViewBroadcast.notifySettingsChanged()
-
-    @JavascriptInterface
-    fun aiSettings(): String = AiClient.settingsJson()
-
-    @JavascriptInterface
-    fun setAiSettings(baseUrl: String, apiKey: String, model: String) {
-        AiClient.saveSettings(baseUrl, apiKey, model)
-    }
-
-    /** AI 请求；相同 prompt 正在请求/已完成时由 AiClient 合并，不会发第二条。 */
-    @JavascriptInterface
-    fun aiGenerate(prompt: String, callbackId: String) {
-        AiClient.generate(prompt) { result ->
-            val payload = JSONObject().apply {
-                put("ok", result.ok)
-                put("content", result.content)
-                put("error", result.error)
-                put("cached", result.cached)
-            }.toString()
-            activity.evaluateJs(
-                "window.__foliaAiResult && window.__foliaAiResult(" +
-                    "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
-            )
-        }
-    }
-
-    /**
-     * 云缓存查询（api.folia-ce.cn 的公开接口）。
-     *
-     * 网络请求不能占 JS 线程：这里开一条线程去查，结果经 UI 线程回投给 WebView。
-     * 命中、没命中、连不上都会回一次 —— 前端只等这一个回调，不猜。
-     */
-    @JavascriptInterface
-    fun aiCloudLookup(songTitle: String, songArtist: String, lyricText: String, callbackId: String) {
-        Thread {
-            val payload = runCatching { AiCloudCache.lookup(songTitle, songArtist, lyricText) }
-                .getOrElse { "{\"status\":\"unavailable\"}" }
-            activity.runOnUiThread {
-                runCatching {
-                    activity.evaluateJs(
-                        "window.__liteAiCloud && window.__liteAiCloud(" +
-                            "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
-                    )
-                }
-            }
-        }.start()
-    }
-
-    /** 云缓存延迟探测：往返毫秒 + 状态码，面板上那行「延迟检测」用。 */
-    @JavascriptInterface
-    fun aiCloudPing(callbackId: String) {
-        Thread {
-            val payload = runCatching { AiCloudCache.ping() }
-                .getOrElse { "{\"ok\":false,\"status\":0,\"ms\":0}" }
-            activity.runOnUiThread {
-                runCatching {
-                    activity.evaluateJs(
-                        "window.__liteAiCloudPing && window.__liteAiCloudPing(" +
-                            "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})",
-                    )
-                }
-            }
-        }.start()
-    }
-
-    /** 生成成功后把这一份推到云端。失败静默 —— 主题已经在本地生效，同步不该打断它。 */
-    @JavascriptInterface
-    fun aiCloudUpload(songTitle: String, songArtist: String, payloadJson: String) {
-        Thread {
-            runCatching { AiCloudCache.upload(songTitle, songArtist, payloadJson) }
-        }.start()
-    }
 
     @JavascriptInterface
     fun setThemeCache(json: String) {
@@ -811,11 +733,11 @@ class NativeBridge(private val activity: MainActivity) {
         RandomVisualizerStore.choose(songKey, modesJson, current)
 
     @JavascriptInterface
-    fun cachedAiTheme(songKey: String): String = AiThemeStore.get(songKey)
+    fun cachedTheme(songKey: String): String = LocalThemeStore.get(songKey)
 
     @JavascriptInterface
-    fun saveAiTheme(songKey: String, json: String) {
-        AiThemeStore.save(songKey, json)
+    fun saveTheme(songKey: String, json: String) {
+        LocalThemeStore.save(songKey, json)
     }
 
     @JavascriptInterface
@@ -1231,7 +1153,8 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun installMarketMod(url: String, sha256: String): String = ModMarketClient.install(activity, url, sha256)
+    fun installMarketMod(url: String, sha256: String, modId: String): String =
+        ModMarketClient.install(activity, url, sha256, modId = modId)
 
     private val installResults = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -1243,12 +1166,16 @@ class NativeBridge(private val activity: MainActivity) {
     fun modMarketInstallStatus(id: String): String = ModMarketClient.progressOf(id)
 
     @JavascriptInterface
-    fun installMarketModAsync(url: String, sha256: String, callbackId: String) {
+    fun installMarketModAsync(url: String, sha256: String, callbackId: String, modId: String) {
         Thread {
             val result = runCatching {
-                ModMarketClient.install(activity, url, sha256) { progress ->
-                    ModMarketClient.updateProgress(callbackId, progress.toString())
-                }
+                ModMarketClient.install(
+                    activity,
+                    url,
+                    sha256,
+                    onProgress = { progress -> ModMarketClient.updateProgress(callbackId, progress.toString()) },
+                    modId = modId,
+                )
             }.getOrElse {
                 org.json.JSONObject().put("ok", false).put("error", it.message ?: NativeTexts.installFailed()).toString()
             }

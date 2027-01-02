@@ -7,8 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.LruCache
-import com.folialite.AiClient
-import com.folialite.AiCloudCache
 import com.folialite.LyricApi
 import com.folialite.Prefs
 import com.folialite.media.MediaRepo
@@ -19,9 +17,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -105,12 +101,6 @@ object LyricRepo {
                 currentTrack = track
                 // 歌词覆盖只对推送时那一首有效：换歌就清掉锁，让新歌按正常流程匹配。
                 if (hostOverrideKey.isNotEmpty() && hostOverrideKey != track.key) hostOverrideKey = ""
-                // 换歌就原生查一次精确云缓存；API 接管歌词时不预取云端主题。
-                if ((previous?.key != track.key || previous.title != track.title || previous.artist != track.artist) &&
-                    (!LyricApi.isReceiving() || isApiFallbackActive())
-                ) {
-                    AiCloudCache.requestPrefetch(track.title, track.artist)
-                }
                 if (track.key != matchedKey) {
                     val now = SystemClock.elapsedRealtime()
                     if (LyricApi.isReceiving()) {
@@ -653,9 +643,7 @@ object LyricRepo {
         enrichmentSeq.incrementAndGet()
         manual = false
         matching = true
-        val aiEligible = aiLyricEligible(track)
-        // AI 平台在通知到达时就显示 AI 状态，不能先显示普通匹配再等 AI。
-        status = if (aiEligible) "AI 正在挑选歌词…" else "匹配中…"
+        status = "匹配中…"
         doc = null
         revision++
         notifyListeners()
@@ -684,7 +672,6 @@ object LyricRepo {
                 }
             }
             // 2. 本地缓存：逐字的直接用；逐行的先留着，继续找有没有逐字的在线歌词。
-            // AI 平台不能在这里直接“匹配成功”，否则会先闪成功再等 AI。
             var fallback: LyricDoc? = null
             // 缓存命中就直接用，不再联网；在线只负责没有缓存的新歌。
             readCache(track)?.let { cached ->
@@ -696,35 +683,6 @@ object LyricRepo {
             // 3. 在线平台：用时长的先试；先拿到的逐字歌词直接胜出，逐行的留作兜底。
             val query = buildLyricSearchQuery(track.title, track.artist, track.album)
             val results = ArrayList(searchAll(track, query))
-
-            // AI 歌词匹配：只对用户勾选的视频/媒体平台生效，先让 AI 清洗标题再让 AI 从候选里挑。
-            if (aiEligible) {
-                val cleaned = aiExtractTrack(track)
-                if (cleaned.notSong) {
-                    if (isStillCurrentTrack(track.key)) {
-                        status = "这个不是歌曲，无法匹配"
-                        matching = false
-                        revision++
-                        notifyListeners()
-                    }
-                    return@execute
-                }
-                val searchTrack = cleaned.track ?: track
-                val aiQuery = buildLyricSearchQuery(searchTrack.title, searchTrack.artist, searchTrack.album)
-                if (aiQuery.isNotBlank() && aiQuery != query) {
-                    results.addAll(searchAll(searchTrack, aiQuery))
-                }
-                val aiCandidate = aiChooseCandidate(searchTrack, results)
-                if (aiCandidate != null) {
-                    val aiDoc = fetchSourceDoc(aiCandidate)
-                    if (aiDoc != null && aiDoc.lines.size >= 2) {
-                        installOnlineDoc(ctx, track, aiDoc, aiCandidate, results)
-                        return@execute
-                    }
-                }
-                status = "匹配中…"
-                notifyListeners()
-            }
 
             if (results.isEmpty()) {
                 // 离线时在线搜索全失败：磁盘里哪怕只有逐行缓存也要用，不能直接当没找到。
@@ -859,88 +817,6 @@ object LyricRepo {
         }
         tasks.forEach { it.join(20000) }
         return perSource.values.flatten()
-    }
-
-    private fun aiLyricEligible(track: Track): Boolean {
-        if (!Prefs.aiLyricMatchEnabled || Prefs.aiApiKey.isBlank()) return false
-        return runCatching {
-            val packages = JSONArray(Prefs.aiLyricPackages)
-            (0 until packages.length()).any { packages.optString(it) == track.packageName }
-        }.getOrDefault(false)
-    }
-
-    private fun aiPrompt(prompt: String, timeoutMs: Long = 75_000): String? {
-        val latch = CountDownLatch(1)
-        var content: String? = null
-        AiClient.generate(prompt) { result ->
-            if (result.ok) content = result.content
-            latch.countDown()
-        }
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        return content?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    private fun jsonObjectFrom(raw: String): JSONObject? {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull()
-    }
-
-    private data class AiExtraction(val track: Track?, val notSong: Boolean = false)
-
-    private fun aiExtractTrack(track: Track): AiExtraction {
-        val prompt = """
-            你是音乐元数据提取器。下面是一条视频/音乐媒体通知的标题和歌手信息，
-            标题里可能混有视频标题、UP 主、MV、4K、翻唱、纯音乐等噪音。
-            请判断它是否是一首歌曲。如果只是普通视频、vlog、影视片段、直播、游戏等非歌曲内容，
-            返回 {"title":"","reason":"not_song"}。
-            如果是歌曲，请提取真正的歌曲名和歌手，只输出 JSON：
-            {"title":"歌曲名","artist":"歌手","reason":"song"}。
-            如果无法确定歌曲名，title 留空、reason 留空。
-            媒体标题：${track.title}
-            媒体歌手：${track.artist}
-        """.trimIndent()
-        val json = aiPrompt(prompt)?.let(::jsonObjectFrom) ?: return AiExtraction(null)
-        val reason = json.optString("reason").lowercase()
-        val title = json.optString("title").trim()
-        if (reason == "not_song") {
-            return AiExtraction(null, notSong = true)
-        }
-        if (title.isBlank()) return AiExtraction(null)
-        return AiExtraction(
-            track.copy(
-                title = title,
-                artist = json.optString("artist").trim().ifBlank { track.artist },
-            ),
-        )
-    }
-
-    private fun aiChooseCandidate(track: Track, candidates: List<LyricCandidate>): LyricCandidate? {
-        if (candidates.isEmpty()) return null
-        val list = JSONArray()
-        candidates.take(25).forEach { candidate ->
-            list.put(
-                JSONObject().apply {
-                    put("id", candidate.id)
-                    put("title", candidate.title)
-                    put("artist", candidate.artist)
-                    put("album", candidate.album)
-                    put("source", candidate.source)
-                    put("durationMs", candidate.durationMs)
-                },
-            )
-        }
-        val prompt = """
-            你是歌词匹配器。播放的是歌曲《${track.title}》歌手「${track.artist}」。
-            下面是从多个平台搜到的候选歌词。匹配率可能只有 40-60%，但歌名/歌词通常大体一致。
-            请从中挑出最可能属于这首歌的一条。只输出 JSON：{"id":"候选 id"}；
-            如果都不像，输出 {"id":""}。
-            候选：$list
-        """.trimIndent()
-        val id = aiPrompt(prompt)?.let(::jsonObjectFrom)?.optString("id").orEmpty()
-        if (id.isBlank()) return null
-        return candidates.firstOrNull { it.id == id }
     }
 
     private data class MatchScore(
@@ -1333,11 +1209,6 @@ object LyricRepo {
             ?: pendingTrack?.takeIf { it.key == trackKey }
         if (currentTrack != null) {
             writeCache(currentTrack, clean)
-            // 原生侧先预取云端主题：App 在后台/WebView 被冻结时也能完成，
-            // 恢复前台后直接命中，不用再等网络和 AI 渲染。
-            if (!LyricApi.isReceiving() && AiCloudCache.enabled) {
-                AiCloudCache.requestPrefetch(currentTrack.title, currentTrack.artist, clean.lines.joinToString("\n") { it.text })
-            }
         }
         notifyListeners()
         return true

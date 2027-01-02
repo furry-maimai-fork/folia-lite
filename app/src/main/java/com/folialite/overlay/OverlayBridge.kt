@@ -2,7 +2,6 @@ package com.folialite.overlay
 
 import android.content.Context
 import android.webkit.JavascriptInterface
-import com.folialite.AiClient
 import com.folialite.App
 import com.folialite.Prefs
 import com.folialite.SpectrumStore
@@ -10,7 +9,6 @@ import com.folialite.StateJson
 import com.folialite.audio.SystemAudioService
 import com.folialite.lyrics.LyricRepo
 import com.folialite.media.MediaRepo
-import org.json.JSONObject
 
 /**
  * 悬浮窗 / 锁屏 / 妙控窗 WebView 的桥：读状态、歌词，以及智能动感与实时频谱数据。
@@ -219,11 +217,11 @@ class OverlayBridge(
         com.folialite.RandomVisualizerStore.choose(songKey, modesJson, current)
 
     @JavascriptInterface
-    fun cachedAiTheme(songKey: String): String = com.folialite.AiThemeStore.get(songKey)
+    fun cachedTheme(songKey: String): String = com.folialite.LocalThemeStore.get(songKey)
 
     @JavascriptInterface
-    fun saveAiTheme(songKey: String, json: String) {
-        com.folialite.AiThemeStore.save(songKey, json)
+    fun saveTheme(songKey: String, json: String) {
+        com.folialite.LocalThemeStore.save(songKey, json)
     }
 
     @JavascriptInterface
@@ -295,23 +293,4 @@ class OverlayBridge(
     @JavascriptInterface
     fun lanPushLyrics(): String = com.folialite.lan.LanLink.pushLyrics()
 
-    @JavascriptInterface
-    fun aiSettings(): String = AiClient.settingsJson()
-
-    /** 悬浮窗自己也能请求 AI；原生按 prompt 去重，主界面同时请求时只会发一条。 */
-    @JavascriptInterface
-    fun aiGenerate(prompt: String, callbackId: String) {
-        AiClient.generate(prompt) { result ->
-            val payload = JSONObject().apply {
-                put("ok", result.ok)
-                put("content", result.content)
-                put("error", result.error)
-                put("cached", result.cached)
-            }.toString()
-            val script = "window.__foliaAiResult && window.__foliaAiResult(" +
-                "${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload)})"
-            val evaluate = stageEvaluateJs
-            if (evaluate != null) evaluate(script) else OverlayService.evaluateJs(script)
-        }
-    }
 }

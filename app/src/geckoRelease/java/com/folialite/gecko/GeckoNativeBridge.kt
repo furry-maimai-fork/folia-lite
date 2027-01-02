@@ -8,8 +8,6 @@ import android.net.Uri
 import android.provider.Settings
 import android.app.Activity
 import android.view.WindowManager
-import com.folialite.AiClient
-import com.folialite.AiThemeStore
 import com.folialite.App
 import com.folialite.AppVisibility
 import com.folialite.BatteryOptimization
@@ -518,11 +516,6 @@ class GeckoNativeBridge(private val context: Context) {
                     com.folialite.lan.StyleSync.onLocalReport(args.optString(0))
                     ""
                 }
-                "setAiLyricMatch" -> {
-                    Prefs.aiLyricMatchEnabled = args.optBoolean(0)
-                    Prefs.aiLyricPackages = args.optString(1)
-                    ""
-                }
                 "setFixedWake" -> {
                     Prefs.fixedWakeEnabled = args.optBoolean(0)
                     if (args.optBoolean(0)) Prefs.fixedWakePackage = args.optString(1)
@@ -539,52 +532,6 @@ class GeckoNativeBridge(private val context: Context) {
                 "checkUpdate" -> if (UpdateChecker.check(args.optBoolean(0, false))) "__FOLIA_TRUE__" else "__FOLIA_FALSE__"
                 "ignoreUpdate" -> {
                     UpdateChecker.ignore(args.optString(0))
-                    ""
-                }
-                "aiGenerate" -> {
-                    (context as? GeckoWebUiActivity)?.generateAi(args.optString(0), args.optString(1))
-                    ""
-                }
-                /*
-                 * 云缓存（与 Lite 完全对齐）：查 → 命中就应用，没命中才生成，生成完再推。
-                 * Gecko 没有 addJavascriptInterface，结果统一走 consumeCallback 轮询回去，
-                 * 所以这里只负责起线程算、算完 deliverCallback，页面自己来取。
-                 */
-                "aiCloudLookup" -> {
-                    val activity = context as? GeckoWebUiActivity
-                    val id = args.optString(3)
-                    val songTitle = args.optString(0)
-                    val songArtist = args.optString(1)
-                    val lyricText = args.optString(2)
-                    Thread {
-                        val payload = runCatching { com.folialite.AiCloudCache.lookup(songTitle, songArtist, lyricText) }
-                            .getOrElse { "{\"status\":\"unavailable\"}" }
-                        activity?.deliverCallback(id, payload)
-                    }.start()
-                    ""
-                }
-                "aiCloudUpload" -> {
-                    val songTitle = args.optString(0)
-                    val songArtist = args.optString(1)
-                    val payloadJson = args.optString(2)
-                    Thread {
-                        runCatching { com.folialite.AiCloudCache.upload(songTitle, songArtist, payloadJson) }
-                    }.start()
-                    ""
-                }
-                "aiCloudPing" -> {
-                    val activity = context as? GeckoWebUiActivity
-                    val id = args.optString(0)
-                    Thread {
-                        val payload = runCatching { com.folialite.AiCloudCache.ping() }
-                            .getOrElse { "{\"ok\":false,\"status\":0,\"ms\":0}" }
-                        activity?.deliverCallback(id, payload)
-                    }.start()
-                    ""
-                }
-                "aiSettings" -> AiClient.settingsJson()
-                "setAiSettings" -> {
-                    AiClient.saveSettings(args.optString(0), args.optString(1), args.optString(2))
                     ""
                 }
                 "isGeckoBuild" -> "__FOLIA_TRUE__"
@@ -635,9 +582,9 @@ class GeckoNativeBridge(private val context: Context) {
                 "videoAsset" -> VideoStore.currentJson(context)
                 "fontAsset" -> FontStore.currentJson(context)
                 "chooseRandomVisualizerMode" -> RandomVisualizerStore.choose(args.optString(0), args.optString(1), args.optString(2))
-                "cachedAiTheme" -> AiThemeStore.get(args.optString(0))
-                "saveAiTheme" -> {
-                    AiThemeStore.save(args.optString(0), args.optString(1))
+                "cachedTheme" -> com.folialite.LocalThemeStore.get(args.optString(0))
+                "saveTheme" -> {
+                    com.folialite.LocalThemeStore.save(args.optString(0), args.optString(1))
                     ""
                 }
                 "listMods" -> ModStore.listJson(context)
@@ -663,6 +610,7 @@ class GeckoNativeBridge(private val context: Context) {
                         args.optString(0),
                         args.optString(1),
                         args.optString(2),
+                        args.optString(3),
                     )
                     ""
                 }

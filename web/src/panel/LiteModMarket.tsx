@@ -19,7 +19,15 @@ export type MarketMod = {
     hasMain?: boolean;
     download?: { url: string; sha256: string; size?: number | null };
     preview?: { url: string; width?: number | null; height?: number | null } | null;
+    delisted?: { reason?: string | null } | null;
 };
+
+/** 原生下架校验返回的稳定错误码，以及它们给用户看的本地化说明。 */
+export function marketErrorText(code?: string): string {
+    if (code === 'market-mod-delisted') return lt('modMarket.delistedError', '该模组已从模组市场下架，无法通过市场安装或更新');
+    if (code === 'market-mod-not-found') return lt('modMarket.modNotFound', '模组市场里没有这个模组');
+    return code || lt('modMarket.installFailed', '安装失败');
+}
 
 const WANTED = new Set([
     'visualizer', 'visualizer-mode', 'lyrics-animation', 'lyric-animation',
@@ -125,6 +133,7 @@ export default function LiteModMarket({ onClose, theme }: Props) {
     const { closing, close } = useLiteOverlayClose(onClose);
     useAndroidBack(true, close);
     const [mods, setMods] = useState<MarketMod[]>([]);
+    const [delisted, setDelisted] = useState<Record<string, string | null>>({});
     const [assetBase, setAssetBase] = useState(MARKET_ORIGIN);
     const [apiBlacklist, setApiBlacklist] = useState<Set<string>>(new Set());
     const [installed, setInstalled] = useState<InstalledMod[]>([]);
@@ -157,8 +166,21 @@ export default function LiteModMarket({ onClose, theme }: Props) {
         }
         setAssetBase((answer.assetBase || answer.origin || MARKET_ORIGIN).replace(/\/+$/, ''));
         try {
-            const parsed = JSON.parse(answer.body) as { mods?: MarketMod[] };
-            setMods(Array.isArray(parsed.mods) ? parsed.mods : []);
+            const parsed = JSON.parse(answer.body) as {
+                mods?: MarketMod[];
+                delisted?: Array<{ id?: unknown; reason?: unknown }>;
+            };
+            const nextDelisted: Record<string, string | null> = {};
+            for (const entry of Array.isArray(parsed.delisted) ? parsed.delisted : []) {
+                if (typeof entry?.id === 'string' && entry.id && !(entry.id in nextDelisted)) {
+                    nextDelisted[entry.id] = typeof entry.reason === 'string' && entry.reason.trim()
+                        ? entry.reason.trim()
+                        : null;
+                }
+            }
+            setDelisted(nextDelisted);
+            // 新原生会从 mods/awesome 中剔除下架项；仍过滤一次，兼容尚未更新的原生桥。
+            setMods(Array.isArray(parsed.mods) ? parsed.mods.filter(mod => !(mod.id in nextDelisted)) : []);
         } catch {
             setError(lt("auto.ebfefe63f0", "市场数据格式不对"));
         }
@@ -182,11 +204,24 @@ export default function LiteModMarket({ onClose, theme }: Props) {
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const visible = useMemo(() => {
-        const wanted = mods.filter(isWanted);
-        return wanted.filter(mod => !HARDCODED_BLACKLIST.has(mod.id) && !apiBlacklist.has(mod.id));
-    }, [mods, apiBlacklist]);
     const installedById = useMemo(() => new Map(installed.map(item => [item.id, item])), [installed]);
+    const visible = useMemo(() => {
+        const byId = new Map(mods.filter(isWanted).map(mod => [mod.id, mod]));
+        // 下架项不再出现在市场目录里；只有已安装且原生确认仍是市场副本的，才作为提示保留在列表。
+        for (const [id, reason] of Object.entries(delisted)) {
+            const installedCopy = installedById.get(id);
+            if (!installedCopy?.marketOrigin || byId.has(id)) continue;
+            byId.set(id, {
+                id,
+                name: installedCopy.name,
+                version: installedCopy.version,
+                author: installedCopy.author,
+                description: installedCopy.description,
+                delisted: { reason },
+            });
+        }
+        return [...byId.values()].filter(mod => !HARDCODED_BLACKLIST.has(mod.id) && !apiBlacklist.has(mod.id));
+    }, [mods, delisted, installedById, apiBlacklist]);
     const categoryKeys = useMemo(() => Array.from(new Set(
         visible.map(mod => (mod.category ?? '').trim()).filter(Boolean),
     )).sort(), [visible]);
@@ -216,9 +251,13 @@ export default function LiteModMarket({ onClose, theme }: Props) {
         { id: 'updates', label: lt('modMarket.filterUpdates', '更新') },
     ];
     const selectedInstalled = selected ? installed.find(item => item.id === selected.id) : undefined;
-    const selectedCanUpdate = Boolean(selected && selectedInstalled && isNewerVersion(selected.version, selectedInstalled.version));
+    const selectedCanUpdate = Boolean(selected && !selected.delisted && selectedInstalled && isNewerVersion(selected.version, selectedInstalled.version));
 
     const installOrUpdate = async (mod: MarketMod, update: boolean) => {
+        if (mod.delisted) {
+            setNotice(marketErrorText('market-mod-delisted'));
+            return;
+        }
         if (!mod.download) {
             setNotice(lt("auto.2bc8a39d91", "这个模组没有下载地址"));
             return;
@@ -234,14 +273,16 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                 ...progress,
                 total: progress.total ?? previous?.total,
             }));
-        });
+        }, mod.id);
         setInstalling('');
         setInstallProgress(null);
         setNotice(result.ok
             ? (update
                 ? ltp('modMarket.updatedTo', '已更新到 v{{version}}', { version: mod.version })
                 : lt("auto.f423573349", "装好了"))
-            : (result.error || lt('modMarket.installFailed', '安装失败')));
+            : marketErrorText(result.error));
+        // 目录在页面停留期间可能变化（刚下架或恢复上架）：原生要求刷新时重新取目录。
+        if (!result.ok && result.error === 'market-mod-delisted') void load();
         await refreshInstalled(true);
     };
 
@@ -360,6 +401,16 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                             })()}
                         </div>
                         {mod.description && <div className="mt-1.5 line-clamp-2 text-[10px] leading-4 text-[color:var(--st-t2)]">{mod.description}</div>}
+                        {mod.delisted && (
+                            <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-2 text-[10px] leading-4 text-amber-200/90">
+                                <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                                <span className="min-w-0">
+                                    <span className="block font-medium">{lt('modMarket.delistedTitle', '该模组已从模组市场下架')}</span>
+                                    {mod.delisted.reason && <span className="block break-words">{mod.delisted.reason}</span>}
+                                    <span className="block opacity-80">{lt('modMarket.delistedHint', '不再提供市场安装或更新；已安装的副本仍可正常停用或卸载。')}</span>
+                                </span>
+                            </div>
+                        )}
                         </div>
                     </button>
                 ))}
@@ -376,6 +427,16 @@ export default function LiteModMarket({ onClose, theme }: Props) {
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[11px] leading-5 text-[color:var(--st-t2)]">
                             {previewUrl(selected, assetBase) && <img src={previewUrl(selected, assetBase)} alt={selected.name} className="mb-3 aspect-[16/9] w-full rounded-lg object-cover" />}
+                            {selected.delisted && (
+                                <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[11px] leading-5 text-amber-200/90">
+                                    <AlertTriangle size={13} className="mt-1 shrink-0" />
+                                    <div className="min-w-0">
+                                        <div className="font-medium">{lt('modMarket.delistedTitle', '该模组已从模组市场下架')}</div>
+                                        {selected.delisted.reason && <div className="break-words">{selected.delisted.reason}</div>}
+                                        <div className="opacity-80">{lt('modMarket.delistedHint', '不再提供市场安装或更新；已安装的副本仍可正常停用或卸载。')}</div>
+                                    </div>
+                                </div>
+                            )}
                             {selected.description || '暂无简介'}
                             <div className="mt-2 flex flex-wrap gap-1">
                                 {(selected.tags ?? []).map(tag => <span key={tag} className="rounded-full bg-[var(--st-fill2)] px-2 py-0.5 text-[9px]">{tag}</span>)}

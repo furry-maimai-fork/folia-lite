@@ -2,12 +2,21 @@ package com.folialite
 
 import org.json.JSONObject
 
-/** Native AI-theme cache, keyed by song key, so every WebView sees the same generated theme. */
-object AiThemeStore {
-    private const val PREFIX = "ai_theme_"
+/**
+ * 本地主题缓存：按歌曲键保存，主界面、悬浮窗和锁屏共用同一份。
+ *
+ * 新缓存使用独立前缀；旧版 AI 主题已经保存在本机，继续只读兼容，避免升级后丢失。
+ * 生成过程本身不访问网络，模型和推理都在前端本地完成。
+ */
+object LocalThemeStore {
+    private const val PREFIX = "local_theme_"
+    private const val LEGACY_PREFIX = "ai_theme_"
 
-    fun get(songKey: String): String =
-        Prefs.sp.getString(PREFIX + songKey, null).orEmpty()
+    fun get(songKey: String): String {
+        if (songKey.isBlank()) return ""
+        return Prefs.sp.getString(PREFIX + songKey, null)
+            ?: Prefs.sp.getString(LEGACY_PREFIX + songKey, null).orEmpty()
+    }
 
     fun save(songKey: String, json: String) {
         if (songKey.isBlank() || json.isBlank()) return

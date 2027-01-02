@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.folialite.audio.SystemAudioService
-import com.folialite.AiClient
 import com.folialite.AssetPush
 import com.folialite.CappellaStore
 import com.folialite.FontStore
@@ -302,31 +301,21 @@ class GeckoWebUiActivity : AppCompatActivity() {
         runCatching { SystemAudioService.stop(this) }
     }
 
-    fun installMarketMod(url: String, sha256: String, callbackId: String) {
+    fun installMarketMod(url: String, sha256: String, callbackId: String, modId: String) {
         Thread {
             val result = runCatching {
-                com.folialite.ModMarketClient.install(applicationContext, url, sha256) { progress ->
-                    com.folialite.ModMarketClient.updateProgress(callbackId, progress.toString())
-                }
+                com.folialite.ModMarketClient.install(
+                    applicationContext,
+                    url,
+                    sha256,
+                    onProgress = { progress -> com.folialite.ModMarketClient.updateProgress(callbackId, progress.toString()) },
+                    modId = modId,
+                )
             }.getOrElse {
                 org.json.JSONObject().put("ok", false).put("error", it.message ?: NativeTexts.installFailed()).toString()
             }
             storeCallback(callbackId, result)
         }.start()
-    }
-
-    fun generateAi(prompt: String, callbackId: String) {
-        AiClient.generate(prompt) { result ->
-            val payload = JSONObject().apply {
-                put("ok", result.ok)
-                put("content", result.content)
-                put("error", result.error)
-                put("cached", result.cached)
-            }.toString()
-            runOnUiThread {
-                storeCallback(callbackId, payload)
-            }
-        }
     }
 
     fun pickFont(callbackId: String) {
@@ -412,7 +401,7 @@ class GeckoWebUiActivity : AppCompatActivity() {
     fun consumeCallback(id: String): String = callbackResults.remove(id).orEmpty()
 
     /**
-     * 通用结果投递：后台线程算完的东西（云缓存这类）靠它交回页面，
+     * 通用结果投递：后台线程算完的东西（文件选择、市场查询这类）靠它交回页面，
      * 页面那边用 `consumeCallback` 轮询取走。`callbackResults` 是 ConcurrentHashMap，
      * 从工作线程写是安全的。
      */

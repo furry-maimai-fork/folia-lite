@@ -20,8 +20,8 @@ object RandomVisualizerStore {
 
     /** 网页 store 在没写过 random_visualizer_modes 时用的默认池（内建样式）。 */
     private val DEFAULT_MODES = listOf(
-        "cadenza", "cappella", "claddagh", "classic", "diorama", "nebbia",
-        "fume", "hanabi", "lumiere", "machi", "metaphor", "monet",
+        "bit", "cadenza", "cappella", "claddagh", "classic", "diorama", "miro", "nebbia",
+        "fume", "glacial", "hanabi", "lumiere", "machi", "metaphor", "monet", "palette",
         "partita", "pendolo", "sonnet", "still", "tempera", "tilt", "tune",
     )
 

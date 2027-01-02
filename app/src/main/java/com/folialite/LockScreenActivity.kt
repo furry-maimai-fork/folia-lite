@@ -68,7 +68,7 @@ class LockScreenActivity : AppCompatActivity() {
 
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", LiteAssetHandler(this))
             .addPathHandler(
                 "/user/",
                 WebViewAssetLoader.InternalStoragePathHandler(this, CappellaStore.root(this)),
